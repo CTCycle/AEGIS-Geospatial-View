@@ -297,7 +297,7 @@ async def test_weather_axis_labels_bind_a_point_in_latitude_longitude_order(
     )
     assert result.status == "success"
     assert result.data is not None
-    assert result.data["coordinates"] == [2.2945, 48.8584]
+    assert (result.data["latitude"], result.data["longitude"]) == (48.8584, 2.2945)
     assert state.location_refs[target].location_type == "coordinates"
 
 
@@ -812,7 +812,7 @@ async def test_coordinate_text_supports_hemisphere_notation() -> None:
 
     assert result.status == "success"
     assert result.data is not None
-    assert result.data["coordinates"] == [-69.0, -45.0]
+    assert (result.data["latitude"], result.data["longitude"]) == (-45.0, -69.0)
 
 
 ###############################################################################

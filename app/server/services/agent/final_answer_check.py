@@ -65,6 +65,16 @@ _LAYER_EDIT_CLAIM = re.compile(
     re.IGNORECASE,
 )
 _LAYER_WORD = re.compile(r"\b(?:layers?|overlays?)\b", re.IGNORECASE)
+# A coordinate cited with a hemisphere ("45.76° N", "4.83 E") or an axis label
+# ("latitude 41.89", "lon: -3.7"); either names the axis the value must match.
+_HEMISPHERE_COORDINATE = re.compile(
+    r"(?<![\w.])(?:(?P<deg>\d+(?:\.\d+)?)\s?°|(?P<dec>\d+\.\d+))\s?(?P<h>[NSEW])(?![A-Za-z])"
+)
+_LABELLED_COORDINATE = re.compile(
+    r"\b(?P<axis>lat(?:itude)?|lon(?:gitude)?|lng)\b\s*(?:of|is|=|:)?\s*"
+    r"(?P<n>-?\d+(?:\.\d+)?)(?!\d)",
+    re.IGNORECASE,
+)
 _ANY_NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?!\w)")
 _NEGATION = re.compile(
     r"(?:\bnot|n't|\bnever|\bunable to|\bno)\s+(?:\w+\s+){0,2}$", re.IGNORECASE
@@ -157,6 +167,46 @@ def _cites_any(cited: Sequence[str], values: Sequence[float]) -> bool:
 
 
 # -----------------------------------------------------------------------------
+def _coordinate_violation(
+    text: str, latitudes: Sequence[float], longitudes: Sequence[float]
+) -> str | None:
+    """Return the first cited coordinate that is swapped or in the wrong hemisphere.
+
+    A hemisphere letter or an axis label fixes which axis a value belongs to,
+    so "4.83° N" for a place at 45.76 N, 4.83 E is rejected as swapped even
+    though 4.83 is one of the place's numbers. Values matching neither axis,
+    such as viewport bounds or extents, are left to the evidence checks.
+    """
+
+    cited: list[tuple[str, float, str]] = []
+    for match in _HEMISPHERE_COORDINATE.finditer(text):
+        raw = match.group("deg") or match.group("dec")
+        hemisphere = match.group("h").upper()
+        sign = -1.0 if hemisphere in {"S", "W"} else 1.0
+        cited.append((raw, sign * float(raw), "lat" if hemisphere in "NS" else "lon"))
+    for match in _LABELLED_COORDINATE.finditer(text):
+        raw = match.group("n")
+        axis = "lat" if match.group("axis").lower().startswith("lat") else "lon"
+        cited.append((raw.lstrip("-"), float(raw), axis))
+    for raw, value, axis in cited:
+        own, other = (
+            (latitudes, longitudes) if axis == "lat" else (longitudes, latitudes)
+        )
+        if not own:
+            continue
+        # One unit in the last cited place accepts rounded and truncated values.
+        tolerance = 10 ** -(len(raw.split(".")[1]) if "." in raw else 0) + 1e-9
+        if any(abs(value - item) <= tolerance for item in own):
+            continue
+        name = "latitude" if axis == "lat" else "longitude"
+        if any(abs(abs(value) - abs(item)) <= tolerance for item in other):
+            return f"cites {raw} as a {name}, but it is the place's other axis (swapped coordinates)"
+        if any(abs(abs(value) - abs(item)) <= tolerance for item in own):
+            return f"cites {raw} as a {name} in the wrong hemisphere"
+    return None
+
+
+# -----------------------------------------------------------------------------
 def check_final_answer(
     text: str,
     *,
@@ -173,7 +223,8 @@ def check_final_answer(
     truncations: Sequence[tuple[int, int]] = (),
     layer_edits: int | None = None,
     cite_groups: Sequence[Sequence[float]] = (),
-    coordinates: Sequence[float] = (),
+    latitudes: Sequence[float] = (),
+    longitudes: Sequence[float] = (),
     prior_numbers: Sequence[float] = (),
     render_settled: bool = False,
 ) -> list[str]:
@@ -195,8 +246,9 @@ def check_final_answer(
     ``layer_edits`` counts the layers the committed map-state diff removed or
     hid (``None`` skips the claim check); and ``cite_groups`` are the figures an
     analysis answer must cite: one of each group, or, for several groups, the
-    difference between two of them; ``coordinates`` are the resolved places'
-    latitudes and longitudes, which a number with a bare degree sign may cite;
+    difference between two of them; ``latitudes`` and ``longitudes`` are the
+    resolved places' and inspected records' positions, which a number with a
+    bare degree sign may cite and a hemisphere or axis label must match;
     and ``prior_numbers`` are values earlier turns verified, which an answer may
     repeat but not derive from (their long series would support any difference).
     """
@@ -298,15 +350,18 @@ def check_final_answer(
         for match in _UNIT_NUMBER.finditer(text):
             raw = match.group("n") or match.group("m")
             unit = match.group("unit") or ""
-            if (unit == "°" and _cites_any([raw], coordinates)) or _cites_any(
-                [raw], prior_numbers
-            ):
+            if (
+                unit == "°" and _cites_any([raw], [*latitudes, *longitudes])
+            ) or _cites_any([raw], prior_numbers):
                 continue
             if not value_is_supported(raw, unit, evidence_numbers):
                 violations.append(
                     f"cites {match.group(0)!r}, which the evidence does not support"
                 )
                 break
+
+    if coordinate := _coordinate_violation(text, latitudes, longitudes):
+        violations.append(coordinate)
 
     groups = [group for group in cite_groups if group]
     if groups:

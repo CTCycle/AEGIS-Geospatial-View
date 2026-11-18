@@ -2074,6 +2074,7 @@ class AgentLoop:
                 else (0 if not visible and map_requested else None)
             )
         summary = self.completion_summary(state)
+        record_latitudes, record_longitudes = evidence_coordinates(state)
         return check_final_answer(
             candidate,
             target_names=targets,
@@ -2108,13 +2109,13 @@ class AgentLoop:
                 if item.kind in {"analysis", "location"} and item.status == "met"
                 for group in item.cite_groups
             ],
-            coordinates=[
-                *(
-                    value
-                    for location in state.location_refs.values()
-                    for value in (location.latitude, location.longitude)
-                ),
-                *evidence_coordinates(state),
+            latitudes=[
+                *(location.latitude for location in state.location_refs.values()),
+                *record_latitudes,
+            ],
+            longitudes=[
+                *(location.longitude for location in state.location_refs.values()),
+                *record_longitudes,
             ],
             prior_numbers=prior_evidence_numbers(state),
             render_settled=state.render_verified,

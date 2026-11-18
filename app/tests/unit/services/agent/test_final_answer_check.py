@@ -280,11 +280,15 @@ def test_coordinates_of_inspected_records_are_supported_but_invented_ones_are_no
             metadata=ToolExecutionMetadata(duration_ms=1),
         )
     )
-    coordinates = evidence_coordinates(state)
+    latitudes, longitudes = evidence_coordinates(state)
 
     def violations(text: str) -> list[str]:
         return check_final_answer(
-            text, target_names=[], evidence_numbers=[6.1], coordinates=coordinates
+            text,
+            target_names=[],
+            evidence_numbers=[6.1],
+            latitudes=latitudes,
+            longitudes=longitudes,
         )
 
     assert not violations("M6.1 at 34.9677° N, 142.1175° E.")
@@ -388,3 +392,35 @@ def test_pending_render_wording_is_flagged_only_after_a_verified_render() -> Non
 
     assert check_final_answer(text, target_names=[], render_settled=True)
     assert not check_final_answer(text, target_names=[])
+
+
+###############################################################################
+def test_swapped_or_wrong_hemisphere_coordinates_are_rejected() -> None:
+    # Live QA 2026-11-18: "Lyon ... 4.8320114° N, 45.7578137° E" passed because
+    # both numbers belonged to the place, regardless of axis.
+    def lyon(text: str) -> list[str]:
+        return check_final_answer(
+            text, target_names=[], latitudes=[45.7578137], longitudes=[4.8320114]
+        )
+
+    assert lyon("Lyon, France has coordinates 4.8320114° N, 45.7578137° E.")
+    assert lyon("Lyon is at latitude 4.83, longitude 45.76.")
+    assert lyon("Lyon is at 45.76° S, 4.83° E.")
+    assert not lyon("Lyon, France has coordinates 45.7578137° N, 4.8320114° E.")
+    assert not lyon("Lyon lies at 45.76 N, 4.83 E (latitude 45.758, longitude 4.832).")
+    assert not lyon("Lyon is at roughly 45.75° N, 4.83° E.")  # truncated, not rounded
+
+    def buenos_aires(text: str) -> list[str]:
+        return check_final_answer(
+            text, target_names=[], latitudes=[-34.6037], longitudes=[-58.3816]
+        )
+
+    assert not buenos_aires("Buenos Aires is at 34.6037° S, 58.3816° W.")
+    assert not buenos_aires("Buenos Aires: lat -34.60, lon -58.38.")
+    assert buenos_aires("Buenos Aires is at 58.3816° S, 34.6037° W.")
+    assert buenos_aires("Buenos Aires is at 34.6037° N, 58.3816° W.")
+
+
+###############################################################################
+def test_coordinate_axes_are_unchecked_without_known_positions() -> None:
+    assert not check_final_answer("Somewhere near 4.83° N, 45.76° E.", target_names=[])

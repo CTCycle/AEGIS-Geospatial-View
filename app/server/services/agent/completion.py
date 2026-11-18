@@ -1087,14 +1087,18 @@ def _numeric_leaves(
 
 
 ###############################################################################
-def _position_leaves(value: object, key: str = "", depth: int = 0) -> list[float]:
-    """Collect the latitude and longitude values the records of a payload carry."""
+def _position_leaves(
+    value: object, key: str = "", depth: int = 0
+) -> list[tuple[str, float]]:
+    """Collect the (axis, value) positions the records of a payload carry."""
 
     if depth > 6 or isinstance(value, bool):
         return []
     if isinstance(value, (int, float)):
-        return [float(value)] if key in _POSITION_KEYS else []
-    leaves: list[float] = []
+        if key not in _POSITION_KEYS:
+            return []
+        return [("lat" if key.startswith("lat") else "lon", float(value))]
+    leaves: list[tuple[str, float]] = []
     if isinstance(value, dict):
         for name, item in json_object(value).items():
             leaves.extend(_position_leaves(item, str(name), depth + 1))
@@ -1105,14 +1109,14 @@ def _position_leaves(value: object, key: str = "", depth: int = 0) -> list[float
 
 
 ###############################################################################
-def evidence_coordinates(state: AgentRunState) -> list[float]:
+def evidence_coordinates(state: AgentRunState) -> tuple[list[float], list[float]]:
     """Latitudes and longitudes of the records the run's and earlier turns' evidence carries.
 
     An answer may cite the position of a record it inspected or derived (the
     strongest event); resolved places are checked separately.
     """
 
-    values: list[float] = []
+    values: list[tuple[str, float]] = []
     for result in state.tool_results:
         if (
             result.status != "failed"
@@ -1122,7 +1126,11 @@ def evidence_coordinates(state: AgentRunState) -> list[float]:
     for item in state.relevant_tool_outcomes:
         if item.get("evidence_id"):
             values.extend(_position_leaves(item.get("summary")))
-    return values[:_MAX_EVIDENCE_NUMBERS]
+    values = values[:_MAX_EVIDENCE_NUMBERS]
+    return (
+        [value for axis, value in values if axis == "lat"],
+        [value for axis, value in values if axis == "lon"],
+    )
 
 
 ###############################################################################
