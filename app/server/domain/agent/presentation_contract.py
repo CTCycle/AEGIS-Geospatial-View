@@ -63,6 +63,9 @@ ObligationStatus = Literal["met", "unmet", "failed", "unsupported"]
 
 ###############################################################################
 def substitution_sentence(rejected: str, coverage: str, alternative: str) -> str:
+    # "no imagery for 2024-07-15" is a gap, not an extent the source covers.
+    if coverage.startswith("no "):
+        return f"{rejected} has {coverage}, so {alternative} is shown instead."
     return f"{rejected} only covers {coverage or 'a limited area'}, so {alternative} is shown instead."
 
 

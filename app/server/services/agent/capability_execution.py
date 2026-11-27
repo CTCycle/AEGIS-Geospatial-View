@@ -40,6 +40,7 @@ from server.domain.agent.tool_result import (
     ToolExecutionMetadata,
     ToolResult,
 )
+from server.domain.agent.presentation_contract import substitution_sentence
 from server.domain.geospatial.providers import ProviderRequest, ProviderResponse
 from server.repositories.agent_evidence import (
     AgentEvidenceRepository,
@@ -140,7 +141,15 @@ class CapabilityExecutionService:
         context: ToolExecutionContext,
         *,
         location: ResolvedLocation | None = None,
+        date_fallback_text: str | None = None,
     ) -> ToolResult:
+        """Run one capability.
+
+        ``date_fallback_text`` is the user's request. When given and the layer
+        publishes nothing for the requested date, a declared equivalent that
+        does is served instead, unless the request names this layer over it.
+        """
+
         started = time.perf_counter()
         capability_id = request.capability_id
 
@@ -274,9 +283,22 @@ class CapabilityExecutionService:
                 )
             response = fallback
 
+        substitution: dict[str, str] | None = None
+        if date_fallback_text is not None:
+            covering = await self._fetch_date_equivalent(
+                manifest, provider_request, response, date_fallback_text
+            )
+            if covering is not None:
+                manifest, response, substitution = covering
+                capability_id = substitution["alternative_id"]
+                provider_id = _provider_id(manifest)
+                request = request.model_copy(update={"capability_id": capability_id})
+
         response = _with_honest_partial(response)
         status = _tool_status(response)
         summary = _response_summary(response, request=request, location=location)
+        if substitution is not None:
+            summary["substitution"] = substitution
         unmet_attributes = _unmet_requested_attributes(request, response, summary)
         if unmet_attributes:
             # A requested variable the source does not carry is an unmet part
@@ -516,6 +538,96 @@ class CapabilityExecutionService:
             raise ProviderMalformedPayloadError(
                 "Normalized provider evidence could not be persisted."
             ) from exc
+
+    # -------------------------------------------------------------------------
+    async def _fetch_date_equivalent(
+        self,
+        manifest: dict[str, Any],
+        request: ProviderRequest,
+        response: ProviderResponse,
+        request_text: str,
+    ) -> tuple[dict[str, Any], ProviderResponse, dict[str, str]] | None:
+        """Serve a requested date the layer does not publish from a declared
+        equivalent that does (``executionContract.fallback_ids``).
+
+        "Recent true color" answered from a layer whose archive stopped weeks
+        ago is no answer; another sensor's imagery for that day is. A request
+        that names this layer over the equivalent ("VIIRS true color") keeps
+        the honest empty result.
+        """
+
+        coverage = json_object(response.coverage)
+        latest = str(coverage.get("latest_available_date") or "")
+        if (
+            response.result_status != "valid_empty"
+            or coverage.get("temporal_scope_satisfied") is not False
+            or not latest
+        ):
+            return None
+        primary_id = str(manifest.get("id") or request.capability_id)
+        declared = json_object(manifest.get("executionContract")).get(
+            "fallback_ids", []
+        )
+        for raw_id in declared if is_json_array(declared) else []:
+            fallback_id = str(raw_id).strip()
+            if self.capability_registry.names_over(
+                request_text, primary_id, fallback_id
+            ):
+                return None
+            equivalent = self.capability_registry.get_capability(fallback_id)
+            fallback_provider = _provider_id(equivalent) if equivalent else ""
+            if (
+                equivalent is None
+                or not fallback_provider
+                or fallback_id == primary_id
+                or not self.runtime_registry.is_enabled(fallback_id)
+                or not self.runtime_registry.access_available(fallback_id)
+            ):
+                continue
+            params = dict(request.params)
+            metadata = equivalent.get("metadata")
+            if is_json_object(metadata):
+                params["metadata"] = dict(metadata)
+            try:
+                candidate = await self.provider_registry.fetch(
+                    fallback_provider,
+                    replace(request, capability_id=fallback_id, params=params),
+                )
+            except Exception as exc:
+                LOGGER.info(
+                    "date fallback failed capability=%s fallback=%s error=%s",
+                    primary_id,
+                    fallback_id,
+                    type(exc).__name__,
+                )
+                continue
+            if (
+                candidate.result_status == "valid_empty"
+                or json_object(candidate.coverage).get("temporal_scope_satisfied")
+                is False
+            ):
+                continue
+            requested = str(coverage.get("time") or "")
+            covered = (
+                f"dates up to {latest}"
+                if requested and requested > latest
+                else f"no imagery for {requested or 'the requested date'}"
+            )
+            rejected_name = str(manifest.get("name") or primary_id)
+            alternative_name = str(equivalent.get("name") or fallback_id)
+            note = substitution_sentence(rejected_name, covered, alternative_name)
+            return (
+                equivalent,
+                replace(candidate, warnings=[*candidate.warnings, note]),
+                {
+                    "rejected_id": primary_id,
+                    "rejected_name": rejected_name,
+                    "coverage": covered,
+                    "alternative_id": fallback_id,
+                    "alternative_name": alternative_name,
+                },
+            )
+        return None
 
     # -------------------------------------------------------------------------
     async def _fetch_declared_fallback(

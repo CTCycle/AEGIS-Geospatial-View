@@ -513,3 +513,99 @@ async def test_openmeteo_air_quality_uses_the_same_window_parameters() -> None:
     assert captured[0]["start_date"] == start.date().isoformat()
     assert captured[0]["timezone"] == "UTC"
     assert (response.coverage or {})["temporal_scope_satisfied"] is True
+
+
+###############################################################################
+class _NamingCapabilities(_Capabilities):
+    # -------------------------------------------------------------------------
+    def names_over(self, text: str, capability_id: str, other_id: str) -> bool:
+        return capability_id == "cap" and "viirs" in text.casefold()
+
+
+###############################################################################
+def _no_imagery() -> ProviderResponse:
+    return _ok(
+        "primary",
+        result_status="valid_empty",
+        result_type="raster",
+        coverage={
+            "time": "2026-11-26",
+            "temporal_scope_satisfied": False,
+            "latest_available_date": "2026-11-02",
+        },
+    )
+
+
+###############################################################################
+async def _run_dated(
+    mirror: ProviderResponse, request_text: str
+) -> tuple[Any, _Providers]:
+    providers = _Providers({"primary": _no_imagery(), "mirror": mirror})
+    service = CapabilityExecutionService(
+        capability_registry=_NamingCapabilities(
+            {
+                "cap": {
+                    "id": "cap",
+                    "name": "Truecolor (VIIRS)",
+                    "provider": "primary",
+                    "executionContract": {"fallback_ids": ["cap_mirror"]},
+                },
+                "cap_mirror": {
+                    "id": "cap_mirror",
+                    "name": "Truecolor (MODIS)",
+                    "provider": "mirror",
+                },
+            }
+        ),  # type: ignore[arg-type]
+        runtime_registry=_Runtime(),  # type: ignore[arg-type]
+        provider_registry=providers,  # type: ignore[arg-type]
+    )
+    result = await service.execute_capability(
+        ExecuteCapabilityInput(capability_id="cap"),
+        ToolExecutionContext(conversation_id="c"),
+        date_fallback_text=request_text,
+    )
+    return result, providers
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_a_date_the_layer_lacks_is_served_by_a_declared_equivalent() -> None:
+    covered = _ok(
+        "mirror",
+        "cap_mirror",
+        result_type="raster",
+        coverage={"time": "2026-11-26", "temporal_scope_satisfied": True},
+    )
+    result, providers = await _run_dated(covered, "Show recent true color imagery")
+
+    assert providers.requests == [("primary", "cap"), ("mirror", "cap_mirror")]
+    assert result.status == "success"
+    # The result is the equivalent's, so its layer is what gets mapped.
+    assert result.metadata.capability_id == "cap_mirror"
+    assert result.metadata.capability_label == "Truecolor (MODIS)"
+    assert result.data["substitution"]["coverage"] == "dates up to 2026-11-02"
+    assert (
+        "Truecolor (VIIRS) only covers dates up to 2026-11-02, so "
+        "Truecolor (MODIS) is shown instead." in result.metadata.warnings
+    )
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_a_named_layer_or_an_equivalent_without_the_date_stays_empty() -> None:
+    covered = _ok("mirror", "cap_mirror", result_type="raster")
+    named, named_providers = await _run_dated(covered, "Show VIIRS true color")
+    assert named.status == "valid_empty"
+    assert named.metadata.capability_id == "cap"
+    assert named_providers.requests == [("primary", "cap")]
+
+    also_empty = _ok(
+        "mirror",
+        "cap_mirror",
+        result_type="raster",
+        coverage={"temporal_scope_satisfied": False},
+    )
+    unserved, _ = await _run_dated(also_empty, "Show recent true color imagery")
+    assert unserved.status == "valid_empty"
+    assert unserved.metadata.capability_id == "cap"

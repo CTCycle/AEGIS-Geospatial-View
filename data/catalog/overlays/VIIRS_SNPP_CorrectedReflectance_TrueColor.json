@@ -153,6 +153,9 @@
     "render_support": "raster",
     "coverage": "global",
     "limitations": [],
-    "fallback_ids": []
+    "fallback_ids": [
+      "MODIS_Terra_CorrectedReflectance_TrueColor",
+      "MODIS_Aqua_CorrectedReflectance_TrueColor"
+    ]
   }
 }

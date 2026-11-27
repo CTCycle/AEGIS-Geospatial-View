@@ -161,6 +161,9 @@
     "limitations": [
       "Daily imagery from 2002-07-03; archive gaps are reported as no imagery for that date."
     ],
-    "fallback_ids": []
+    "fallback_ids": [
+      "MODIS_Terra_CorrectedReflectance_TrueColor",
+      "VIIRS_SNPP_CorrectedReflectance_TrueColor"
+    ]
   }
 }

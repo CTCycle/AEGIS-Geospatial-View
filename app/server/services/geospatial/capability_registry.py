@@ -627,6 +627,21 @@ class CapabilityRegistry:
         return sorted(named)
 
     # -------------------------------------------------------------------------
+    def names_over(self, text: str, capability_id: str, other_id: str) -> bool:
+        """Whether ``text`` names ``capability_id`` by a word ``other_id`` lacks.
+
+        "VIIRS true color" picks VIIRS over MODIS; "NASA GIBS true color"
+        names their shared provider and picks neither.
+        """
+
+        entry = self.get_capability(capability_id)
+        other = self.get_capability(other_id)
+        if entry is None or other is None:
+            return False
+        said = set(re.findall(r"[a-z0-9]+", text.casefold()))
+        return bool(said & (_source_words(entry) - _source_words(other)))
+
+    # -------------------------------------------------------------------------
     def requests_catalog_entities(self, text: str) -> bool:
         """Return whether the text asks for several things a data source provides.
 

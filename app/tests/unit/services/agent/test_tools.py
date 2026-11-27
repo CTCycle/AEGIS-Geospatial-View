@@ -119,9 +119,11 @@ class FakeCapabilityExecutionService:
         context: ToolExecutionContext,
         *,
         location: ResolvedLocation | None = None,
+        date_fallback_text: str | None = None,
     ) -> ToolResult:
         self.context = context
         self.request = _request
+        self.date_fallback_text = date_fallback_text
         return ToolResult(
             call_id=context.call_id,
             tool_name="execute_geospatial_capability",

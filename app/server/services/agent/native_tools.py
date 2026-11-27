@@ -523,7 +523,10 @@ def _execute_capability_handler(service: CapabilityExecutionService) -> Any:
             else None
         )
         result = reused or await service.execute_capability(
-            bound_request, context, location=location
+            bound_request,
+            context,
+            location=location,
+            date_fallback_text=state.user_message,
         )
         if state.route is not None and result.status != "failed":
             result.metadata.covered_queries = (

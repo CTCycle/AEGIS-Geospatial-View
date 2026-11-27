@@ -1713,11 +1713,9 @@ def _substitutions(state: AgentRunState) -> list[tuple[str, str, str]]:
     }
     substitutions: list[tuple[str, str, str]] = []
     for result in state.tool_results:
-        record = (
-            json_object(json_object(result.data).get("substitution"))
-            if result.status == "failed"
-            else {}
-        )
+        # A failed result names the covering source the agent should run; a
+        # successful one was itself served by it for a date the other lacked.
+        record = json_object(json_object(result.data).get("substitution"))
         if not record.get("alternative_id") or record["alternative_id"] not in executed:
             continue
         item = (

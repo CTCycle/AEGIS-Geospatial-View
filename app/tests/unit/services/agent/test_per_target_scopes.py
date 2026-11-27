@@ -671,6 +671,49 @@ def test_the_answer_says_which_source_ran_when_another_was_named() -> None:
 
 
 ###############################################################################
+def test_imagery_served_by_an_equivalent_for_a_missing_date_is_disclosed() -> None:
+    state = _state(_compound_route())
+    state.tool_results = [
+        ToolResult(
+            call_id="execute-truecolor",
+            tool_name="execute_geospatial_capability",
+            status="success",
+            summary="ok",
+            data={
+                "substitution": {
+                    "rejected_id": "VIIRS_SNPP_CorrectedReflectance_TrueColor",
+                    "rejected_name": "True Color Satellite (VIIRS, Daily)",
+                    "coverage": "dates up to 2026-11-02",
+                    "alternative_id": "MODIS_Terra_CorrectedReflectance_TrueColor",
+                    "alternative_name": "True Color Satellite (MODIS Terra, Daily)",
+                }
+            },
+            metadata=ToolExecutionMetadata(
+                capability_id="MODIS_Terra_CorrectedReflectance_TrueColor",
+                duration_ms=0,
+            ),
+        )
+    ]
+
+    summary = build_completion_summary(state, {})
+
+    assert (
+        "True Color Satellite (VIIRS, Daily) only covers dates up to 2026-11-02, "
+        "so True Color Satellite (MODIS Terra, Daily) is shown instead."
+        in summary.disclosure()
+    )
+
+
+###############################################################################
+def test_a_date_gap_reads_as_a_gap_not_as_coverage() -> None:
+    from server.domain.agent.presentation_contract import substitution_sentence
+
+    assert substitution_sentence("VIIRS", "no imagery for 2024-07-15", "MODIS") == (
+        "VIIRS has no imagery for 2024-07-15, so MODIS is shown instead."
+    )
+
+
+###############################################################################
 def _comparison_state(*, with_transform: bool) -> AgentRunState:
     state = _state(
         _compound_route(
