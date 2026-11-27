@@ -585,6 +585,48 @@ class CapabilityRegistry:
         return tuple(identities)
 
     # -------------------------------------------------------------------------
+    def unserved_source_names(
+        self, text: str, capability_ids: Sequence[str]
+    ) -> list[str]:
+        """Source or product names in ``text`` that none of the run's capabilities is.
+
+        "MODIS true color" answered from the VIIRS layer names MODIS, which
+        identifies another entry for the same specific purpose (true color)
+        that did not run. Only entries sharing an executed capability's most
+        specific tag count, so "NASA" never contrasts a fire layer with true
+        color imagery, and a word any executed capability carries is served.
+        """
+
+        snapshot = self._ensure_snapshot()
+        entries = [
+            *snapshot.overlays,
+            *snapshot.cameras,
+            *snapshot.transit,
+            *snapshot.tools,
+        ]
+        executed = [item for item in entries if item.get("id") in set(capability_ids)]
+        if not executed:
+            return []
+        tag_counts: dict[str, int] = {}
+        for item in entries:
+            for tag in _entry_tags(item):
+                tag_counts[tag] = tag_counts.get(tag, 0) + 1
+        said = set(re.findall(r"[a-z0-9]+", text.casefold()))
+        served = {word for item in executed for word in _source_words(item)}
+        named: set[str] = set()
+        for item in executed:
+            tags = _entry_tags(item)
+            if not tags:
+                continue
+            rarest = min(tag_counts[tag] for tag in tags)
+            specific = {tag for tag in tags if tag_counts[tag] == rarest}
+            for sibling in entries:
+                if sibling in executed or not specific & _entry_tags(sibling):
+                    continue
+                named |= (said & _source_words(sibling)) - served
+        return sorted(named)
+
+    # -------------------------------------------------------------------------
     def requests_catalog_entities(self, text: str) -> bool:
         """Return whether the text asks for several things a data source provides.
 
@@ -1544,6 +1586,55 @@ def _query_tokens(values: Sequence[object]) -> set[str]:
                 tokens.add(token[:-1])
             tokens.update(_QUERY_ALIASES.get(token, set()))
     return tokens
+
+
+###############################################################################
+def _entry_tags(item: dict[str, Any]) -> set[str]:
+    return {str(tag).casefold() for tag in json_array(item.get("capabilities")) if tag}
+
+
+###############################################################################
+def _source_words(item: dict[str, Any]) -> set[str]:
+    """Words naming an entry's source or product, not its subject.
+
+    "MODIS" and "Terra" in ``MODIS_Terra_CorrectedReflectance_TrueColor``
+    name the product; "true", "color" and "imagery" are what it shows.
+    """
+
+    subject = {
+        word for tag in _entry_tags(item) for word in re.findall(r"[a-z0-9]+", tag)
+    }
+    words = {
+        word
+        for name in (item.get("id"), item.get("provider"), item.get("name"))
+        for word in re.findall(r"[a-z]+", str(name or "").casefold())
+    }
+    return {
+        word
+        for word in words - subject - _GENERIC_QUERY_TOKENS - _SOURCE_NAME_FILLER
+        if len(word) >= 3
+    }
+
+
+# Words in catalog ids and names that describe a layer rather than name its
+# source ("Corrected Reflectance", "Daily", "Satellite").
+_SOURCE_NAME_FILLER = frozenset(
+    {
+        "corrected",
+        "reflectance",
+        "truecolor",
+        "true",
+        "color",
+        "colour",
+        "daily",
+        "satellite",
+        "layer",
+        "data",
+        "map",
+        "the",
+        "and",
+    }
+)
 
 
 ###############################################################################

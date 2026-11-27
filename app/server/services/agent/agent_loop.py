@@ -118,6 +118,7 @@ from server.services.agent.completion import (
     needs_numeric_values,
     prior_evidence_numbers,
     requested_transform_unmet,
+    served_source_labels,
     unmarked_route_targets,
 )
 from server.services.agent.policy_engine import (
@@ -4199,7 +4200,33 @@ class AgentLoop:
         )
         if refreshed is not None:
             results.append(refreshed)
+        self._record_unserved_sources(state)
         return results
+
+    # -------------------------------------------------------------------------
+    def _record_unserved_sources(self, state: AgentRunState) -> None:
+        """Note sources the user named that the run answered from another one."""
+
+        executed = list(
+            dict.fromkeys(
+                str(result.metadata.capability_id)
+                for result in state.tool_results
+                if result.tool_name == "execute_geospatial_capability"
+                and result.status in {"success", "partial", "valid_empty"}
+                and result.metadata.capability_id
+            )
+        )
+        registry = getattr(self.capability_router, "capability_registry", None)
+        finder = getattr(registry, "unserved_source_names", None)
+        if not executed or not callable(finder):
+            state.unserved_source_names = []
+            return
+        names: list[str] = []
+        for word in cast("list[str]", finder(state.user_message, executed))[:8]:
+            # Keep the user's own spelling ("MODIS", "OpenAQ").
+            match = re.search(rf"{re.escape(word)}", state.user_message, re.I)
+            names.append(match.group(0) if match else word)
+        state.unserved_source_names = names
 
     # -------------------------------------------------------------------------
     async def _refresh_capabilities_after_location(
@@ -4551,9 +4578,20 @@ class AgentLoop:
         if uncovered_date is not None:
             # The layer publishes no imagery for the requested day; no other
             # call can satisfy that day, so the provider's disclosure is final.
+            # Name the layer: another sensor may well have imagery that day.
+            layer = uncovered_date.metadata.capability_label
+            source = CompletionSummary(
+                unserved_sources=list(state.unserved_source_names),
+                served_sources=served_source_labels(state),
+            ).source_sentence()
             return (
                 "insufficient_evidence",
-                "The requested date has no imagery."
+                (f"{source} " if source else "")
+                + (
+                    f"{layer} has no imagery for the requested date."
+                    if layer
+                    else "The requested date has no imagery."
+                )
                 + AgentLoop._empty_result_note(state),
             )
         raster_only = next(

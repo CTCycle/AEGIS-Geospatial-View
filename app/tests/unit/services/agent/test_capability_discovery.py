@@ -292,3 +292,45 @@ def test_shortlist_descriptors_carry_a_bounded_reason() -> None:
     assert keyword.split()[0].casefold() in matched["reason"]
     assert unmatched["reason"].startswith("domain ")
     assert len(matched["reason"]) <= 120
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("message", "executed", "expected"),
+    [
+        (
+            "Show NASA GIBS MODIS true color imagery over Sicily",
+            ["VIIRS_SNPP_CorrectedReflectance_TrueColor"],
+            ["modis"],
+        ),
+        (
+            "Show NASA GIBS MODIS true color imagery over Sicily",
+            ["MODIS_Terra_CorrectedReflectance_TrueColor"],
+            [],
+        ),
+        (
+            "Show MODIS Aqua true color",
+            ["MODIS_Terra_CorrectedReflectance_TrueColor"],
+            ["aqua"],
+        ),
+        ("Show earthquakes from EMSC near Greece", ["usgs_earthquakes"], ["emsc"]),
+        ("Show OpenAQ PM2.5 stations", ["openmeteo_air_quality_forecast"], ["openaq"]),
+        # Words that are not a source for the same purpose never count.
+        (
+            "Show recent true color satellite imagery",
+            ["VIIRS_SNPP_CorrectedReflectance_TrueColor"],
+            [],
+        ),
+        ("Show wildfires from NASA", ["MODIS_Combined_Thermal_Anomalies_Fire"], []),
+        ("Show weather radar over Germany", ["rainviewer_precipitation_radar"], []),
+        (
+            "Show earthquakes and GDACS alerts",
+            ["usgs_earthquakes", "gdacs_disaster_events"],
+            [],
+        ),
+    ],
+)
+def test_named_sources_that_did_not_run_are_reported(
+    message: str, executed: list[str], expected: list[str]
+) -> None:
+    assert CapabilityRegistry().unserved_source_names(message, executed) == expected

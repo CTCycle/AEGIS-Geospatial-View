@@ -232,6 +232,25 @@ class CompletionSummary(BaseModel):
     truncations: list[tuple[int, int]] = Field(
         default_factory=lambda: list[tuple[int, int]](), max_length=8
     )
+    # Sources the user named that did not run, and the ones that did.
+    unserved_sources: list[str] = Field(
+        default_factory=lambda: list[str](), max_length=8
+    )
+    served_sources: list[str] = Field(default_factory=lambda: list[str](), max_length=4)
+
+    # -------------------------------------------------------------------------
+    def source_sentence(self) -> str:
+        """Say which source answered when it is not the one the user named."""
+
+        if not self.unserved_sources or not self.served_sources:
+            return ""
+        return (
+            "The request names "
+            + " and ".join(self.unserved_sources)
+            + ", but the result comes from "
+            + " and ".join(self.served_sources)
+            + "."
+        )
 
     # -------------------------------------------------------------------------
     def undelivered(self) -> list[ObligationOutcome]:
@@ -244,6 +263,8 @@ class CompletionSummary(BaseModel):
         sentences: list[str] = [
             substitution_sentence(*item) for item in self.substitutions
         ]
+        if source := self.source_sentence():
+            sentences.append(source)
         if self.map_state == "failed":
             sentences.append(
                 "The map could not be confirmed in the browser, so it is not shown as requested."
@@ -305,7 +326,8 @@ class CompletionSummary(BaseModel):
             "presentation_findings": self.presentation_findings,
             "substitutions": [
                 substitution_sentence(*item) for item in self.substitutions
-            ],
+            ]
+            + ([source] if (source := self.source_sentence()) else []),
             "truncated_layers": [
                 f"{shown} of {total}" for shown, total in self.truncations
             ],

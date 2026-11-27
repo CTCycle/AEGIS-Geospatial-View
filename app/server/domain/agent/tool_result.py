@@ -70,6 +70,8 @@ class ToolExecutionMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     capability_id: str | None = None
+    # The capability's catalog name, so answers can say which source ran.
+    capability_label: str | None = None
     provider_id: str | None = None
     attempt: int = Field(default=1, ge=1)
     duration_ms: int = Field(ge=0)

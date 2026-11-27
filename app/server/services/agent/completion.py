@@ -1928,7 +1928,24 @@ def build_completion_summary(
         presentation_findings=findings,
         substitutions=_substitutions(state),
         truncations=_truncations(state),
+        unserved_sources=list(state.unserved_source_names),
+        served_sources=served_source_labels(state),
     )
+
+
+###############################################################################
+def served_source_labels(state: AgentRunState) -> list[str]:
+    """Catalog names of the capabilities that produced this run's results."""
+
+    return list(
+        dict.fromkeys(
+            str(result.metadata.capability_label or result.metadata.capability_id)
+            for result in state.tool_results
+            if result.tool_name == "execute_geospatial_capability"
+            and result.status in {"success", "partial", "valid_empty"}
+            and (result.metadata.capability_label or result.metadata.capability_id)
+        )
+    )[:4]
 
 
 ###############################################################################

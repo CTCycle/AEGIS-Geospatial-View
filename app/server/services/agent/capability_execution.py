@@ -404,6 +404,7 @@ class CapabilityExecutionService:
             evidence_refs=evidence_refs,
             metadata=ToolExecutionMetadata(
                 capability_id=capability_id,
+                capability_label=str(manifest.get("name") or "")[:200] or None,
                 provider_id=provider_id,
                 duration_ms=_duration_ms(started),
                 result_size_bytes=result_size,

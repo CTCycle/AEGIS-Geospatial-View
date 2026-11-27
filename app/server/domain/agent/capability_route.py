@@ -1150,6 +1150,11 @@ class AgentRunState(BaseModel):
     stuck_notices: int = Field(default=0, ge=0)
     # The server mapped the run's evidence once after the model stalled.
     evidence_map_recovered: bool = False
+    # Sources the user named ("MODIS") that no executed capability is, while
+    # another source for the same purpose ran instead.
+    unserved_source_names: list[str] = Field(
+        default_factory=lambda: list[str](), max_length=8
+    )
     budget_snapshot: dict[str, object] = Field(
         default_factory=lambda: dict[str, object]()
     )

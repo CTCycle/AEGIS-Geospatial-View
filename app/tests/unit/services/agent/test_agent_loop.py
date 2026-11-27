@@ -1433,6 +1433,56 @@ def test_coverage_rejection_stops_only_without_an_in_coverage_alternative() -> N
 
 
 ###############################################################################
+def test_a_date_without_imagery_names_the_layer_and_the_source_it_replaced() -> None:
+    state = _state()
+    state.user_message = (
+        "Show NASA GIBS MODIS true color imagery over Sicily for 15 July 2024."
+    )
+    route = CapabilityRoute(
+        primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+        task_mode="execute",
+        presentation="map",
+        location_mode="target",
+        capability_queries=["true color imagery"],
+        target_refs=["Sicily"],
+    )
+    no_imagery = ToolResult(
+        call_id="execute-viirs",
+        tool_name="execute_geospatial_capability",
+        status="valid_empty",
+        summary="No imagery for 2024-07-15.",
+        metadata=ToolExecutionMetadata(
+            capability_id="VIIRS_SNPP_CorrectedReflectance_TrueColor",
+            capability_label="True Color Satellite (VIIRS, Daily)",
+            duration_ms=1,
+            coverage={
+                "temporal_scope_satisfied": False,
+                "latest_available_date": "2026-11-02",
+            },
+        ),
+    )
+    state.tool_results = [no_imagery]
+    state.unserved_source_names = ["MODIS"]
+
+    reason, text = AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+        state,
+        route,
+        [no_imagery],
+        max_consecutive_tool_failures=3,
+        max_validation_corrections=3,
+        max_discovery_attempts=2,
+    ) or ("", "")
+
+    assert reason == "insufficient_evidence"
+    # The user learns which layer had no imagery, and that it is not MODIS.
+    assert text.startswith(
+        "The request names MODIS, but the result comes from True Color "
+        "Satellite (VIIRS, Daily). True Color Satellite (VIIRS, Daily) has no "
+        "imagery for the requested date."
+    )
+
+
+###############################################################################
 def test_exhausted_discovery_after_provider_failure_names_the_provider() -> None:
     state = _state()
     route = CapabilityRoute(

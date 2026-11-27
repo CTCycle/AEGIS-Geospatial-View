@@ -654,6 +654,23 @@ def test_marking_a_landmark_on_the_shown_city_map_keeps_the_city_view(
 
 
 ###############################################################################
+def test_the_answer_says_which_source_ran_when_another_was_named() -> None:
+    from server.domain.agent.presentation_contract import CompletionSummary
+
+    summary = CompletionSummary(
+        unserved_sources=["MODIS"],
+        served_sources=["True Color Satellite (VIIRS, Daily)"],
+    )
+    sentence = (
+        "The request names MODIS, but the result comes from True Color "
+        "Satellite (VIIRS, Daily)."
+    )
+    assert sentence in summary.disclosure()
+    assert sentence in summary.model_view()["substitutions"]  # type: ignore[operator]
+    assert CompletionSummary(served_sources=["X"]).disclosure() == ""
+
+
+###############################################################################
 def _comparison_state(*, with_transform: bool) -> AgentRunState:
     state = _state(
         _compound_route(
