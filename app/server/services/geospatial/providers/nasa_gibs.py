@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 import re
 from typing import Literal
 from xml.etree import ElementTree
@@ -35,6 +35,9 @@ GIBS_WMS_CAPABILITIES_URL = (
 GIBS_WMTS_REST_BASE_URL = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best"
 GIBS_WMS_BASE_URL = "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi"
 GIBS_USER_AGENT = {"User-Agent": "AEGIS/1.0"}
+# A daily layer whose newest image is older than this has stopped publishing
+# current imagery; near-real-time products lag by about a day.
+STALE_DAILY_LAYER_DAYS = 3
 
 
 ###############################################################################
@@ -176,6 +179,17 @@ class NASAGIBSProvider(GeospatialProvider):
                 warnings.append(
                     f"No imagery is published for {coverage['time']}{latest}."
                 )
+        else:
+            coverage = self._staleness(layer, datetime.now(UTC).date())
+            if coverage is not None:
+                # "Current" imagery from a daily layer weeks behind is not
+                # current: say so instead of showing an old day as today's.
+                result_status = "valid_empty"
+                warnings.append(
+                    f"No current imagery is published; the latest available date "
+                    f"is {coverage['latest_available_date']}, "
+                    f"{coverage['days_behind']} days ago."
+                )
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
@@ -188,7 +202,42 @@ class NASAGIBSProvider(GeospatialProvider):
             attribution=[NASA_ATTRIBUTION],
             warnings=warnings,
             coverage=coverage,
+            # The day the imagery shows: the requested one, or the layer's
+            # newest when no date was asked for.
+            observation_time=(
+                request.time.date().isoformat()
+                if request.time is not None
+                else (layer.default_time or "")[:10] or None
+            ),
         )
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _staleness(
+        layer: GeospatialProviderLayerDescriptor, today: date
+    ) -> dict[str, object] | None:
+        """Coverage verdict for an undated request to a daily layer that stopped.
+
+        Only daily (``P1D``) layers qualify: 8-day, monthly and annual products
+        are legitimately older than a few days.
+        """
+
+        extent = (layer.time_extent or "").split(",")[-1].strip()
+        if not extent.endswith("/P1D") or not layer.default_time:
+            return None
+        try:
+            latest = date.fromisoformat(layer.default_time[:10])
+        except ValueError:
+            return None
+        behind = (today - latest).days
+        if behind <= STALE_DAILY_LAYER_DAYS:
+            return None
+        return {
+            "time": today.isoformat(),
+            "temporal_scope_satisfied": False,
+            "latest_available_date": latest.isoformat(),
+            "days_behind": behind,
+        }
 
     # -------------------------------------------------------------------------
     @staticmethod

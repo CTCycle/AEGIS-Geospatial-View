@@ -4,7 +4,7 @@ import pytest
 import re
 import time
 import httpx
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from email.utils import format_datetime
 from server.services.geospatial.cache import GeospatialCache
 from server.services.geospatial.provider_registry import ProviderRegistry
@@ -768,6 +768,59 @@ def test_nasa_gibs_provider_gives_no_temporal_verdict_without_a_time_extent() ->
     assert response.coverage is None
     assert response.result_status == "ok"
     assert not response.warnings
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("extent", "today", "days_behind"),
+    [
+        # A daily layer that stopped publishing weeks ago is not current.
+        ("2026-07-16/2026-11-02/P1D", date(2026, 11, 27), 25),
+        # Near-real-time daily lag is normal.
+        ("2026-07-16/2026-11-02/P1D", date(2026, 11, 4), None),
+        # Multi-day products are legitimately older.
+        ("2026-01-01/2026-11-02/P8D", date(2026, 11, 27), None),
+    ],
+)
+def test_nasa_gibs_undated_request_flags_a_daily_layer_that_stopped(
+    extent: str, today: date, days_behind: int | None
+) -> None:
+    from server.contracts.geospatial import GeospatialProviderLayerDescriptor
+
+    layer = GeospatialProviderLayerDescriptor(
+        provider="gibs",
+        layer_id="VIIRS_SNPP_CorrectedReflectance_TrueColor",
+        title="VIIRS",
+        rendering_mode="wmts",
+        source_protocol="WMTS",
+        data_format="image/jpeg",
+        geometry_type="raster-grid",
+        time_extent=extent,
+        default_time="2026-11-02",
+    )
+
+    coverage = NASAGIBSProvider._staleness(layer, today)  # pyright: ignore[reportPrivateUsage]
+
+    if days_behind is None:
+        assert coverage is None
+    else:
+        assert coverage == {
+            "time": today.isoformat(),
+            "temporal_scope_satisfied": False,
+            "latest_available_date": "2026-11-02",
+            "days_behind": days_behind,
+        }
+
+
+###############################################################################
+def test_nasa_gibs_undated_request_reports_the_day_it_shows() -> None:
+    response = run_async_in_thread(
+        NASAGIBSProvider(fetcher=_gibs_capabilities_fetcher).fetch(
+            ProviderRequest(capability_id="VIIRS_SNPP_CorrectedReflectance_TrueColor")
+        )
+    )
+
+    assert response.observation_time == "2026-05-10"
 
 
 ###############################################################################
