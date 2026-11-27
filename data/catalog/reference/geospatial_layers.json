@@ -218,6 +218,42 @@
       ]
     },
     {
+      "layerId": "MODIS_Terra_CorrectedReflectance_TrueColor",
+      "displayName": "True Color Satellite (MODIS Terra, Daily)",
+      "group": "gibs_nrt",
+      "provider": "gibs",
+      "aliases": [
+        "modis terra true color",
+        "modis terra truecolor",
+        "terra true color",
+        "modis terra"
+      ],
+      "keywords": [
+        "modis terra true color",
+        "modis terra truecolor",
+        "terra true color",
+        "modis terra"
+      ]
+    },
+    {
+      "layerId": "MODIS_Aqua_CorrectedReflectance_TrueColor",
+      "displayName": "True Color Satellite (MODIS Aqua, Daily)",
+      "group": "gibs_nrt",
+      "provider": "gibs",
+      "aliases": [
+        "modis aqua true color",
+        "modis aqua truecolor",
+        "aqua true color",
+        "modis aqua"
+      ],
+      "keywords": [
+        "modis aqua true color",
+        "modis aqua truecolor",
+        "aqua true color",
+        "modis aqua"
+      ]
+    },
+    {
       "layerId": "VIIRS_SNPP_DayNightBand_ENCC",
       "displayName": "Nighttime Lights (VIIRS, Monthly)",
       "group": "gibs_nrt",

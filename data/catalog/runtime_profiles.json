@@ -687,6 +687,50 @@
       "auth_required": false
     },
     {
+      "capability_id": "MODIS_Terra_CorrectedReflectance_TrueColor",
+      "enabled_by_default": true,
+      "credential_provider": null,
+      "supports_map": true,
+      "supports_direct_text": false,
+      "coverage_policy": "global",
+      "health_policy": "best_effort",
+      "handler_name": null,
+      "capability_kind": "raster-overlay",
+      "rendering_mode": "wms",
+      "health_status": "functional",
+      "planner_hints": [
+        "imagery",
+        "true-color",
+        "gibs",
+        "modis",
+        "modis terra"
+      ],
+      "manual_toggle": true,
+      "auth_required": false
+    },
+    {
+      "capability_id": "MODIS_Aqua_CorrectedReflectance_TrueColor",
+      "enabled_by_default": true,
+      "credential_provider": null,
+      "supports_map": true,
+      "supports_direct_text": false,
+      "coverage_policy": "global",
+      "health_policy": "best_effort",
+      "handler_name": null,
+      "capability_kind": "raster-overlay",
+      "rendering_mode": "wms",
+      "health_status": "functional",
+      "planner_hints": [
+        "imagery",
+        "true-color",
+        "gibs",
+        "modis",
+        "modis aqua"
+      ],
+      "manual_toggle": true,
+      "auth_required": false
+    },
+    {
       "capability_id": "VIIRS_SNPP_DayNightBand_ENCC",
       "enabled_by_default": true,
       "credential_provider": null,

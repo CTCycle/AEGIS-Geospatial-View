@@ -46,12 +46,12 @@
       "visualize current cloud cover near Rome"
     ],
     "semantic_aliases": [
-      "MODIS Terra true colour imagery",
-      "MODIS Aqua true colour imagery"
+      "VIIRS true colour imagery",
+      "Suomi NPP true color"
     ],
     "disambiguation_notes": [
       "Use for current visual context when users ask for recent satellite-like appearance.",
-      "Daily true color imagery from NASA GIBS; the catalog has no MODIS true color layer, so this is the substitute for MODIS Terra or Aqua true color requests and the sensor difference must be disclosed."
+      "Daily VIIRS SNPP true color from NASA GIBS; MODIS Terra and Aqua true color have their own layers."
     ],
     "location_dependency": "Location-dependent and frequently updated.",
     "integration_requirements": [

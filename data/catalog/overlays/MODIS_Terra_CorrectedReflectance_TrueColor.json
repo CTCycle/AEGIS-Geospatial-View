@@ -1,0 +1,166 @@
+{
+  "id": "MODIS_Terra_CorrectedReflectance_TrueColor",
+  "name": "True Color Satellite (MODIS Terra, Daily)",
+  "provider": "gibs",
+  "type": "wms",
+  "description": "NASA GIBS true-color corrected reflectance from MODIS on the Terra satellite, daily since 2000-02-24.",
+  "capabilities": [
+    "imagery",
+    "true-color"
+  ],
+  "coverage": "global",
+  "metadata": {
+    "label": "True Color Satellite (MODIS Terra, Daily)",
+    "default_opacity": 0.68,
+    "requires_key": false,
+    "attribution": "© NASA GIBS",
+    "keywords": [
+      "imagery",
+      "true-color",
+      "gibs",
+      "modis",
+      "modis terra",
+      "true color satellite (modis terra, daily)"
+    ],
+    "action_tags": [
+      "imagery",
+      "true-color"
+    ],
+    "task_tags": [
+      "imagery",
+      "true-color"
+    ],
+    "map_type_tags": [
+      "thematic"
+    ],
+    "coverage_scope": "global",
+    "temporal_behavior": "dynamic",
+    "constraints": "verify provider availability and attribution requirements",
+    "content_hash": "9584b52b4a85ff57970755d7c50e00c665ecd21c709d7bba9214709f3ed8b49a",
+    "human_summary": "Daily MODIS Terra true-color imagery with a long archive back to 2000-02-24.",
+    "primary_use_cases": [
+      "historical true color imagery",
+      "MODIS-specific visual comparison",
+      "broad earth observation"
+    ],
+    "search_examples": [
+      "show MODIS Terra true color imagery over Sicily for 15 July 2024",
+      "NASA GIBS MODIS Terra true color over Italy"
+    ],
+    "semantic_aliases": [
+      "MODIS Terra true colour imagery",
+      "MODIS Terra corrected reflectance",
+      "Terra true color"
+    ],
+    "disambiguation_notes": [
+      "Use when the user names MODIS or Terra; MODIS Terra has a late-morning (about 10:30 local) overpass.",
+      "For VIIRS or an unspecified sensor, the VIIRS true color layer is the default."
+    ],
+    "location_dependency": "Location-dependent and frequently updated.",
+    "integration_requirements": [
+      "No API key required"
+    ],
+    "layer_id": "MODIS_Terra_CorrectedReflectance_TrueColor",
+    "layers": "MODIS_Terra_CorrectedReflectance_TrueColor",
+    "url": "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi",
+    "wms_version": "1.1.1",
+    "wms_exceptions": "application/vnd.ogc.se_inimage",
+    "official_docs_url": "https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api",
+    "source_protocol": "WMS",
+    "data_format": "image/png via WMS",
+    "geometry_type": "raster-grid",
+    "queryable": false,
+    "vectorizable": false,
+    "endpoint_health": "validated-by-sampled-health-check",
+    "auth_mode": "none",
+    "rate_limit_notes": "verify provider availability and attribution requirements",
+    "retrieval_mode": "direct",
+    "last_validated": "2026-11-27"
+  },
+  "version": 1,
+  "last_modified": "2026-11-27T00:00:00+01:00",
+  "capabilityKind": "raster-overlay",
+  "renderingMode": "wms",
+  "sourceOfficialDocs": [
+    "https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api"
+  ],
+  "license": {
+    "name": "© NASA GIBS",
+    "url": "https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api",
+    "attributionRequired": true,
+    "commercialUse": "unknown",
+    "embeddingAllowed": "unknown"
+  },
+  "auth": {
+    "type": "none",
+    "required": false,
+    "providerKey": null,
+    "accessPageProviderId": null
+  },
+  "agenticUse": {
+    "defaultEnabled": false,
+    "manualToggle": true,
+    "domains": ["data_retrieval", "map_rendering"],
+    "plannerHints": [
+      "imagery",
+      "true-color",
+      "gibs",
+      "modis",
+      "modis terra"
+    ],
+    "requiredUserAction": [],
+    "avoidWhen": [
+      "general chat",
+      "no geographic context"
+    ]
+  },
+  "reliability": {
+    "status": "functional",
+    "lastAudited": "2026-11-27",
+    "knownLimitations": [
+      "Daily imagery starts 2000-02-24; some days have gaps in the GIBS archive."
+    ]
+  },
+  "cachePolicy": {
+    "mode": "none",
+    "ttlSeconds": 0,
+    "staleWhileRevalidateSeconds": 0
+  },
+  "normalization": {
+    "geometryPath": "features[].geometry",
+    "idPath": "features[].id",
+    "timestampPath": null,
+    "fieldMap": {},
+    "expectedGeometry": "raster-grid"
+  },
+  "executionContract": {
+    "supported_operations": [
+      "show",
+      "overlay",
+      "inspect"
+    ],
+    "supported_scope_kinds": [
+      "bbox",
+      "viewport"
+    ],
+    "temporal_modes": [
+      "current",
+      "historical"
+    ],
+    "temporal_windows": [
+      "current_service",
+      "dated_daily_archive"
+    ],
+    "supported_aggregations": [],
+    "required_inputs": [
+      "location"
+    ],
+    "output_geometry_type": "Raster",
+    "render_support": "raster",
+    "coverage": "global",
+    "limitations": [
+      "Daily imagery from 2000-02-24; archive gaps are reported as no imagery for that date."
+    ],
+    "fallback_ids": []
+  }
+}

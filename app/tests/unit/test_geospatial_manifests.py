@@ -237,11 +237,11 @@ def test_ecosystem_inventory_covers_catalog_runtime_and_native_tools() -> None:
     )
 
     assert report["counts"] == {
-        "manifests": 92,
+        "manifests": 94,
         "providers": 43,
         "direct_tools": 5,
         "llm_native_tools": 11,
-        "runtime_profiles": 74,
+        "runtime_profiles": 76,
     }
     providers = {item["id"]: item for item in report["providers"]}
     assert providers["openmeteo"]["operational_status"] == "active"
@@ -936,3 +936,24 @@ def test_gibs_reference_maps_load_from_reference_tables(tmp_path: Path) -> None:
     assert native_resolution_map["VIIRS_SNPP_CorrectedReflectance_TrueColor"] == 375.0
     assert date_fallback_map["MODIS_Combined_Thermal_Anomalies_All"] == 3
     assert tile_matrix_map["250m"] == 250.0
+
+
+###############################################################################
+def test_modis_true_color_layers_are_registered_like_viirs() -> None:
+    catalog = load_reference_catalog(get_catalog_root())
+    resolution = {
+        item.layer_id: item.native_resolution_m for item in catalog.gibs_layer_defaults
+    }
+    layers = {item.layer_id for item in catalog.geospatial_layers}
+    for layer in (
+        "MODIS_Terra_CorrectedReflectance_TrueColor",
+        "MODIS_Aqua_CorrectedReflectance_TrueColor",
+    ):
+        manifest = json.loads(
+            (get_catalog_root() / "overlays" / f"{layer}.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert manifest["metadata"]["layers"] == layer
+        assert resolution[layer] == 250.0
+        assert layer in layers

@@ -55,9 +55,11 @@ Representative implemented layers include:
 - `eea_noise_end2022`
 - `esa_worldcover`
 - `IMERG_Precipitation_Rate`
+- `MODIS_Aqua_CorrectedReflectance_TrueColor`
 - `MODIS_Combined_L3_IGBP_Land_Cover_Type_Annual`
 - `MODIS_Combined_Thermal_Anomalies_Fire`
 - `MODIS_Terra_Aerosol`
+- `MODIS_Terra_CorrectedReflectance_TrueColor`
 - `MODIS_Terra_L3_Land_Water_Mask`
 - `MODIS_Terra_Land_Surface_Temp_Day`
 - `MODIS_Terra_Land_Surface_Temp_Night`
