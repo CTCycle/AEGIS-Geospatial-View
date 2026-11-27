@@ -85,8 +85,9 @@ from server.services.agent.basemap_intent import (
 )
 from server.services.agent.capability_router import (
     CapabilityRouter,
-    build_conversation_fallback_route,
+    ROUTE_COPIED_EXAMPLE,
     TEMPORAL_FILTER_UNPARSEABLE,
+    build_conversation_fallback_route,
     build_location_map_fallback_route,
     is_location_only_map_request,
 )
@@ -567,18 +568,28 @@ class AgentLoop:
             transport_failure = (
                 exc.retryable or exc.timeout_origin == "provider_transport"
             )
-            return self._failed(
-                state,
-                request,
-                (
+            if exc.timeout_origin == "model_call_deadline":
+                seconds = exc.diagnostics.get("timeout_seconds")
+                message = (
+                    "The selected model did not finish a response within "
+                    + (
+                        f"{seconds:g} seconds"
+                        if isinstance(seconds, int | float)
+                        else "its time limit"
+                    )
+                    + ", so the request was stopped. A faster model or a longer "
+                    "'Native model call seconds' limit under Settings > Agent "
+                    "Runtime may help."
+                )
+            elif transport_failure:
+                message = (
                     "The model provider could not be reached or answered with a "
                     f"transient error ({exc.code}) and retries did not recover. "
                     "This is a model-service outage, not a map-data failure; try again shortly."
-                    if transport_failure
-                    else "The selected model could not complete this request."
-                ),
-                category=exc.category,
-            )
+                )
+            else:
+                message = "The selected model could not complete this request."
+            return self._failed(state, request, message, category=exc.category)
         except TimeoutError:
             state.termination_reason = "run_deadline_exhausted"
             return self._outcome(state, final_text, "run_deadline_exhausted", request)
@@ -831,7 +842,16 @@ class AgentLoop:
                 and all(
                     item.status == "failed"
                     and item.error is not None
-                    and item.error.error_type in {"tool_not_exposed", "unknown_tool"}
+                    and (
+                        item.error.error_type in {"tool_not_exposed", "unknown_tool"}
+                        # The data is complete and only the map is left, but the
+                        # model's own map plan is invalid: map the evidence.
+                        or (
+                            item.tool_name == "apply_map_plan"
+                            and item.error.error_type
+                            in {"schema_validation", "semantic_validation"}
+                        )
+                    )
                     for item in tool_results
                 )
             ):
@@ -2724,6 +2744,13 @@ class AgentLoop:
                                             "end_time_iso, not in filters."
                                             if TEMPORAL_FILTER_UNPARSEABLE
                                             in decision.reason_codes
+                                            else "Return a corrected route_request "
+                                            "call whose target_refs and "
+                                            "capability_queries come from the latest "
+                                            "user request. The instruction examples "
+                                            "are not part of it."
+                                            if ROUTE_COPIED_EXAMPLE
+                                            in decision.reason_codes
                                             else "Return a corrected route_request call "
                                             "with no execution fields for answer or "
                                             "clarify task modes."
@@ -3737,8 +3764,13 @@ class AgentLoop:
                     retryable=False,
                     category="provider_api",
                     context_usage=usage,
-                    timeout_origin="provider_transport",
-                    diagnostics={"exception_type": type(exc).__name__},
+                    # The call did not complete within this run's per-call
+                    # limit; a slow generation is the usual cause.
+                    timeout_origin="model_call_deadline",
+                    diagnostics={
+                        "exception_type": type(exc).__name__,
+                        "timeout_seconds": round(timeout, 1),
+                    },
                 )
                 self._record_provider_failure(
                     request,

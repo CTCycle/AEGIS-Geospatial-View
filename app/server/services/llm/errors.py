@@ -10,6 +10,8 @@ from server.services.llm.types import FailureCategory
 
 TimeoutOrigin = Literal[
     "provider_transport",
+    # A model call did not complete within the run's per-call limit.
+    "model_call_deadline",
     "application_deadline",
     "cancelled",
     "unknown",

@@ -2440,6 +2440,194 @@ def test_single_landmark_position_request_ignores_model_poi_queries() -> None:
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("message", "target"),
+    [
+        (_EXPLICIT_POINT_REQUEST, "41.8902, 12.4922"),
+        ("Pin the British Museum on the map.", "British Museum, London"),
+    ],
+)
+def test_marker_wording_makes_a_map_rendering_route_mark_its_places(
+    message: str, target: str
+) -> None:
+    # The route model called it map rendering; the user's words ask for a marker.
+    decision = _catalog_router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.MAP_RENDERING,
+            operation="map_rendering",
+            capability_queries=["map viewport"],
+            target_refs=[target],
+        ),
+        user_message=message,
+        active_state=_state(),
+    )
+
+    assert decision.route.operation == "mark_locations"
+    assert "marker_request_grounded" in decision.reason_codes
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("message", "target", "marks"),
+    [
+        (
+            "Now also mark the Brandenburg Gate with a marker.",
+            "the Brandenburg Gate",
+            True,
+        ),
+        # A target naming a layer on the map edits that layer.
+        (
+            "Add a marker legend to the USGS Earthquakes layer.",
+            "USGS Earthquakes",
+            False,
+        ),
+        ("Add a marker legend to the earthquakes layer.", "earthquakes layer", False),
+    ],
+)
+def test_marker_wording_on_the_current_map_marks_places_not_layers(
+    message: str, target: str, marks: bool
+) -> None:
+    state = _state()
+    state.active_map_session = cast(
+        Any,
+        SimpleNamespace(
+            overlay_collection=SimpleNamespace(
+                instances=[
+                    SimpleNamespace(
+                        instance_id="usgs_earthquakes-1",
+                        capability_id="usgs_earthquakes",
+                        label="USGS Earthquakes",
+                        descriptor={"label": "USGS Earthquakes"},
+                        visible=True,
+                    )
+                ]
+            ),
+            resolved_location=ResolvedLocation(
+                label="Berlin, Germany", latitude=52.52, longitude=13.4
+            ),
+        ),
+    )
+    decision = _router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.MAP_STATE,
+            presentation="both",
+            capability_queries=["berlin germany"],
+            target_refs=[target],
+        ),
+        user_message=message,
+        active_state=state,
+    )
+
+    assert (decision.route.operation == "mark_locations") is marks
+    assert ("marker_request_grounded" in decision.reason_codes) is marks
+
+
+###############################################################################
+def test_a_route_naming_another_place_targets_the_stated_coordinates() -> None:
+    decision = _catalog_router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.MAP_RENDERING,
+            operation="map_rendering",
+            capability_queries=["map viewport"],
+            target_refs=["Lisbon harbour"],
+        ),
+        user_message=_EXPLICIT_POINT_REQUEST,
+        active_state=_state(),
+    )
+
+    assert decision.route.target_refs == ["41.8902, 12.4922"]
+    assert "stated_coordinates_targeted" in decision.reason_codes
+    assert decision.route.operation == "mark_locations"
+    # The user's own precision is kept.
+    precise = _catalog_router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.MAP_RENDERING,
+            operation="map_rendering",
+            capability_queries=["map viewport"],
+            target_refs=["Lisbon harbour"],
+        ),
+        user_message="Put a marker at 41.890234, 12.492231 on the map.",
+        active_state=_state(),
+    )
+    assert precise.route.target_refs == ["41.890234, 12.492231"]
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"target_refs": ["the station"], "capability_queries": ["map viewport"]},
+        {"target_refs": ["Berlin"], "capability_queries": ["OpenStreetMap cafes"]},
+    ],
+)
+def test_a_route_copying_the_prompt_example_is_rejected(
+    overrides: dict[str, Any],
+) -> None:
+    decision = _catalog_router().validate_route(
+        _route(**overrides),
+        user_message="Now also mark the Brandenburg Gate in Berlin with a marker.",
+        active_state=_state(),
+    )
+
+    assert decision.status == "rejected"
+    assert decision.reason_codes == ["route_copied_prompt_example"]
+    # The same words in the user's own request are the request.
+    for own_words in (
+        "Show OpenStreetMap cafes near the station in Berlin.",
+        "Show cafés from OpenStreetMap around the station in Berlin.",
+    ):
+        own = _catalog_router().validate_route(
+            _route(**overrides), user_message=own_words, active_state=_state()
+        )
+        assert "route_copied_prompt_example" not in own.reason_codes
+
+
+###############################################################################
+@pytest.mark.parametrize("unset", [0, 0.0, -5, "0"])
+def test_a_zero_or_negative_optional_extent_is_left_unset(unset: float | str) -> None:
+    # Routing models fill optional numbers with 0 for "none"; that must not
+    # cost a route revision.
+    route = _route(
+        target_refs=["Japan"],
+        target_area_km2=unset,
+        spatial_scope={"kind": "point", "distance_m": unset},
+    )
+
+    assert route.target_area_km2 is None
+    assert route.spatial_scope is not None
+    assert route.spatial_scope.distance_m is None
+    assert _route(spatial_scope={"kind": "radius", "distance_m": 500}).spatial_scope
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("message", "target"),
+    [
+        ("Show museum markers within 2 km of the Louvre.", "the Louvre"),
+        ("Show Paris on the map.", "Paris"),
+        # A marker for a place the user did not name is the model's invention.
+        ("Show it with a marker.", "Lyon"),
+    ],
+)
+def test_marker_grounding_needs_a_named_place_and_no_category(
+    message: str, target: str
+) -> None:
+    decision = _catalog_router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.MAP_RENDERING,
+            operation="map_rendering",
+            capability_queries=["map viewport"],
+            target_refs=[target],
+        ),
+        user_message=message,
+        active_state=_state(),
+    )
+
+    assert decision.route.operation != "mark_locations"
+    assert "marker_request_grounded" not in decision.reason_codes
+
+
+###############################################################################
 def test_category_search_around_a_landmark_keeps_the_data_route() -> None:
     decision = _router().validate_route(
         _route(

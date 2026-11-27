@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from server.common.identifiers import (
     LABELED_COORDINATE_PAIR_RE,
+    coordinate_values,
     mentions_coordinates,
     normalize_target_key,
     parse_coordinate_pair,
@@ -28,9 +29,11 @@ from server.domain.agent.conversation import INFRASTRUCTURE_CLARIFICATION_OPTION
 from server.domain.agent.decision import ResolvedLocation
 from server.domain.agent.map_plan import (
     MARK_LOCATIONS_OPERATION,
+    PLACE_MARKERS_INSTANCE_ID,
     canonical_mark_operation,
     is_mark_locations_operation,
 )
+from server.prompts.capability_route import ROUTE_EXAMPLE_QUERIES, ROUTE_EXAMPLE_TARGETS
 from server.services.geospatial.capability_registry import CapabilityRegistry
 from server.services.agent.basemap_intent import (
     CENTRE_TERMS,
@@ -677,6 +680,13 @@ class CapabilityRouter:
         reasons: list[str] = []
         rejected: list[str] = []
         valid_explicit_ids: list[str] = []
+        if _copies_route_example(proposed, user_message):
+            return CapabilityRouteDecision(
+                status="rejected",
+                route=proposed,
+                rejected_capability_ids=[],
+                reason_codes=[ROUTE_COPIED_EXAMPLE],
+            )
         proposed, semantic_reason = _normalize_route_semantics(proposed)
         if semantic_reason is not None:
             reasons.append(semantic_reason)
@@ -686,6 +696,11 @@ class CapabilityRouter:
         proposed, reference_reason = self._normalize_catalog_reference_targets(proposed)
         if reference_reason is not None:
             reasons.append(reference_reason)
+        proposed, coordinate_target_reason = _ground_stated_coordinates(
+            proposed, user_message=user_message
+        )
+        if coordinate_target_reason is not None:
+            reasons.append(coordinate_target_reason)
         proposed, basemap_reason = self._normalize_presentation_query_route(
             proposed, user_message=user_message
         )
@@ -751,6 +766,13 @@ class CapabilityRouter:
         )
         if location_map_reason is not None:
             reasons.append(location_map_reason)
+        proposed, marker_reason = _ground_marker_request(
+            proposed,
+            user_message=user_message,
+            active_session=active_state.active_map_session,
+        )
+        if marker_reason is not None:
+            reasons.append(marker_reason)
         if (
             is_mark_locations_operation(proposed.operation)
             and proposed.task_mode == "execute"
@@ -1927,6 +1949,9 @@ def _normalize_recent_scope(
 
 ###############################################################################
 TEMPORAL_FILTER_UNPARSEABLE = "temporal_filter_unparseable"
+ROUTE_COPIED_EXAMPLE = "route_copied_prompt_example"
+# Words that refer to a map layer generically rather than naming one.
+_LAYER_REFERENCE_WORDS = frozenset({"layer", "overlay", "map", "data", "marker"})
 # Filter keys a route model uses for the requested period instead of
 # temporal_scope. Providers never read time from filters, so a date left there
 # silently becomes a current-feed query.
@@ -2374,6 +2399,188 @@ def _asks_named_place_position(route: CapabilityRoute, user_message: str) -> boo
 ###############################################################################
 def _asks_for_marker(user_message: str) -> bool:
     return bool({"marker", "pin"} & _affirmative_terms(user_message))
+
+
+###############################################################################
+def _copies_route_example(route: CapabilityRoute, user_message: str) -> bool:
+    """Whether the route carries a worked-example value the user never wrote.
+
+    The routing prompt shows "the station" and "OpenStreetMap cafes"; a model
+    that returns them for "Show this point…" copied the example instead of
+    reading the request, and every later step would serve the example.
+    """
+
+    said = _content_words(user_message)
+    copied = {
+        normalize_target_key(value)
+        for value in (*ROUTE_EXAMPLE_TARGETS, *ROUTE_EXAMPLE_QUERIES)
+    }
+    # The user's own words, in any order ("cafes from OpenStreetMap near the
+    # station"), make the same value the request rather than a copy.
+    return any(
+        normalize_target_key(value) in copied and not _content_words(value) <= said
+        for value in (*route.target_refs, *route.capability_queries)
+    )
+
+
+###############################################################################
+def _content_words(text: str) -> set[str]:
+    """Words of ``text`` without articles, with a plural "s" folded away."""
+
+    return {
+        word[:-1] if len(word) > 3 and word.endswith("s") else word
+        for word in normalize_target_key(text).split()
+        if word not in {"the", "a", "an"}
+    }
+
+
+###############################################################################
+def _stated_coordinate_pairs(user_message: str) -> list[str]:
+    """Every valid coordinate pair the message states, as "lat, lon" refs."""
+
+    text = affirmative_request_text(user_message)
+    spans = [
+        match.group(0)
+        for pattern in (LABELED_COORDINATE_PAIR_RE, _INLINE_COORDINATE_PAIR)
+        for match in pattern.finditer(text)
+    ]
+    pairs: list[str] = []
+    for span in spans:
+        values = coordinate_values(span)
+        if values is None:
+            continue
+        ref = f"{values[0]:.10g}, {values[1]:.10g}"
+        if parse_coordinate_pair(ref) is not None and ref not in pairs:
+            pairs.append(ref)
+    return pairs
+
+
+###############################################################################
+def _ground_stated_coordinates(
+    route: CapabilityRoute, *, user_message: str
+) -> tuple[CapabilityRoute, str | None]:
+    """Target the one coordinate pair the user stated when the route named another place.
+
+    "Show latitude 41.8902, longitude 12.4922" names a point; a route model
+    that invents a target for it ("the station") would look up a place the
+    user never mentioned. Only a route none of whose targets is a coordinate
+    pair or a place named in the message is replaced.
+    """
+
+    if (
+        route.task_mode != "execute"
+        or route.location_mode == "none"
+        or not route.target_refs
+    ):
+        return route, None
+    pairs = _stated_coordinate_pairs(user_message)
+    if len(pairs) != 1:
+        return route, None
+    message_key = normalize_target_key(user_message)
+    if any(
+        parse_coordinate_pair(ref) is not None
+        or (
+            (key := normalize_target_key(re.split(r",", ref, maxsplit=1)[0]))
+            and key in message_key
+        )
+        for ref in route.target_refs
+    ):
+        return route, None
+    scope = route.spatial_scope
+    return (
+        route.model_copy(
+            update={
+                "target_refs": pairs,
+                "target_requirements": [],
+                "spatial_scope": (
+                    scope.model_copy(update={"target_refs": pairs})
+                    if scope is not None and scope.target_refs
+                    else scope
+                ),
+                "obligations": [
+                    item.model_copy(update={"target_refs": pairs})
+                    if item.target_refs
+                    else item
+                    for item in route.obligations
+                ],
+            }
+        ),
+        "stated_coordinates_targeted",
+    )
+
+
+###############################################################################
+def _ground_marker_request(
+    route: CapabilityRoute,
+    *,
+    user_message: str,
+    active_session: MapSession | None = None,
+) -> tuple[CapabilityRoute, str | None]:
+    """Make a location-only map route mark its places when the user asks for a marker.
+
+    "Show this point with one marker" names a marker in the user's words; a
+    route model that calls it map rendering would frame the place without
+    one. Only location-only map routes qualify, and only places the user named
+    (or coordinates): "museum markers near the Louvre" asks for data records.
+    A current-map edit qualifies when no target names a layer on that map:
+    "mark the Brandenburg Gate" pins a place, "a marker legend for the
+    earthquakes layer" edits a layer.
+    """
+
+    if (
+        is_mark_locations_operation(route.operation)
+        or route.task_mode != "execute"
+        or route.presentation not in {"map", "both"}
+        or route.primary_domain
+        not in {CapabilityDomain.MAP_RENDERING, CapabilityDomain.MAP_STATE}
+        or route.secondary_domains
+        or route.analysis is not None
+        or not route.target_refs
+        or (route.spatial_scope is not None and route.spatial_scope.kind != "point")
+        or not _asks_for_marker(user_message)
+    ):
+        return route, None
+    if route.primary_domain is CapabilityDomain.MAP_STATE:
+        if active_session is None:
+            return route, None
+        layer_words = {
+            word
+            for instance in active_session.overlay_collection.instances
+            # The app's own marker layer names no dataset.
+            if instance.instance_id != PLACE_MARKERS_INSTANCE_ID
+            for name in (
+                instance.label,
+                instance.capability_id.replace("_", " "),
+            )
+            for word in _content_words(name)
+        } - _LAYER_REFERENCE_WORDS
+        # "the earthquakes layer" names the "USGS Earthquakes" layer.
+        if any(_content_words(ref) & layer_words for ref in route.target_refs):
+            return route, None
+    target_words = {
+        word for ref in route.target_refs for word in normalize_target_key(ref).split()
+    }
+    # A category word outside the place's own name ("museum markers") asks for
+    # records; inside it ("the British Museum") it is the place.
+    if (
+        _affirmative_terms(user_message)
+        & (_PLACE_SEARCH_DATA_TERMS | _LOCATION_MAP_DATA_TERMS)
+    ) - target_words:
+        return route, None
+    message_key = normalize_target_key(user_message)
+    if not all(
+        parse_coordinate_pair(ref) is not None
+        or (
+            (key := normalize_target_key(re.split(r",", ref, maxsplit=1)[0]))
+            and key in message_key
+        )
+        for ref in route.target_refs
+    ):
+        return route, None
+    return (
+        route.model_copy(update={"operation": MARK_LOCATIONS_OPERATION}),
+        "marker_request_grounded",
+    )
 
 
 ###############################################################################

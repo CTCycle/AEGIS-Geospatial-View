@@ -1455,6 +1455,14 @@ def presentation_contract(
     edits_current_map = (
         route is not None and route.primary_domain is CapabilityDomain.MAP_STATE
     )
+    # Marking places on the map the user already has keeps their view (the
+    # builder moves it only to bring a marker into view): the places must be
+    # visible, not re-framed at their own scale.
+    marks_shown_map = (
+        route is not None
+        and is_mark_locations_operation(route.operation)
+        and state.active_map_session is not None
+    )
     targets: list[ContractTarget] = []
     for ref in [] if edits_current_map else obligation.target_ids:
         match = next(
@@ -1474,6 +1482,7 @@ def presentation_contract(
                     longitude=match[1].longitude,
                     location_type=match[1].location_type,
                     bbox=match[1].bbox,
+                    frame=not marks_shown_map,
                 )
             )
     findings: list[str] = []

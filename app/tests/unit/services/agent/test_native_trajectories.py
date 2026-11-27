@@ -892,6 +892,104 @@ async def test_discovery_reaches_derived_map_without_location_turn(
     assert evidence.records["evidence-2"][0].provenance["units"][field]
 
 
+###############################################################################
+@pytest.mark.asyncio
+async def test_retrieved_data_is_mapped_when_the_model_map_plan_is_invalid() -> None:
+    capabilities = CapabilityRegistry()
+    runtime = RuntimeRegistry(
+        catalog_snapshot=capabilities.catalog_snapshot, credentials_repo=None
+    )
+    registry = ToolRegistry(runtime_registry=runtime)
+    register_agent_tools(
+        registry,
+        capability_registry=capabilities,
+        runtime_registry=runtime,
+        provider_registry=DiscoveryProvider(partial=False),
+        evidence_repository=MemoryEvidence(),
+        geospatial_api_service=object(),
+        location_resolver=LocationResolver(),
+    )  # type: ignore[arg-type]
+    model = _ScriptedProvider(
+        [
+            _call(
+                "route",
+                "route_request",
+                {
+                    "primary_domain": "data_retrieval",
+                    "task_mode": "execute",
+                    "presentation": "map",
+                    "location_mode": "target",
+                    "target_refs": ["Europe"],
+                    "capability_queries": ["earthquake"],
+                    "explicit_capability_ids": ["usgs_earthquakes"],
+                    "operation": "show",
+                    "temporal_scope": {"mode": "current", "granularity": "week"},
+                },
+            ),
+            _call(
+                "resolve",
+                "resolve_geospatial_location",
+                {"query": "Europe", "target_id": "Europe"},
+            ),
+            _call(
+                "execute",
+                "execute_geospatial_capability",
+                {"capability_id": "usgs_earthquakes"},
+            ),
+            # A weak model frames the place but omits the data layer.
+            _call(
+                "map",
+                "apply_map_plan",
+                {
+                    "expected_collection_revision": 0,
+                    "actions": [{"action": "set_viewport", "strategy": "fit_location"}],
+                },
+            ),
+        ]
+    )
+    loop = AgentLoop(
+        provider_factory=_ProviderFactory(model),  # type: ignore[arg-type]
+        capability_router=CapabilityRouter(
+            capability_registry=capabilities, runtime_registry=runtime
+        ),
+        tool_registry=registry,
+        tool_executor=ToolExecutor(
+            tool_registry=registry,
+            policy_engine=PolicyEngine(
+                capability_registry=capabilities, runtime_registry=runtime
+            ),
+        ),
+    )
+    state = AgentRunState(
+        request_id="invalid-map-plan",
+        conversation_id="invalid-map-plan",
+        phase=AgentPhase.RECEIVE_REQUEST,
+        user_message="Show earthquakes in Europe this week on a map.",
+        context_hydrated=True,
+    )
+
+    result = await loop.run(
+        AgentLoopRequest(
+            provider="scripted",
+            model="scripted",
+            state=state,
+            budget=AgentExecutionBudget(total_seconds=15, hard_max_seconds=15),
+        )
+    )
+
+    calls = [(r.call_id, r.status) for r in result.tool_results]
+    assert result.stopped_reason == "awaiting_render", calls
+    assert (
+        "server-evidence-map-recovery-invalid-map-plan",
+        "success",
+    ) in calls
+    assert state.prepared_map_session is not None
+    assert any(
+        item.capability_id == "usgs_earthquakes"
+        for item in state.prepared_map_session.overlay_collection.instances
+    )
+
+
 # --- test_discovery_contracts.py ---
 
 

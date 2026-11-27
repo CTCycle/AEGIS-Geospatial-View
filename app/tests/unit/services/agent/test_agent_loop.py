@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from dataclasses import replace
 import json
@@ -2900,6 +2901,31 @@ async def test_exhausted_model_transport_retries_name_a_model_service_outage() -
     assert outcome.stopped_reason == "failed"
     assert "model-service outage" in (outcome.failure_detail or "")
     assert "map-data failure" in (outcome.failure_detail or "")
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_a_model_call_past_its_time_limit_is_not_called_an_outage() -> None:
+    class _SlowProvider(FakeProvider):
+        async def achat(self, request: Any, **kwargs: Any) -> LLMResult:
+            await asyncio.sleep(5)
+            return await super().achat(request, **kwargs)
+
+    outcome = await _loop(_SlowProvider([])).run(
+        AgentLoopRequest(
+            provider="fake",
+            model="fake-model",
+            state=_state(),
+            budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
+            max_model_call_seconds=0.2,
+        )
+    )
+
+    detail = outcome.failure_detail or ""
+    assert outcome.stopped_reason == "failed"
+    # The service answered; the model did not finish in time.
+    assert "did not finish a response within 0.2 seconds" in detail
+    assert "outage" not in detail
 
 
 ###############################################################################

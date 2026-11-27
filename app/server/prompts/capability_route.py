@@ -8,6 +8,10 @@ from server.prompts.common import (
     UNCERTAINTY_RULES,
 )
 
+# Values the worked examples below use. A route that carries one the user never
+# wrote copied the example instead of reading the request.
+ROUTE_EXAMPLE_TARGETS = ("the station", "the marina")
+ROUTE_EXAMPLE_QUERIES = ("OpenStreetMap cafes", "Open-Meteo weather visibility")
 
 CAPABILITY_ROUTE_SYSTEM_PROMPT = (
     "Return one route_request call for the latest request. History clarifies "
@@ -57,12 +61,12 @@ CAPABILITY_ROUTE_SYSTEM_PROMPT = (
     "of the station; give the count', call route_request with "
     '{"primary_domain":"data_retrieval","task_mode":"execute",'
     '"presentation":"both","location_mode":"target",'
-    '"capability_queries":["OpenStreetMap cafes"],"target_refs":["the station"],'
+    f'"capability_queries":["{ROUTE_EXAMPLE_QUERIES[0]}"],"target_refs":["{ROUTE_EXAMPLE_TARGETS[0]}"],'
     '"spatial_scope":{"kind":"radius","relationship":"within_distance","distance_m":300}}. '
     "For 'Give current visibility at the marina from Open-Meteo; a map is not needed', use "
     '{"primary_domain":"data_retrieval","task_mode":"execute",'
     '"presentation":"text","location_mode":"target",'
-    '"capability_queries":["Open-Meteo weather visibility"],"target_refs":["the marina"],'
+    f'"capability_queries":["{ROUTE_EXAMPLE_QUERIES[1]}"],"target_refs":["{ROUTE_EXAMPLE_TARGETS[1]}"],'
     '"temporal_scope":{"mode":"current"}}. Use the latest request\'s dataset, '
     "variables and target, and omit aggregation for current weather. "
     "Return the call immediately without explanation."
@@ -81,4 +85,9 @@ def build_capability_route_prompt() -> str:
     )
 
 
-__all__ = ["CAPABILITY_ROUTE_SYSTEM_PROMPT", "build_capability_route_prompt"]
+__all__ = [
+    "CAPABILITY_ROUTE_SYSTEM_PROMPT",
+    "ROUTE_EXAMPLE_QUERIES",
+    "ROUTE_EXAMPLE_TARGETS",
+    "build_capability_route_prompt",
+]

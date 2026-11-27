@@ -91,11 +91,14 @@ class ContractTarget(BaseModel):
     longitude: float = Field(ge=-180.0, le=180.0)
     location_type: str | None = None
     bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    # False when the place is marked on a map the user already has: it must be
+    # in view, but the user's own view is not re-framed to the place's scale.
+    frame: bool = True
 
     # -------------------------------------------------------------------------
     @property
     def is_fine(self) -> bool:
-        return is_fine_place(self.location_type, self.bbox)
+        return self.frame and is_fine_place(self.location_type, self.bbox)
 
     # -------------------------------------------------------------------------
     @property
@@ -160,7 +163,8 @@ class PresentationContract(BaseModel):
             if (
                 (target.is_fine and span > MAX_FINE_VIEW_SPAN_DEGREES)
                 or (
-                    target.location_type in LOCAL_LOCATION_TYPES
+                    target.frame
+                    and target.location_type in LOCAL_LOCATION_TYPES
                     and span > MAX_LOCAL_VIEW_SPAN_DEGREES
                 )
             )

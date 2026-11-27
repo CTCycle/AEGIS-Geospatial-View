@@ -133,6 +133,12 @@ class CapabilityRoute(BaseModel):
     def _normalize_clarification_options(cls, value: list[str]) -> list[str]:
         return normalize_clarification_options(value)
 
+    # -------------------------------------------------------------------------
+    @field_validator("target_area_km2", mode="before")
+    @classmethod
+    def _unset_non_positive_area(cls, value: object) -> object:
+        return _unset_non_positive(value)
+
     @property
     def requires_geometry(self) -> bool:
         return self.derived_geometry or self.geometry_operation is not None
@@ -206,6 +212,31 @@ class AgentSpatialScope(BaseModel):
     ] = "at"
     target_refs: list[str] = Field(default_factory=lambda: list[str](), max_length=16)
     distance_m: float | None = Field(default=None, gt=0.0, le=1_000_000)
+
+    # -------------------------------------------------------------------------
+    @field_validator("distance_m", mode="before")
+    @classmethod
+    def _unset_non_positive_distance(cls, value: object) -> object:
+        return _unset_non_positive(value)
+
+
+###############################################################################
+def _unset_non_positive(value: object) -> object:
+    """An optional extent of zero or less states no extent: leave it unset.
+
+    Routing models fill optional numbers with 0 for "none"; rejecting that
+    costs a whole route revision while the request itself is unambiguous.
+    """
+
+    number: float | None = None
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        number = float(value)
+    elif isinstance(value, str):
+        try:
+            number = float(value)
+        except ValueError:
+            return value
+    return None if number is not None and number <= 0 else value
 
 
 CapabilityRoute.model_rebuild()
@@ -770,11 +801,13 @@ def derive_request_obligations(
                 id="presentation:map",
                 kind="presentation",
                 target_ids=places,
+                # A map that owes no data shows no values: the route's
+                # capability query ("place search") is not a variable to label.
                 variable=(
                     route.analysis.metric
                     if route.analysis is not None
                     else variables[0]
-                    if len(variables) == 1
+                    if len(variables) == 1 and "required_data_retrieved" in requirements
                     else None
                 ),
             )

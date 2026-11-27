@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
@@ -583,6 +584,73 @@ def test_a_global_target_is_always_in_view_and_a_small_extent_is_a_fine_place() 
     # S03: the ~10 km wide view that used to pass is still city scale.
     s03_view = [13.3127, 52.4886, 13.4427, 52.5471]
     assert PresentationContract(targets=[gate]).violations(s03_view)
+
+
+###############################################################################
+@pytest.mark.parametrize("has_map", [False, True])
+def test_marking_a_landmark_on_the_shown_city_map_keeps_the_city_view(
+    has_map: bool,
+) -> None:
+    route = CapabilityRoute(
+        primary_domain=CapabilityDomain.MAP_RENDERING,
+        task_mode="execute",
+        presentation="map",
+        location_mode="target",
+        operation="mark_locations",
+        capability_queries=["place search", "map viewport"],
+        target_refs=["Brandenburg Gate"],
+    )
+    state = AgentRunState(
+        phase=AgentPhase.BUILD_TOOL_CONTEXT,
+        request_id="mark-gate",
+        conversation_id="mark-gate",
+        user_message="Now also mark the Brandenburg Gate with a marker.",
+        location_refs={
+            "brandenburg gate": ResolvedLocation(
+                label="Brandenburg Gate, Pariser Platz, Berlin, Germany",
+                latitude=52.5163,
+                longitude=13.3777,
+                location_type="attraction",
+                bbox=[13.3770, 52.5160, 13.3785, 52.5166],
+            )
+        },
+    )
+    state.route = route
+    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    if has_map:
+        state.active_map_session = cast(Any, object())
+    markers = cast(
+        Any,
+        SimpleNamespace(
+            overlay_collection=SimpleNamespace(
+                instances=[
+                    SimpleNamespace(
+                        instance_id=PLACE_MARKERS_INSTANCE_ID,
+                        visible=True,
+                        descriptor={
+                            "data": {
+                                "features": [
+                                    {"properties": {"location_ref": "brandenburg gate"}}
+                                ]
+                            }
+                        },
+                    )
+                ]
+            )
+        ),
+    )
+
+    contract = presentation_contract(state, markers)
+
+    assert contract is not None
+    # A plain marker owes no data values ("place search" is not a variable).
+    assert contract.findings == []
+    berlin_view = [12.979, 52.208, 13.870, 52.828]
+    paris_view = [2.2, 48.8, 2.5, 48.9]
+    # Marked on the map the user has, the gate only needs to be in view; a
+    # fresh map of the gate is still framed at its own scale.
+    assert bool(contract.violations(berlin_view)) is not has_map
+    assert contract.violations(paris_view)
 
 
 ###############################################################################
