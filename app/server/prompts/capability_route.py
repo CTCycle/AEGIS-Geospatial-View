@@ -35,6 +35,8 @@ CAPABILITY_ROUTE_SYSTEM_PROMPT = (
     "For today / past day, past week, or past month without explicit dates, set "
     "temporal_scope.granularity to day, week, or month respectively; do not leave it none. "
     "For other relative times compute start_time_iso and end_time_iso in UTC; "
+    "explicit dates (March 1 to March 7, 2024) set mode historical with those "
+    "ISO bounds in temporal_scope, never in filters; "
     "future windows use forecast. Distinct target scopes go in target_requirements "
     "with target_ref copied exactly. For analysis, use operation show or inspect "
     "and bbox for macro-regions. Omit spatial_scope for ordinary point lookups "

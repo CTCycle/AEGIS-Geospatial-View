@@ -29,6 +29,9 @@ from server.configurations.settings import JsonNominatimSettings, NominatimSetti
 ###############################################################################
 class NominatimService:
     GENERIC_QUERY_FILLERS = frozenset({"the", "central", "main", "centre", "center"})
+    LEADING_ARTICLE_RE = re.compile(r"^the\s+(?P<name>\S.*)$", re.IGNORECASE)
+    # Provider importance gap that justifies dropping a leading article.
+    ARTICLE_PROMINENCE_MARGIN = 0.2
     GENERIC_QUERY_DESCRIPTORS = frozenset(
         {
             "site",
@@ -185,6 +188,18 @@ class NominatimService:
         if not ranked and fallback_ranked:
             ranked = fallback_ranked
             selected_query = fallback_query
+        article_free = await self._article_free_ranking(
+            address,
+            city,
+            country_name,
+            country_code,
+            effective_limit,
+            expected_location_type,
+            fetched_at,
+            ranked,
+        )
+        if article_free is not None:
+            ranked, selected_query = article_free
         if not ranked:
             return None
         selected = dict(ranked[0])
@@ -202,6 +217,67 @@ class NominatimService:
         if ambiguous_candidates:
             selected["ambiguous_candidates"] = ambiguous_candidates
         return selected
+
+    # -------------------------------------------------------------------------
+    async def _article_free_ranking(
+        self,
+        address: str | None,
+        city: str | None,
+        country_name: str | None,
+        country_code: str | None,
+        limit: int,
+        expected_location_type: str | None,
+        fetched_at: datetime,
+        ranked: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], str] | None:
+        """Retry "The Louvre" as "Louvre" when the article hides the famous place.
+
+        The geocoder indexes landmarks without the English article, so "The
+        Louvre" matches only an obscure peak that carries the article in its
+        name. The article-free result replaces it only when it is clearly more
+        prominent, which keeps names such as "The Hague" intact.
+        """
+
+        match = self.LEADING_ARTICLE_RE.match(str(address or "").strip())
+        if match is None:
+            return None
+        reduced = match.group("name").strip()
+        query = self.compose_query(reduced, city, country_name)
+        if not reduced or not query:
+            return None
+        params: dict[str, str] = {
+            "q": query,
+            "format": "jsonv2",
+            "addressdetails": "1",
+            "namedetails": "1",
+            "extratags": "1",
+            "accept-language": "en",
+            "limit": str(limit),
+        }
+        if country_code:
+            params["countrycodes"] = country_code.lower()
+        response = await asyncio.to_thread(self.perform_request, params)
+        if not response:
+            return None
+        candidates = self.rank_candidates(
+            response,
+            address=reduced,
+            city=city,
+            country_name=country_name,
+            country_code=country_code,
+            query=query,
+            expected_location_type=expected_location_type,
+            fetched_at=fetched_at,
+        )
+        if not candidates:
+            return None
+
+        def importance(items: list[dict[str, Any]]) -> float:
+            return float(items[0].get("geocoder_importance") or 0.0) if items else 0.0
+
+        if importance(candidates) < importance(ranked) + self.ARTICLE_PROMINENCE_MARGIN:
+            return None
+        return candidates, query
 
     # -------------------------------------------------------------------------
     def _is_mount_name_variant(self, address: str | None, candidate_query: str) -> bool:

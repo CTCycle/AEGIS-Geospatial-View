@@ -72,6 +72,7 @@ from server.services.agent.tool_handlers.provider_layers import ProviderLayerToo
 from server.services.agent.tool_handlers.history import HistoryToolHandler
 from server.services.agent.tool_registry import ToolRegistry
 from server.services.geospatial.capability_registry import CapabilityRegistry
+from server.services.agent.stated_thresholds import stated_thresholds
 from server.services.geospatial.provider_registry import ProviderRegistry
 from server.services.geospatial.runtime_registry import RuntimeRegistry
 from server.services.agent.location_resolver import LocationResolver
@@ -489,6 +490,24 @@ def _execute_capability_handler(service: CapabilityExecutionService) -> Any:
             request.model_dump(mode="python")
         )
         bound_request = _bind_execute_request(internal_request, state)
+        contract_provider = getattr(
+            getattr(service, "capability_registry", None), "execution_contract", None
+        )
+        stated = (
+            stated_thresholds(
+                state.user_message,
+                contract_provider(bound_request.capability_id).get(
+                    "threshold_filters", []
+                ),
+            )
+            if callable(contract_provider)
+            else {}
+        )
+        if stated:
+            # The user's own bound wins over a dropped or rewritten model value.
+            bound_request = bound_request.model_copy(
+                update={"filters": {**bound_request.filters, **stated}}
+            )
         location = _location_for_request(bound_request, state)
         context = ToolExecutionContext(
             conversation_id=state.conversation_id,

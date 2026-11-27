@@ -874,6 +874,50 @@ async def test_capability_handler_uses_persisted_run_id_not_request_id() -> None
 
 
 ###############################################################################
+class _ThresholdRegistry:
+    def execution_contract(self, _capability_id: str) -> dict[str, object]:
+        return {
+            "threshold_filters": [
+                {
+                    "filter": "min_magnitude",
+                    "bound": "minimum",
+                    "terms": ["magnitude", "m"],
+                }
+            ]
+        }
+
+
+###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("message", "model_filters", "expected"),
+    [
+        # The model dropped the user's bound.
+        ("Show earthquakes of magnitude 5 or higher near Japan.", {}, 5.0),
+        # The user's bound wins over a rewritten model value.
+        ("Show M6+ earthquakes in Chile.", {"min_magnitude": 4}, 6.0),
+        # No stated bound: the model's filter is kept.
+        ("Show earthquakes in Chile.", {"min_magnitude": 4}, 4),
+    ],
+)
+async def test_capability_handler_binds_the_threshold_the_user_stated(
+    message: str, model_filters: dict[str, object], expected: float
+) -> None:
+    service = FakeCapabilityExecutionService()
+    service.capability_registry = _ThresholdRegistry()  # type: ignore[attr-defined]
+    state = _state()
+    state.user_message = message
+
+    await _execute_capability_handler(service)(
+        ExecuteCapabilityInput(capability_id="usgs_earthquakes", filters=model_filters),
+        state,
+    )
+
+    assert service.request is not None
+    assert service.request.filters["min_magnitude"] == expected
+
+
+###############################################################################
 @pytest.mark.asyncio
 async def test_compatibility_state_has_no_foreign_run_id() -> None:
     service = FakeCapabilityExecutionService()

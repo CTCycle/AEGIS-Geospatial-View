@@ -318,6 +318,21 @@ def normalized_execution_contract(capability: dict[str, Any]) -> dict[str, Any]:
     contract["result_kind"], contract["numeric_query"] = _result_semantics(
         raw, contract["render_support"], metadata
     )
+    contract["threshold_filters"] = [
+        {
+            "filter": str(item["filter"]).strip(),
+            "bound": str(item["bound"]).strip(),
+            "terms": [
+                str(term).strip().casefold() for term in json_array(item.get("terms"))
+            ],
+        }
+        for item in (
+            json_object(value) for value in json_array(raw.get("threshold_filters"))
+        )
+        if str(item.get("filter") or "").strip()
+        and item.get("bound") in {"minimum", "maximum"}
+        and json_array(item.get("terms"))
+    ]
     return contract
 
 

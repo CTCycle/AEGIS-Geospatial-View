@@ -1938,6 +1938,10 @@ class LocationResolver:
             return re.findall(r"[a-z0-9]+", value.casefold())
 
         needle_tokens = tokenize(needle)
+        if len(needle_tokens) > 1 and needle_tokens[0] == "the":
+            # "The Louvre" is indexed as "Musée du Louvre": the article is
+            # wording, not part of the name to verify.
+            needle_tokens = needle_tokens[1:]
         haystack_tokens = tokenize(haystack)
         if not needle_tokens or not haystack_tokens:
             return False

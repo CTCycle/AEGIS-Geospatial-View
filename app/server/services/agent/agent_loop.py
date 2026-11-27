@@ -86,6 +86,7 @@ from server.services.agent.basemap_intent import (
 from server.services.agent.capability_router import (
     CapabilityRouter,
     build_conversation_fallback_route,
+    TEMPORAL_FILTER_UNPARSEABLE,
     build_location_map_fallback_route,
     is_location_only_map_request,
 )
@@ -2718,6 +2719,12 @@ class AgentLoop:
                                         "reason_codes": decision.reason_codes,
                                         "instruction": (
                                             "Return a corrected route_request call "
+                                            "with the requested dates as ISO-8601 "
+                                            "temporal_scope start_time_iso and "
+                                            "end_time_iso, not in filters."
+                                            if TEMPORAL_FILTER_UNPARSEABLE
+                                            in decision.reason_codes
+                                            else "Return a corrected route_request call "
                                             "with no execution fields for answer or "
                                             "clarify task modes."
                                         ),

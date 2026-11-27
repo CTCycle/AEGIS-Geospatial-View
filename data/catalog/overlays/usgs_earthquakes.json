@@ -109,6 +109,13 @@
       "Without a dated range the rolling USGS summary feed is used.",
       "A dated range (start_time_iso, optional end_time_iso) queries the USGS catalog, is limited to 366 days and returns at most 2000 events, most recent first."
     ],
-    "fallback_ids": []
+    "fallback_ids": [],
+    "threshold_filters": [
+      {
+        "filter": "min_magnitude",
+        "bound": "minimum",
+        "terms": ["magnitude", "mag", "m"]
+      }
+    ]
   }
 }

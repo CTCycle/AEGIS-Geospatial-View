@@ -692,6 +692,17 @@ def _native_temporal_scope_applied(
             or ""
         ).strip()
     ]
+    if (
+        not temporal_instances
+        and expected_modes == {"current"}
+        and not any(
+            goal.temporal_scope.get(key)
+            for key in ("start_time_iso", "end_time_iso", "reference_time_iso")
+        )
+    ):
+        # An undated "current" scope asks for the latest data. A static
+        # layer (OpenStreetMap museums) has no other version to choose.
+        return True
     return bool(temporal_instances) and all(
         str(
             instance.descriptor.get("temporal_mode")

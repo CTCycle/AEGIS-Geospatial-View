@@ -7,6 +7,7 @@ or source definitions are intentionally not representable here.
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,9 +21,27 @@ PLACE_MARKERS_RENDERING_MODE = "place-markers"
 PLACE_MARKERS_INSTANCE_ID = "place-markers"
 
 
+# Model spellings of "put a marker on this place". Only place nouns qualify:
+# "mark_earthquakes" names provider records, not places to pin.
+_MARK_OPERATION_SPELLING = re.compile(
+    r"(?:mark|pin|drop_pin|place_pin)_(?:point|place|location|position|coordinate)s?"
+    r"|(?:add|place|drop|put|show)_(?:a_)?(?:marker|pin|point_marker|location_marker)s?"
+    r"|(?:point|place|location)_markers?"
+)
+
+
 ###############################################################################
 def is_mark_locations_operation(operation: object) -> bool:
     return str(operation or "").strip().casefold() == MARK_LOCATIONS_OPERATION
+
+
+###############################################################################
+def canonical_mark_operation(operation: str | None) -> str | None:
+    """Map a model's marker spelling onto the one declared marker operation."""
+
+    if operation is not None and _MARK_OPERATION_SPELLING.fullmatch(operation):
+        return MARK_LOCATIONS_OPERATION
+    return operation
 
 
 ###############################################################################

@@ -31,6 +31,7 @@ from server.domain.geospatial.registry import GeospatialManifestSnapshot
 from server.services.agent.capability_router import (
     CapabilityRouter,
     build_location_map_fallback_route,
+    is_location_only_map_request,
 )
 from server.services.geospatial.capability_registry import CapabilityRegistry
 from server.services.geospatial.runtime_registry import RuntimeRegistry
@@ -190,6 +191,32 @@ async def test_vector_result_over_resolved_location_satisfies_spatial_and_tempor
     assert result.status == "success"
     assert result.metadata.coverage["spatial_scope_satisfied"] is True
     assert result.metadata.coverage["temporal_scope_satisfied"] is True
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_dated_request_answered_from_a_live_feed_does_not_satisfy_its_period() -> (
+    None
+):
+    response = ProviderResponse(
+        capability_id="places:hospitals",
+        provider_id="usgs",
+        payload={"features": [], "timeMode": "current"},
+        result_type="features",
+        result_status="valid_empty",
+    )
+    result = await _service(FakeProviderRegistry(response)).execute_capability(
+        ExecuteCapabilityInput(
+            capability_id="places:hospitals",
+            location_ref="location:zurich-hb",
+            radius_m=5000,
+            start_time_iso="2024-03-01T00:00:00Z",
+            end_time_iso="2024-03-08T00:00:00Z",
+        ),
+        ToolExecutionContext(conversation_id="conversation-1"),
+    )
+
+    assert result.metadata.coverage["temporal_scope_satisfied"] is False
 
 
 ###############################################################################
@@ -2320,3 +2347,268 @@ def test_search_for_a_layer_legend_is_answered_in_text() -> None:
     )
 
     assert decision.route.task_mode == "answer"
+
+
+###############################################################################
+_EXPLICIT_POINT_REQUEST = (
+    "Show this point on the standard OpenStreetMap basemap, with one marker: "
+    "latitude 41.8902, longitude 12.4922. Use the coordinates as given and do "
+    "not add data layers."
+)
+
+
+###############################################################################
+def test_explicit_point_marker_without_data_layers_needs_no_provider_data() -> None:
+    router = _catalog_router()
+    decision = router.validate_route(
+        _route(
+            primary_domain=CapabilityDomain.PLACE_SEARCH,
+            secondary_domains=[CapabilityDomain.MAP_RENDERING],
+            operation="mark_point",
+            capability_queries=["place search"],
+            target_refs=["41.8902, 12.4922"],
+        ),
+        user_message=_EXPLICIT_POINT_REQUEST,
+        active_state=_state(),
+    )
+
+    assert not router.requests_catalog_entities(_EXPLICIT_POINT_REQUEST)
+    assert decision.route.operation == "mark_locations"
+    assert decision.route.primary_domain is CapabilityDomain.MAP_RENDERING
+    assert decision.route.secondary_domains == []
+    assert "mark_locations_route_normalized" in decision.reason_codes
+
+
+###############################################################################
+def test_negated_layer_instruction_does_not_mark_a_place_request_as_data() -> None:
+    route = _route(
+        primary_domain=CapabilityDomain.PLACE_SEARCH,
+        secondary_domains=[CapabilityDomain.MAP_RENDERING],
+    )
+
+    assert is_location_only_map_request(
+        "Show Lisbon on the map without any data layers.", route
+    )
+    assert not is_location_only_map_request(
+        "Show Lisbon on the map with data layers.", route
+    )
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    "operation, expected",
+    [
+        ("mark_point", "mark_locations"),
+        ("Add marker", "mark_locations"),
+        ("pin_places", "mark_locations"),
+        ("mark_earthquakes", "mark_earthquakes"),
+    ],
+)
+def test_marker_spellings_name_the_marker_operation(
+    operation: str, expected: str
+) -> None:
+    decision = _router().validate_route(
+        _route(operation=operation, target_refs=["Lisbon"]),
+        user_message="Mark Lisbon.",
+        active_state=_state(),
+    )
+
+    assert decision.route.operation == expected
+
+
+###############################################################################
+def test_single_landmark_position_request_ignores_model_poi_queries() -> None:
+    decision = _router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.PLACE_SEARCH,
+            secondary_domains=[CapabilityDomain.MAP_RENDERING],
+            operation="locate",
+            capability_queries=["points of interest", "poi"],
+            target_refs=["Colosseum, Rome, Italy"],
+        ),
+        user_message=(
+            "Locate the Colosseum in Rome, Italy. Show it on the map with a point "
+            "marker and tell me its latitude and longitude."
+        ),
+        active_state=_state(),
+    )
+
+    assert decision.route.primary_domain is CapabilityDomain.MAP_RENDERING
+    assert decision.route.secondary_domains == []
+    # The user asked for a point marker.
+    assert decision.route.operation == "mark_locations"
+
+
+###############################################################################
+def test_category_search_around_a_landmark_keeps_the_data_route() -> None:
+    decision = _router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.PLACE_SEARCH,
+            secondary_domains=[CapabilityDomain.MAP_RENDERING],
+            operation="locate",
+            capability_queries=["points of interest"],
+            target_refs=["the Louvre"],
+        ),
+        user_message="Show museum markers within 2 km of the Louvre.",
+        active_state=_state(),
+    )
+
+    assert CapabilityDomain.DATA_RETRIEVAL in decision.route.secondary_domains
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"date_range": "2024-03-01/2024-03-07", "min_magnitude": 5},
+        {"date_range": {"start": "2024-03-01", "end": "2024-03-07"}},
+        {"date_range": "March 1, 2024 to March 7, 2024"},
+        {"start_date": "2024-03-01", "end_date": "2024-03-07"},
+    ],
+)
+def test_dates_in_filters_become_the_requested_period(filters: dict[str, Any]) -> None:
+    decision = _router().validate_route(
+        _route(filters=filters),
+        user_message="Show traffic in Zurich from March 1 to March 7, 2024.",
+        active_state=_state(),
+    )
+
+    scope = decision.route.temporal_scope
+    assert scope.mode == "historical"
+    assert scope.start_time_iso == "2024-03-01T00:00:00Z"
+    # A date-only end includes the whole day.
+    assert scope.end_time_iso == "2024-03-08T00:00:00Z"
+    assert not {"date_range", "start_date", "end_date"} & set(decision.route.filters)
+    assert "temporal_filter_lifted_to_scope" in decision.reason_codes
+
+
+###############################################################################
+def test_unreadable_period_in_filters_rejects_the_route() -> None:
+    decision = _router().validate_route(
+        _route(filters={"date_range": "last spring"}),
+        user_message="Show traffic in Zurich last spring.",
+        active_state=_state(),
+    )
+
+    assert decision.status == "rejected"
+    assert "temporal_filter_unparseable" in decision.reason_codes
+
+
+###############################################################################
+def test_route_endpoints_in_filters_are_not_a_period() -> None:
+    decision = _router().validate_route(
+        _route(filters={"from": "Paris", "to": "Lyon"}),
+        user_message="Show traffic from Paris to Lyon.",
+        active_state=_state(),
+    )
+
+    assert decision.route.filters == {"from": "Paris", "to": "Lyon"}
+    assert decision.route.temporal_scope.mode == "none"
+
+
+###############################################################################
+def test_basemap_named_as_capability_query_is_presentation_not_data() -> None:
+    router = _catalog_router()
+    decision = router.validate_route(
+        _route(
+            primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+            presentation="both",
+            capability_queries=["openstreetmap"],
+            target_refs=["41.8902, 12.4922"],
+            spatial_scope={"kind": "point", "relationship": "at"},
+        ),
+        user_message=_EXPLICIT_POINT_REQUEST,
+        active_state=_state(),
+    )
+
+    assert decision.route.operation == "mark_locations"
+    assert decision.route.primary_domain is CapabilityDomain.MAP_RENDERING
+    assert decision.route.secondary_domains == []
+    assert decision.route.spatial_scope is None
+    assert "presentation_query_route_normalized" in decision.reason_codes
+
+
+###############################################################################
+def test_provider_layer_named_with_basemap_wording_keeps_the_data_route() -> None:
+    decision = _catalog_router().validate_route(
+        _route(
+            capability_queries=["openstreetmap", "earthquakes"],
+            target_refs=["Japan"],
+        ),
+        user_message="Show earthquakes in Japan on the OpenStreetMap basemap.",
+        active_state=_state(),
+    )
+
+    assert decision.route.primary_domain is CapabilityDomain.DATA_RETRIEVAL
+    assert "presentation_query_route_normalized" not in decision.reason_codes
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    "queries",
+    [
+        ["colosseum"],
+        ["colosseum location details", "openstreetmap map view"],
+        # The user's words, not the model's query wording, decide.
+        ["colosseum rome italy landmark"],
+        ["historic sites"],
+    ],
+)
+def test_query_repeating_the_landmark_is_not_a_dataset(queries: list[str]) -> None:
+    decision = _catalog_router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+            capability_queries=queries,
+            target_refs=["Colosseum, Rome, Italy"],
+            spatial_scope={"kind": "point", "relationship": "at"},
+        ),
+        user_message=(
+            "Locate the Colosseum in Rome, Italy. Show it on the map with a point "
+            "marker and tell me its latitude and longitude."
+        ),
+        active_state=_state(),
+    )
+
+    assert decision.route.operation == "mark_locations"
+    assert decision.route.secondary_domains == []
+    assert "presentation_query_route_normalized" in decision.reason_codes
+
+
+###############################################################################
+def test_period_stated_in_the_message_reaches_a_route_that_dropped_it() -> None:
+    decision = _router().validate_route(
+        _route(),
+        user_message="Show traffic in Zurich from March 1 to March 7, 2024.",
+        active_state=_state(),
+    )
+
+    scope = decision.route.temporal_scope
+    assert (scope.mode, scope.start_time_iso, scope.end_time_iso) == (
+        "historical",
+        "2024-03-01T00:00:00Z",
+        "2024-03-08T00:00:00Z",
+    )
+    assert "message_period_applied" in decision.reason_codes
+
+
+###############################################################################
+def test_commercial_map_style_query_is_a_location_map() -> None:
+    decision = _catalog_router().validate_route(
+        _route(capability_queries=["google maps"], target_refs=["Paris, France"]),
+        user_message="Show Paris, France on a map.",
+        active_state=_state(),
+    )
+
+    assert decision.route.operation == "show_location_on_map"
+    assert decision.route.secondary_domains == []
+
+
+###############################################################################
+def test_marking_a_named_amenity_keeps_the_data_route() -> None:
+    decision = _catalog_router().validate_route(
+        _route(capability_queries=["airports"], target_refs=["Zurich Airport"]),
+        user_message="Show Zurich Airport with a marker and its coordinates.",
+        active_state=_state(),
+    )
+
+    assert "presentation_query_route_normalized" not in decision.reason_codes

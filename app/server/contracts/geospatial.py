@@ -60,6 +60,18 @@ class CapabilityKind(str, Enum):
 
 
 ###############################################################################
+class ThresholdFilter(BaseModel):
+    """A numeric bound the provider accepts as a filter ("magnitude 5 or higher")."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filter: str = Field(min_length=1)
+    bound: Literal["minimum", "maximum"]
+    # Words users write for the filtered quantity.
+    terms: list[str] = Field(min_length=1)
+
+
+###############################################################################
 class CapabilityExecutionContract(BaseModel):
     """Provider-neutral execution facts used by deterministic planning."""
 
@@ -86,6 +98,9 @@ class CapabilityExecutionContract(BaseModel):
     preferred_bbox: tuple[float, float, float, float] | None = None
     limitations: list[str] = Field(default_factory=lambda: list[str]())
     fallback_ids: list[str] = Field(default_factory=lambda: list[str]())
+    threshold_filters: list[ThresholdFilter] = Field(
+        default_factory=lambda: list[ThresholdFilter]()
+    )
 
 
 ###############################################################################

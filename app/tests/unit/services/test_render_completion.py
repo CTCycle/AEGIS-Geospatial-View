@@ -744,6 +744,46 @@ def test_temporal_scope_ignores_static_overlay_retained_during_current_update() 
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("temporal_scope", "status"),
+    [
+        # "Museums near the Louvre" has no other version than the latest one.
+        ({"mode": "current"}, "satisfied"),
+        # A dated window still needs a layer that declares it.
+        (
+            {"mode": "current", "start_time_iso": "2024-03-01T00:00:00Z"},
+            "pending",
+        ),
+    ],
+)
+def test_undated_current_scope_accepts_a_static_layer(
+    temporal_scope: dict[str, str], status: str
+) -> None:
+    static_overlay = OverlayInstance(
+        instance_id="museums-paris",
+        capability_id="overpass_poi_amenities",
+        label="Museums",
+        provider="overpass",
+        overlay_type="geojson",
+        rendering_mode="clustered-points",
+        descriptor={"result_type": "features"},
+    )
+
+    requirements = CompletionEvaluator.native_candidate_requirements(
+        completion_contract=_contract(
+            "required_data_retrieved", "temporal_scope_applied"
+        ),
+        goal=_goal(temporal_scope=temporal_scope),
+        map_session=_session(static_overlay),
+    )
+
+    assert (
+        next(i for i in requirements if i.name == "temporal_scope_applied").status
+        == status
+    )
+
+
+###############################################################################
 def test_temporal_scope_is_vacuous_for_basemap_only_view_without_evidence() -> None:
     goal = _goal(temporal_scope={"mode": "current"})
     no_evidence = _contract("temporal_scope_applied")

@@ -1128,3 +1128,65 @@ def test_nominatim_retries_a_transient_dns_failure_but_not_a_timeout(
 
     assert run([URLError(OSError(11001, "getaddrinfo failed"))]) == 2
     assert run([URLError(socket.timeout("timed out"))]) == 1
+
+
+###############################################################################
+_LOUVRE_PEAK = {
+    "lat": "47.3",
+    "lon": "-120.9",
+    "display_name": "The Louvre, Kittitas County, Washington, United States",
+    "class": "natural",
+    "type": "peak",
+    "importance": 0.16,
+    "address": {"county": "Kittitas County", "country": "United States"},
+}
+_LOUVRE_MUSEUM = {
+    "lat": "48.8611",
+    "lon": "2.3364",
+    "display_name": "Louvre Museum, Rue de Rivoli, Paris, France",
+    "class": "tourism",
+    "type": "museum",
+    "importance": 0.7,
+    "address": {"tourism": "Louvre Museum", "city": "Paris", "country": "France"},
+}
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("article_free", "expected_lat"),
+    [
+        # "The Louvre" is indexed as "Louvre": the prominent museum wins.
+        ([_LOUVRE_MUSEUM], 48.8611),
+        # A same-name result that is not clearly more prominent keeps the article.
+        ([{**_LOUVRE_MUSEUM, "importance": 0.2}], 47.3),
+    ],
+)
+def test_nominatim_retries_a_leading_article_only_for_a_more_prominent_place(
+    article_free: list[dict[str, object]], expected_lat: float
+) -> None:
+    service = NominatimService(user_agent="test-suite", timeout=0.1)
+    queries: list[str] = []
+
+    def _perform_request(params: dict[str, str]) -> list[dict[str, object]]:
+        queries.append(params["q"])
+        return (
+            [_LOUVRE_PEAK]
+            if params["q"].casefold().startswith("the ")
+            else article_free
+        )
+
+    service.perform_request = _perform_request  # type: ignore[method-assign]
+
+    async def _run() -> dict[str, object] | None:
+        return await service.extract_coordinates(
+            address="The Louvre",
+            city=None,
+            country_name=None,
+            country_code=None,
+            expected_location_type="landmark",
+        )
+
+    result = run_async_in_thread(_run())
+    assert result is not None
+    assert result["lat"] == expected_lat
+    assert queries == ["The Louvre", "Louvre"]

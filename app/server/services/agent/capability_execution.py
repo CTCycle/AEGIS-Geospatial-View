@@ -354,6 +354,14 @@ class CapabilityExecutionService:
             # completion assessment instead.
             # A provider that declared its own window coverage keeps its verdict.
             coverage.setdefault("temporal_scope_satisfied", True)
+        elif (
+            str(json_object(response.payload).get("timeMode") or "").casefold()
+            == "current"
+        ):
+            # A dated request answered from a live feed covers the feed's
+            # window, not the requested one: zero matches there say nothing
+            # about the requested period.
+            coverage["temporal_scope_satisfied"] = False
         if response.result_type == "raster" and response.result_status != "valid_empty":
             frame_warning = _single_frame_scope_warning(request, coverage)
             if frame_warning:

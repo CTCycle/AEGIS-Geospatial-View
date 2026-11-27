@@ -90,6 +90,20 @@ def match_requested_basemaps(
 
 
 ###############################################################################
+def names_basemap_style(text: str, basemaps: Iterable[Mapping[str, Any]]) -> bool:
+    """Return whether the text names a catalog basemap by label or keyword."""
+
+    if match_requested_basemaps(text, basemaps):
+        return True
+    padded = " " + " ".join(re.findall(r"\w+", text.casefold())) + " "
+    return any(
+        (label := " ".join(re.findall(r"\w+", basemap_label(item).casefold())))
+        and f" {label} " in padded
+        for item in basemaps
+    )
+
+
+###############################################################################
 def match_requested_basemap(
     user_message: str, basemaps: Iterable[Mapping[str, Any]]
 ) -> str | None:

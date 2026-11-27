@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
-from server.common.identifiers import normalize_target_key, parse_coordinate_pair
+from server.common.identifiers import (
+    LABELED_COORDINATE_PAIR_RE,
+    mentions_coordinates,
+    normalize_target_key,
+    parse_coordinate_pair,
+)
 from server.contracts.geospatial import MapSession
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import (
@@ -20,17 +26,25 @@ from server.domain.agent.capability_route import (
 )
 from server.domain.agent.conversation import INFRASTRUCTURE_CLARIFICATION_OPTIONS
 from server.domain.agent.decision import ResolvedLocation
-from server.domain.agent.map_plan import is_mark_locations_operation
+from server.domain.agent.map_plan import (
+    MARK_LOCATIONS_OPERATION,
+    canonical_mark_operation,
+    is_mark_locations_operation,
+)
 from server.services.geospatial.capability_registry import CapabilityRegistry
 from server.services.agent.basemap_intent import (
     CENTRE_TERMS,
     basemap_label,
     match_requested_basemap,
+    names_basemap_style,
     names_centre,
     refers_to_basemap,
     refers_to_layer,
 )
-from server.services.agent.policy_engine import is_text_location_lookup
+from server.services.agent.policy_engine import (
+    is_text_location_lookup,
+    route_allows_capability_execution,
+)
 from server.services.agent.tool_registry import is_active_map_update
 from server.services.geospatial.runtime_registry import RuntimeRegistry
 
@@ -108,6 +122,29 @@ _LOCATION_MAP_DATA_TERMS = frozenset(
         "hotspot",
     }
 )
+# Narrower than _LOCATION_MAP_DATA_TERMS: a named landmark ("Cologne
+# Cathedral") is still a place to display, not a data request.
+_LOCATION_ONLY_EXCLUDED_TERMS = frozenset(
+    {
+        "find",
+        "search",
+        "near",
+        "nearby",
+        "within",
+        "around",
+        "poi",
+        "amenity",
+        "amenities",
+        "cafe",
+        "cafes",
+        "hospital",
+        "hospitals",
+        "station",
+        "stations",
+        "data",
+        "points",
+    }
+)
 _PLACE_SEARCH_DATA_TERMS = frozenset(
     {
         "amenity",
@@ -129,6 +166,65 @@ _PLACE_SEARCH_DATA_TERMS = frozenset(
 )
 
 _COORDINATES_WORD = re.compile(r"\bcoordinates\b", re.IGNORECASE)
+# Capability-query words that describe the place or the map, never a dataset.
+_PRESENTATION_QUERY_WORDS = frozenset(
+    {
+        "location",
+        "locations",
+        "details",
+        "detail",
+        "info",
+        "information",
+        "lookup",
+        "position",
+        "coordinates",
+        "coordinate",
+        "place",
+        "map",
+        "maps",
+        "view",
+        "basemap",
+        "marker",
+        "point",
+        "pin",
+        "landmark",
+        "of",
+        "the",
+        "on",
+    }
+)
+# Commercial map styles users name; the catalog serves its own basemap instead.
+_UNSUPPORTED_STYLE_WORDS = frozenset({"google", "bing", "mapbox", "apple", "yandex"})
+_INLINE_COORDINATE_PAIR = re.compile(
+    r"(?<![\w.])[+-]?\d{1,2}\.\d+\s*,\s*[+-]?\d{1,3}\.\d+(?![\w.])"
+)
+# A negated presentation instruction ("do not add data layers", "without any
+# overlays") excludes content; its nouns must not make the request data-bearing.
+# Only inclusion verbs and layer nouns are negated here: "cities with no rain"
+# still asks for rain data.
+_NEGATED_PRESENTATION_CLAUSE = re.compile(
+    r"\b(?:(?:do|does|should|must)\s+not|don['’]t|doesn['’]t|never|no\s+need\s+to)"
+    r"\s+(?:add|show|include|display|overlay|draw|load|fetch|retrieve|use)\b[^.,;:!?]*"
+    r"|\bwithout\s+(?:adding|showing|including|displaying|loading|any|extra|other|additional"
+    r"|data|layers?|overlays?)\b[^.,;:!?]*"
+    r"|\bno\s+(?:additional|extra|other|further)?\s*(?:data\s+)?(?:layers?|overlays?)\b",
+    re.IGNORECASE,
+)
+
+
+###############################################################################
+def affirmative_request_text(user_message: str) -> str:
+    """Drop negated presentation instructions before vocabulary checks."""
+
+    return _NEGATED_PRESENTATION_CLAUSE.sub(" ", user_message)
+
+
+###############################################################################
+def _affirmative_terms(user_message: str) -> set[str]:
+    return set(
+        re.findall(r"[a-z0-9]+", affirmative_request_text(user_message).casefold())
+    )
+
 
 # Fast routing accepts one display verb and one target, nothing else: a
 # wrong deterministic route costs more than the routing call it saves.
@@ -242,7 +338,7 @@ def build_location_map_route(target_refs: list[str] | None = None) -> Capability
 def build_location_map_fallback_route(user_message: str) -> CapabilityRoute | None:
     """Build a bounded map route when route bootstrap misses a plain place request."""
 
-    terms = set(re.findall(r"[a-z0-9]+", user_message.casefold()))
+    terms = _affirmative_terms(user_message)
     if not terms.intersection(_LOCATION_MAP_DISPLAY_TERMS):
         return None
     if terms.intersection(_LOCATION_MAP_DATA_TERMS):
@@ -265,30 +361,10 @@ def is_location_only_map_request(
         or route.primary_domain is not CapabilityDomain.PLACE_SEARCH
     ):
         return False
-    terms = set(re.findall(r"[a-z0-9]+", user_message.casefold()))
+    terms = _affirmative_terms(user_message)
     if not terms.intersection({"show", "display", "view", "locate", "map", "landmark"}):
         return False
-    return not terms.intersection(
-        {
-            "find",
-            "search",
-            "near",
-            "nearby",
-            "within",
-            "around",
-            "poi",
-            "amenity",
-            "amenities",
-            "cafe",
-            "cafes",
-            "hospital",
-            "hospitals",
-            "station",
-            "stations",
-            "data",
-            "points",
-        }
-    )
+    return not terms.intersection(_LOCATION_ONLY_EXCLUDED_TERMS)
 
 
 ###############################################################################
@@ -393,7 +469,127 @@ class CapabilityRouter:
         """
 
         requests = getattr(self.capability_registry, "requests_catalog_entities", None)
-        return bool(callable(requests) and requests(user_message))
+        text = affirmative_request_text(user_message)
+        if _INLINE_COORDINATE_PAIR.search(text) or LABELED_COORDINATE_PAIR_RE.search(
+            text
+        ):
+            # "Use the coordinates as given" names the stated pair, not the
+            # catalog's coordinate records.
+            text = _COORDINATES_WORD.sub(" ", text)
+        return bool(callable(requests) and requests(text))
+
+    # -------------------------------------------------------------------------
+    def _normalize_presentation_query_route(
+        self, route: CapabilityRoute, *, user_message: str
+    ) -> tuple[CapabilityRoute, str | None]:
+        """Treat queries that name no dataset as presentation, not data.
+
+        "Show this point on the OpenStreetMap basemap" names the map style, and
+        a query "colosseum" for target "Colosseum, Rome" repeats the place. A
+        route whose queries are only such words is a location-only map, so it
+        never owes provider evidence.
+        """
+
+        if (
+            route.task_mode != "execute"
+            or route.presentation not in {"map", "both"}
+            or route.primary_domain is CapabilityDomain.MAP_STATE
+            or route.analysis is not None
+            or not route.target_refs
+            or not route.capability_queries
+            or self.requests_catalog_entities(user_message)
+        ):
+            return route, None
+        if (
+            route.temporal_scope != AgentTemporalScope()
+            or (route.spatial_scope is not None and route.spatial_scope.kind != "point")
+            or _affirmative_terms(user_message).intersection(_PLACE_SEARCH_DATA_TERMS)
+        ):
+            return route, None
+        list_basemaps = getattr(self.capability_registry, "list_basemaps", None)
+        basemaps = list_basemaps() if callable(list_basemaps) else []
+        # The user, not only the route model, must name the map style.
+        styled = bool(basemaps) and names_basemap_style(user_message, basemaps)
+        names_entry = getattr(self.capability_registry, "names_catalog_entry", None)
+        mentions = getattr(self.capability_registry, "mentions_capability", None)
+        location_queries = {"place search", "map viewport", "geocoding"}
+        queries = [str(query).strip().casefold() for query in route.capability_queries]
+        target_words = {
+            word
+            for ref in route.target_refs
+            for word in normalize_target_key(ref).split()
+        }
+
+        def basemap_query(query: str) -> bool:
+            return (
+                styled
+                and refers_to_basemap(query, basemaps)
+                and not (callable(names_entry) and names_entry(query))
+            )
+
+        style_words = _UNSUPPORTED_STYLE_WORDS | {
+            word
+            for item in basemaps
+            for word in normalize_target_key(basemap_label(item)).split()
+        }
+
+        def target_echo(query: str) -> bool:
+            # "colosseum location details" for target "Colosseum, Rome" or
+            # "openstreetmap map view" repeat the place or name the map; the
+            # rest must name no dataset the catalog knows.
+            words = set(normalize_target_key(query).split())
+            residual = words - _PRESENTATION_QUERY_WORDS - style_words
+            return (
+                bool(words)
+                and residual <= target_words
+                and not (
+                    callable(mentions) and residual and mentions(" ".join(residual))
+                )
+            )
+
+        presentation_queries = [
+            query for query in queries if basemap_query(query) or target_echo(query)
+        ]
+        # Data obligations come from the user's words: where the message asks
+        # only where one named place is and names no dataset beside it, the
+        # model's query wording does not create one.
+        message_names_data = callable(mentions) and any(
+            mentions(word)
+            for word in _affirmative_terms(user_message)
+            - _PRESENTATION_QUERY_WORDS
+            - target_words
+        )
+        position_only = _asks_named_place_position(route, user_message) and not (
+            message_names_data
+        )
+        if not position_only and (
+            not presentation_queries
+            or not all(
+                query in location_queries or query in presentation_queries
+                for query in queries
+            )
+        ):
+            return route, None
+        operation = (
+            MARK_LOCATIONS_OPERATION
+            if is_mark_locations_operation(route.operation)
+            or _asks_for_marker(user_message)
+            else "show_location_on_map"
+        )
+        return (
+            route.model_copy(
+                update={
+                    "primary_domain": CapabilityDomain.MAP_RENDERING,
+                    "secondary_domains": [],
+                    "capability_queries": ["place search", "map viewport"],
+                    "operation": operation,
+                    "spatial_scope": None,
+                    "filters": {},
+                    "target_requirements": [],
+                }
+            ),
+            "presentation_query_route_normalized",
+        )
 
     # -------------------------------------------------------------------------
     def _normalize_catalog_reference_targets(
@@ -490,6 +686,11 @@ class CapabilityRouter:
         proposed, reference_reason = self._normalize_catalog_reference_targets(proposed)
         if reference_reason is not None:
             reasons.append(reference_reason)
+        proposed, basemap_reason = self._normalize_presentation_query_route(
+            proposed, user_message=user_message
+        )
+        if basemap_reason is not None:
+            reasons.append(basemap_reason)
         proposed, discovery_reason = _normalize_capability_inventory_route(
             proposed, user_message=user_message
         )
@@ -530,6 +731,18 @@ class CapabilityRouter:
         proposed, analysis_reason = _normalize_metadata_only_analysis_route(proposed)
         if analysis_reason is not None:
             reasons.append(analysis_reason)
+        proposed, filter_time_reason = _lift_temporal_filters(proposed)
+        if filter_time_reason is None:
+            proposed, filter_time_reason = _apply_message_period(proposed, user_message)
+        if filter_time_reason == TEMPORAL_FILTER_UNPARSEABLE:
+            return CapabilityRouteDecision(
+                status="rejected",
+                route=proposed,
+                rejected_capability_ids=[],
+                reason_codes=[*dict.fromkeys([*reasons, filter_time_reason])],
+            )
+        if filter_time_reason is not None:
+            reasons.append(filter_time_reason)
         proposed, temporal_reason = _normalize_recent_scope(proposed)
         if temporal_reason is not None:
             reasons.append(temporal_reason)
@@ -1301,7 +1514,9 @@ def _normalize_route_semantics(
     raw_operation = route.operation
     operation = None
     if raw_operation is not None:
-        operation = re.sub(r"[^a-z0-9]+", "_", str(raw_operation).casefold()).strip("_")
+        operation = canonical_mark_operation(
+            re.sub(r"[^a-z0-9]+", "_", str(raw_operation).casefold()).strip("_")
+        )
     normalized_queries = [
         re.sub(
             r"\s+",
@@ -1465,7 +1680,7 @@ def _normalize_text_only_coordinate_route(
     if route.task_mode != "execute" or route.presentation != "text":
         return route, None
 
-    message_terms = set(re.findall(r"[a-z0-9]+", user_message.casefold()))
+    message_terms = _affirmative_terms(user_message)
     query_terms = {
         term
         for query in route.capability_queries
@@ -1608,19 +1823,28 @@ def _normalize_data_bearing_map_route(
         )
 
     if route.primary_domain is CapabilityDomain.PLACE_SEARCH:
-        message_terms = set(re.findall(r"[a-z0-9]+", user_message.casefold()))
+        message_terms = _affirmative_terms(user_message)
         query_terms = {
             term
             for query in route.capability_queries
             for term in re.findall(r"[a-z0-9]+", query.casefold())
         }
+        # The model's POI queries do not turn "where is the Colosseum" into a
+        # category search; only the user's words can.
+        position_only = _asks_named_place_position(route, user_message)
         data_query = bool(
             message_terms.intersection(_PLACE_SEARCH_DATA_TERMS)
-            or query_terms.intersection(_PLACE_SEARCH_DATA_TERMS)
-            or any(
-                query.strip().casefold()
-                in {"overpass_poi_amenities", "points of interest"}
-                for query in route.capability_queries
+            or (
+                position_only is False
+                and query_terms.intersection(_PLACE_SEARCH_DATA_TERMS)
+            )
+            or (
+                position_only is False
+                and any(
+                    query.strip().casefold()
+                    in {"overpass_poi_amenities", "points of interest"}
+                    for query in route.capability_queries
+                )
             )
         )
         if data_query:
@@ -1699,6 +1923,255 @@ def _normalize_recent_scope(
         update["target_requirements"] = requirements
         reason = "recent_scope_normalized_to_current"
     return (route.model_copy(update=update), reason) if update else (route, None)
+
+
+###############################################################################
+TEMPORAL_FILTER_UNPARSEABLE = "temporal_filter_unparseable"
+# Filter keys a route model uses for the requested period instead of
+# temporal_scope. Providers never read time from filters, so a date left there
+# silently becomes a current-feed query.
+_RANGE_FILTER_KEYS = frozenset({"date_range", "time_range", "period", "dates", "date"})
+_START_FILTER_KEYS = frozenset(
+    {
+        "start",
+        "start_date",
+        "start_time",
+        "start_time_iso",
+        "from",
+        "from_date",
+        "since",
+    }
+)
+_END_FILTER_KEYS = frozenset(
+    {"end", "end_date", "end_time", "end_time_iso", "to", "to_date", "until"}
+)
+_AMBIGUOUS_TIME_KEYS = frozenset({"start", "end", "from", "to", "since", "until"})
+_RANGE_SEPARATOR = re.compile(r"\s*(?:/|\.\.|\bto\b|\buntil\b|\s[-–—]\s)\s*", re.I)
+_DATE_FORMATS = ("%B %d, %Y", "%b %d, %Y", "%d %B %Y", "%d %b %Y", "%B %d %Y")
+
+
+###############################################################################
+def _lift_temporal_filters(
+    route: CapabilityRoute,
+) -> tuple[CapabilityRoute, str | None]:
+    """Move a requested period from ``filters`` into ``temporal_scope``.
+
+    A date-only end includes that whole day. An unreadable period rejects the
+    route so the model restates it, instead of the run querying current data.
+    """
+
+    keys = {str(key).casefold(): key for key in route.filters}
+    found = [
+        keys[k]
+        for k in keys
+        if k in _RANGE_FILTER_KEYS | _START_FILTER_KEYS | _END_FILTER_KEYS
+        # "from"/"to" also name route endpoints; only a date makes them time.
+        and (
+            k not in _AMBIGUOUS_TIME_KEYS
+            or _filter_time(route.filters[keys[k]], end_of_day=False) is not None
+        )
+    ]
+    if not found:
+        return route, None
+    start_value: object = None
+    end_value: object = None
+    for key in found:
+        value: object = route.filters[key]
+        name = str(key).casefold()
+        if name in _START_FILTER_KEYS:
+            start_value = value
+        elif name in _END_FILTER_KEYS:
+            end_value = value
+        elif isinstance(value, dict):
+            lowered: dict[str, object] = {
+                str(k).casefold(): v
+                for k, v in cast(dict[object, object], value).items()
+            }
+            start_value = next(
+                (
+                    lowered[k]
+                    for k in ("start", "from", "begin", "start_date")
+                    if k in lowered
+                ),
+                None,
+            )
+            end_value = next(
+                (
+                    lowered[k]
+                    for k in ("end", "to", "until", "end_date")
+                    if k in lowered
+                ),
+                None,
+            )
+        elif isinstance(value, (list, tuple)):
+            bounds = list(cast(list[object] | tuple[object, ...], value))
+            if len(bounds) != 2:
+                return route, TEMPORAL_FILTER_UNPARSEABLE
+            start_value, end_value = bounds
+        elif isinstance(value, str):
+            parts = _RANGE_SEPARATOR.split(value.strip(), maxsplit=1)
+            start_value = parts[0]
+            end_value = parts[1] if len(parts) == 2 else parts[0]
+    start = _filter_time(start_value, end_of_day=False)
+    end = _filter_time(end_value, end_of_day=True)
+    if (start_value is not None and start is None) or (
+        end_value is not None and end is None
+    ):
+        return route, TEMPORAL_FILTER_UNPARSEABLE
+    if start is None and end is None:
+        return route, TEMPORAL_FILTER_UNPARSEABLE
+    if start is not None and end is not None and end <= start:
+        return route, TEMPORAL_FILTER_UNPARSEABLE
+    filters = {key: value for key, value in route.filters.items() if key not in found}
+    scope = route.temporal_scope
+    update: dict[str, object] = {"mode": "historical"}
+    if scope.start_time_iso is None and start is not None:
+        update["start_time_iso"] = start
+    if scope.end_time_iso is None and end is not None:
+        update["end_time_iso"] = end
+    return (
+        route.model_copy(
+            update={
+                "filters": filters,
+                "temporal_scope": scope.model_copy(update=update),
+            }
+        ),
+        "temporal_filter_lifted_to_scope",
+    )
+
+
+###############################################################################
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
+    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+)
+_ISO_DATE = r"\d{4}-\d{2}-\d{2}"
+_RANGE_WORD = r"\s*(?:to|until|through|thru|and|[-–—/])\s*"
+_MESSAGE_PERIODS = (
+    # "March 1 to March 7, 2024", "March 1 - 7, 2024", "Mar 1, 2024 to Mar 7, 2024"
+    re.compile(
+        rf"\b(?P<m1>{_MONTH})\s+(?P<d1>\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(?P<y1>\d{{4}}))?"
+        rf"{_RANGE_WORD}(?:(?P<m2>{_MONTH})\s+)?(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<y2>\d{{4}})\b",
+        re.IGNORECASE,
+    ),
+    # "1 to 7 March 2024", "1 March 2024 - 7 March 2024"
+    re.compile(
+        rf"\b(?P<d1>\d{{1,2}})(?:\s+(?P<m1>{_MONTH}))?(?:\s+(?P<y1>\d{{4}}))?"
+        rf"{_RANGE_WORD}(?P<d2>\d{{1,2}})\s+(?P<m2>{_MONTH})\s+(?P<y2>\d{{4}})\b",
+        re.IGNORECASE,
+    ),
+    re.compile(rf"\b(?P<iso1>{_ISO_DATE}){_RANGE_WORD}(?P<iso2>{_ISO_DATE})\b"),
+)
+
+
+###############################################################################
+def _message_period(user_message: str) -> tuple[str, str] | None:
+    """The explicit calendar range a message states, as ISO bounds (end exclusive)."""
+
+    for pattern in _MESSAGE_PERIODS:
+        match = pattern.search(user_message)
+        if match is None:
+            continue
+        parts = match.groupdict()
+        if parts.get("iso1"):
+            first, last = str(parts["iso1"]), str(parts["iso2"])
+        else:
+            month_2 = parts.get("m2") or parts.get("m1")
+            month_1 = parts.get("m1") or month_2
+            year_2 = str(parts["y2"])
+            year_1 = parts.get("y1") or year_2
+            first = f"{month_1} {parts['d1']} {year_1}"
+            last = f"{month_2} {parts['d2']} {year_2}"
+        start = _calendar_day(first)
+        end = _calendar_day(last)
+        if start is None or end is None or end < start:
+            return None
+        return (
+            start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            (end + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+    return None
+
+
+###############################################################################
+def _calendar_day(text: str) -> datetime | None:
+    cleaned = re.sub(r"\.", "", text.strip())
+    for pattern in ("%Y-%m-%d", "%B %d %Y", "%b %d %Y"):
+        try:
+            return datetime.strptime(cleaned, pattern).replace(tzinfo=UTC)
+        except ValueError:
+            continue
+    if re.match(r"(?i)sept\b", cleaned):
+        return _calendar_day("Sep" + cleaned[4:])
+    return None
+
+
+###############################################################################
+def _apply_message_period(
+    route: CapabilityRoute, user_message: str
+) -> tuple[CapabilityRoute, str | None]:
+    """Apply a calendar range the user stated when the route dropped it.
+
+    Providers read time only from temporal_scope; a stated period missing
+    there silently becomes a query of the current feed.
+    """
+
+    scope = route.temporal_scope
+    if (
+        route.task_mode != "execute"
+        or scope.start_time_iso is not None
+        or scope.end_time_iso is not None
+        or scope.reference_time_iso is not None
+        or scope.mode == "forecast"
+        or not route_allows_capability_execution(route)
+    ):
+        return route, None
+    period = _message_period(user_message)
+    if period is None:
+        return route, None
+    return (
+        route.model_copy(
+            update={
+                "temporal_scope": scope.model_copy(
+                    update={
+                        "mode": "historical",
+                        "start_time_iso": period[0],
+                        "end_time_iso": period[1],
+                    }
+                )
+            }
+        ),
+        "message_period_applied",
+    )
+
+
+###############################################################################
+def _filter_time(value: object, *, end_of_day: bool) -> str | None:
+    """An ISO-8601 UTC instant for a filter date, or None when unreadable."""
+
+    text = str(value or "").strip()
+    if not text:
+        return None
+    parsed: datetime | None = None
+    date_only = False
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        date_only = len(text) <= 10
+    except ValueError:
+        for pattern in _DATE_FORMATS:
+            try:
+                parsed = datetime.strptime(text, pattern)
+            except ValueError:
+                continue
+            date_only = True
+            break
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    if date_only and end_of_day:
+        parsed += timedelta(days=1)
+    return parsed.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 ###############################################################################
@@ -1788,19 +2261,25 @@ def _normalize_location_map_route(
     their original route.
     """
 
+    position_only = _asks_named_place_position(route, user_message)
     if (
         requests_entities
+        # Marking keeps its own location-only route below.
+        or is_mark_locations_operation(route.operation)
         or route.task_mode != "execute"
         or route.presentation not in {"map", "both"}
         or route.primary_domain is not CapabilityDomain.PLACE_SEARCH
-        or any(
-            domain is not CapabilityDomain.MAP_RENDERING
-            for domain in route.secondary_domains
+        or (
+            not position_only
+            and any(
+                domain is not CapabilityDomain.MAP_RENDERING
+                for domain in route.secondary_domains
+            )
         )
     ):
         return route, None
     operation = str(route.operation or "").strip().casefold()
-    message_terms = set(re.findall(r"[a-z0-9]+", user_message.casefold()))
+    message_terms = _affirmative_terms(user_message)
     display_terms = _LOCATION_MAP_DISPLAY_TERMS
     data_terms = _LOCATION_MAP_DATA_TERMS
     raw_landmark_display = (
@@ -1838,7 +2317,8 @@ def _normalize_location_map_route(
         "reverse geocoding",
     }
     if not (
-        raw_landmark_display
+        position_only
+        or raw_landmark_display
         or (
             operation in location_operations
             and not bool(location_queries.intersection(route_data_queries))
@@ -1862,6 +2342,38 @@ def _normalize_location_map_route(
         ),
         "location_map_route_normalized",
     )
+
+
+###############################################################################
+def _asks_named_place_position(route: CapabilityRoute, user_message: str) -> bool:
+    """Whether the request asks where one named place is: a marker or its coordinates.
+
+    "Locate the Colosseum, mark it and give its latitude" is a place lookup the
+    geocoder answers, even when the route model proposes POI queries. A
+    category ("museums"), a radius or several targets keep the data route.
+    """
+
+    if (
+        route.task_mode != "execute"
+        or route.presentation not in {"map", "both"}
+        or len(route.target_refs) != 1
+        or (route.spatial_scope is not None and route.spatial_scope.kind != "point")
+    ):
+        return False
+    terms = _affirmative_terms(user_message)
+    if terms.intersection(_PLACE_SEARCH_DATA_TERMS) or terms.intersection(
+        {"find", "search", "near", "nearby", "nearest", "closest", "within", "around"}
+    ):
+        return False
+    if not (mentions_coordinates(user_message) or _asks_for_marker(user_message)):
+        return False
+    target = normalize_target_key(re.split(r",", route.target_refs[0], maxsplit=1)[0])
+    return bool(target) and target in normalize_target_key(user_message)
+
+
+###############################################################################
+def _asks_for_marker(user_message: str) -> bool:
+    return bool({"marker", "pin"} & _affirmative_terms(user_message))
 
 
 ###############################################################################
