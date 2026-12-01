@@ -1456,7 +1456,7 @@ function Remove-LauncherPath {
             Write-Status INFO "Cleanup target is already absent: $fullPath"
             return [pscustomobject]$result
         }
-        $message = "$fullPath ($($_.Exception.Message))"
+        $message = "$fullPath ($($_.Exception.GetBaseException().Message))"
         [void]$enumerationErrors.Add($message)
         [void]$skipped.Add($message)
         $result.Skipped = 1
@@ -1475,19 +1475,25 @@ function Remove-LauncherPath {
         return [pscustomobject]$result
     }
 
-    $entries = [Collections.Generic.List[object]]::new()
+    # Pre-order walk with .NET enumeration; the attributes it returns are reused for every entry, and
+    # reversing the walk yields children before parents without sorting the whole tree.
+    $walk = [Collections.Generic.List[IO.FileSystemInfo]]::new()
     $pending = [Collections.Generic.Stack[string]]::new()
-    if ($item.PSIsContainer) { $pending.Push($fullPath) } else { [void]$entries.Add($item) }
+    if ($item.PSIsContainer) {
+        if (-not $KeepRoot) { $walk.Add([IO.DirectoryInfo]::new($fullPath)) }
+        $pending.Push($fullPath)
+    } else { $walk.Add([IO.FileInfo]::new($fullPath)) }
     while ($pending.Count -gt 0) {
         $directoryPath = $pending.Pop()
-        try { $children = @(Get-ChildItem -LiteralPath $directoryPath -Force -ErrorAction Stop) }
+        try { $children = [IO.DirectoryInfo]::new($directoryPath).GetFileSystemInfos() }
         catch {
-            $message = "$directoryPath ($($_.Exception.Message))"
+            $message = "$directoryPath ($($_.Exception.GetBaseException().Message))"
             [void]$enumerationErrors.Add($message)
             [void]$skipped.Add($message)
             Write-Status WARN "Unable to enumerate cleanup path: $message"
             continue
         }
+        $isTargetRoot = $directoryPath.Equals($fullPath, [StringComparison]::OrdinalIgnoreCase)
         foreach ($child in $children) {
             if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
                 $message = "$($child.FullName) (symbolic links and junctions are never traversed)"
@@ -1496,33 +1502,32 @@ function Remove-LauncherPath {
                 Write-Status WARN "Skipped reparse point: $message"
                 continue
             }
-            [void]$entries.Add($child)
-            if ($child.PSIsContainer) { $pending.Push($child.FullName) }
+            if ($isTargetRoot -and $child.Name -in $PreserveNames) {
+                [void]$preserved.Add($child.FullName)
+            } else {
+                $walk.Add($child)
+            }
+            if ($child -is [IO.DirectoryInfo]) { $pending.Push($child.FullName) }
         }
     }
-    if ($item.PSIsContainer -and -not $KeepRoot) { [void]$entries.Add($item) }
-
-    $preservedPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    if ($KeepRoot -and $item.PSIsContainer) {
-        [void]$preservedPaths.Add($fullPath)
-        [void]$preserved.Add($fullPath)
-    }
-    foreach ($entry in @($entries)) {
-        if ($entry.Name -in $PreserveNames -and
-            (Get-NormalizedPath -Path ([IO.Path]::GetDirectoryName($entry.FullName))).Equals($fullPath, [StringComparison]::OrdinalIgnoreCase)) {
-            [void]$preservedPaths.Add($entry.FullName)
-            [void]$preserved.Add($entry.FullName)
-        }
-    }
-    $candidates = @($entries |
-        Where-Object { -not $preservedPaths.Contains($_.FullName) } |
-        Sort-Object @{ Expression = { $_.FullName.Length }; Descending = $true }, @{ Expression = { $_.FullName.ToUpperInvariant() }; Descending = $false })
+    if ($KeepRoot -and $item.PSIsContainer) { [void]$preserved.Insert(0, $fullPath) }
+    $candidates = [IO.FileSystemInfo[]]::new($walk.Count)
+    for ($index = 0; $index -lt $walk.Count; $index++) { $candidates[$walk.Count - 1 - $index] = $walk[$index] }
     $result.Planned = $candidates.Count
     $result.PlannedCount = $candidates.Count
     $result.Preserved = $preserved.Count
     foreach ($preservedPath in $preserved) {
         Write-Host "  PRESERVED $preservedPath" -ForegroundColor DarkGray
     }
+    # The target and every ancestor up to the volume root were validated above; directories below it are
+    # checked once each per run, so the per-entry revalidation no longer re-walks the whole ancestor chain.
+    $boundary = Get-NormalizedPath -Path $AllowedRoot
+    $boundaryPrefix = $boundary.TrimEnd('\') + '\'
+    $repositoryRoot = Get-NormalizedPath -Path $RootDir
+    $verifiedDirectories = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    [void]$verifiedDirectories.Add($fullPath)
+    $targetParent = [IO.Path]::GetDirectoryName($fullPath)
+    if ($targetParent) { [void]$verifiedDirectories.Add($targetParent) }
     $progressId = $null
     try {
         if ($candidates.Count -gt 0) {
@@ -1534,16 +1539,48 @@ function Remove-LauncherPath {
                 Write-Host "  WOULD REMOVE $($entry.FullName)"
                 continue
             }
-            if ($null -ne $progressId) {
+            # Write-Progress is slow; refresh it periodically rather than for every entry.
+            if ($null -ne $progressId -and ($index % 100 -eq 0 -or $index -eq $candidates.Count - 1)) {
                 Update-LauncherProgress -Id $progressId -Activity $Activity -Status "$($index + 1) of $($candidates.Count): $($entry.Name)" -PercentComplete ([int](($index + 1) * 100 / [Math]::Max(1, $candidates.Count)))
             }
             try {
-                Test-ValidatedCleanupTarget -Path $entry.FullName -AllowedRoot $AllowedRoot | Out-Null
-                Remove-Item -LiteralPath $entry.FullName -Force -Confirm:$false -ErrorAction Stop
-                [void]$removed.Add($entry.FullName)
+                $entryPath = $entry.FullName
+                if ($entryPath.Equals($repositoryRoot, [StringComparison]::OrdinalIgnoreCase) -or
+                    $entryPath.Equals([IO.Path]::GetPathRoot($entryPath), [StringComparison]::OrdinalIgnoreCase)) {
+                    throw "Refusing to remove a filesystem or repository root: $entryPath"
+                }
+                if (-not ($entryPath.Equals($boundary, [StringComparison]::OrdinalIgnoreCase) -or
+                        $entryPath.StartsWith($boundaryPrefix, [StringComparison]::OrdinalIgnoreCase))) {
+                    throw "Refusing to remove a path outside its approved application location: $entryPath"
+                }
+                $walked = [Collections.Generic.List[string]]::new()
+                $current = [IO.Path]::GetDirectoryName($entryPath)
+                while ($current -and -not $verifiedDirectories.Contains($current)) {
+                    if (([IO.File]::GetAttributes($current) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                        throw "Refusing to traverse or remove a symbolic link or junction: $current"
+                    }
+                    $walked.Add($current)
+                    $current = [IO.Path]::GetDirectoryName($current)
+                }
+                if (-not $current) { throw "Cannot validate the ancestor chain for cleanup path '$entryPath'." }
+                foreach ($directory in $walked) { [void]$verifiedDirectories.Add($directory) }
+                $attributes = [IO.File]::GetAttributes($entryPath)
+                if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    throw "Refusing to traverse or remove a symbolic link or junction: $entryPath"
+                }
+                if (($attributes -band [IO.FileAttributes]::ReadOnly) -ne 0) {
+                    [IO.File]::SetAttributes($entryPath, $attributes -band (-bnot [IO.FileAttributes]::ReadOnly))
+                }
+                if (($attributes -band [IO.FileAttributes]::Directory) -ne 0) {
+                    [IO.Directory]::Delete($entryPath, $false)
+                    [void]$verifiedDirectories.Remove($entryPath)
+                } else {
+                    [IO.File]::Delete($entryPath)
+                }
+                [void]$removed.Add($entryPath)
             }
             catch {
-                $message = "$($entry.FullName) ($($_.Exception.Message))"
+                $message = "$($entry.FullName) ($($_.Exception.GetBaseException().Message))"
                 [void]$skipped.Add($message)
                 Write-Status WARN "Failed to remove cleanup path: $message"
             }
@@ -1611,8 +1648,8 @@ function Get-RecognizedLocalCacheTargets {
     # repository content such as data, QA evidence, dependencies, or runtimes.
     try { $rootItems = @(Get-ChildItem -LiteralPath $RootDir -Force -ErrorAction Stop) }
     catch {
-        [void]$script:CleanupDiscoveryErrors.Add("$RootDir ($($_.Exception.Message))")
-        Write-Status WARN "Unable to inspect repository-root cache leftovers under $RootDir ($($_.Exception.Message))"
+        [void]$script:CleanupDiscoveryErrors.Add("$RootDir ($($_.Exception.GetBaseException().Message))")
+        Write-Status WARN "Unable to inspect repository-root cache leftovers under $RootDir ($($_.Exception.GetBaseException().Message))"
         $rootItems = @()
     }
     foreach ($item in $rootItems) {
@@ -1636,16 +1673,21 @@ function Get-RecognizedLocalCacheTargets {
         $pending.Push((Get-NormalizedPath -Path $scanRoot))
         while ($pending.Count -gt 0) {
             $directory = $pending.Pop()
-            if (@($qaRoots | Where-Object { Test-PathWithin -Path $directory -Root $_ }).Count -gt 0) { continue }
-            try { $children = @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop) }
+            $insideQa = $false
+            foreach ($qaRoot in $qaRoots) {
+                if ($directory.Equals($qaRoot, [StringComparison]::OrdinalIgnoreCase) -or
+                    $directory.StartsWith($qaRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { $insideQa = $true; break }
+            }
+            if ($insideQa) { continue }
+            try { $children = [IO.DirectoryInfo]::new($directory).GetFileSystemInfos() }
             catch {
-                [void]$script:CleanupDiscoveryErrors.Add("$directory ($($_.Exception.Message))")
-                Write-Status WARN "Unable to inspect for local caches under $directory ($($_.Exception.Message))"
+                [void]$script:CleanupDiscoveryErrors.Add("$directory ($($_.Exception.GetBaseException().Message))")
+                Write-Status WARN "Unable to inspect for local caches under $directory ($($_.Exception.GetBaseException().Message))"
                 continue
             }
             foreach ($child in $children) {
                 if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
-                if ($child.PSIsContainer) {
+                if ($child -is [IO.DirectoryInfo]) {
                     if ($child.Name -eq '.venv') { continue }
                     if ($child.Name -in @('dist', 'dist-ssr')) { continue }
                     if ($child.Name -eq 'node_modules') {
