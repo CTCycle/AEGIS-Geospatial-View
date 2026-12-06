@@ -20,6 +20,7 @@ from server.common.typing import (
 from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.evidence import AgentEvidenceSummary
 from server.domain.agent.tool_result import (
+    INSPECT_PAGE_LIMIT,
     ToolExecutionError,
     ToolExecutionMetadata,
     ToolResult,
@@ -697,7 +698,7 @@ def _inspect_payload(
                 }
         return {"statistics": statistics, "record_count": len(records)}
     start = int(cursor or 0) if str(cursor or "0").isdigit() else 0
-    page = records[start : start + max(1, min(limit, 100))]
+    page = records[start : start + max(1, min(limit, INSPECT_PAGE_LIMIT))]
     next_cursor = start + len(page)
     return {
         "records": page,

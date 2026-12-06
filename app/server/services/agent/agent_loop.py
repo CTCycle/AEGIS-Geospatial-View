@@ -142,7 +142,11 @@ from server.services.llm.context_budget import (
     compute_context_usage,
     merge_provider_context_usage,
 )
-from server.services.llm.errors import LLMProviderRequestError, LLMStructuredOutputError
+from server.services.llm.errors import (
+    LLMContextLimitError,
+    LLMProviderRequestError,
+    LLMStructuredOutputError,
+)
 from server.services.llm.multimodal import attach_image, messages_contain_image
 from server.services.llm.request_deadline import REQUEST_DEADLINE_METADATA_KEY
 from server.services.llm.transport import LLMTransportPolicy
@@ -214,6 +218,7 @@ _LIMIT_LABELS = {
     "tool_budget_exhausted": "tool-call limit",
     "transition_budget_exhausted": "state-transition limit",
     "no_progress": "repetition guard",
+    "run_deadline_exhausted": "run time limit",
 }
 
 # Tools whose results can move each completion requirement. Scope checks are
@@ -559,13 +564,7 @@ class AgentLoop:
             )
         except LLMProviderRequestError as exc:
             if exc.timeout_origin == "application_deadline":
-                state.termination_reason = "run_deadline_exhausted"
-                return self._outcome(
-                    state,
-                    final_text,
-                    "run_deadline_exhausted",
-                    request,
-                )
+                return self._deadline_outcome(state, request, final_text)
             transport_failure = (
                 exc.retryable or exc.timeout_origin == "provider_transport"
             )
@@ -590,10 +589,24 @@ class AgentLoop:
                 )
             else:
                 message = "The selected model could not complete this request."
-            return self._failed(state, request, message, category=exc.category)
+            return self._failed(
+                state,
+                request,
+                self._with_findings(state, message),
+                category=exc.category,
+            )
         except TimeoutError:
-            state.termination_reason = "run_deadline_exhausted"
-            return self._outcome(state, final_text, "run_deadline_exhausted", request)
+            return self._deadline_outcome(state, request, final_text)
+        except LLMContextLimitError as exc:
+            return self._failed(
+                state,
+                request,
+                self._with_findings(
+                    state,
+                    "The request no longer fits the selected model's context window.",
+                ),
+                category=exc.category,
+            )
         except LLMStructuredOutputError as exc:
             return self._failed(
                 state,
@@ -616,6 +629,26 @@ class AgentLoop:
                 "The agent stopped after an unexpected execution failure.",
                 category="internal_error",
             )
+
+    # -------------------------------------------------------------------------
+    def _deadline_outcome(
+        self, state: AgentRunState, request: AgentLoopRequest, final_text: str
+    ) -> AgentLoopOutcome:
+        """Stop at the run deadline, keeping what the run already established."""
+
+        state.termination_reason = "run_deadline_exhausted"
+        if not final_text and any(
+            result.status != "failed" for result in state.tool_results
+        ):
+            final_text = self._limit_stop_text(state, "", "run_deadline_exhausted")
+        return self._outcome(state, final_text, "run_deadline_exhausted", request)
+
+    # -------------------------------------------------------------------------
+    def _with_findings(self, state: AgentRunState, message: str) -> str:
+        """Prefix a model-side failure with findings the run already verified."""
+
+        findings = self._gathered_findings(state)
+        return f"{findings}\n\n{message}" if findings else message
 
     # -------------------------------------------------------------------------
     def _narrow_prior_tasks(self, state: AgentRunState) -> None:
@@ -1400,10 +1433,25 @@ class AgentLoop:
             ),
             reason="iteration_exhaustion",
         )
-        if not candidate:
-            findings = self._evidence_findings(state)
-            summary = self._evidence_summary(state)
-            candidate = "\n\n".join(item for item in (findings, summary) if item)
+        final = self._limit_stop_text(state, candidate, stop_reason)
+        await self._emit_iteration_completed(request, "exhausted")
+        return final
+
+    # -------------------------------------------------------------------------
+    def _gathered_findings(self, state: AgentRunState) -> str:
+        """Deterministic findings from the evidence already retrieved, if any."""
+
+        findings = self._evidence_findings(state)
+        summary = self._evidence_summary(state)
+        return "\n\n".join(item for item in (findings, summary) if item)
+
+    # -------------------------------------------------------------------------
+    def _limit_stop_text(
+        self, state: AgentRunState, candidate: str, stop_reason: str
+    ) -> str:
+        """An answer (or the gathered findings) plus what the limit left unfinished."""
+
+        candidate = candidate or self._gathered_findings(state)
         limit_label = _LIMIT_LABELS.get(stop_reason, "execution limit")
         pending = self._pending_requirements_for_task_state(state)
         if state.render_retry_exhausted:
@@ -1423,12 +1471,7 @@ class AgentLoop:
                 f"The {limit_label} was reached before completion could be verified."
             )
         final = candidate.rstrip()
-        if final:
-            final = f"{final}\n\n{suffix}"
-        else:
-            final = suffix
-        await self._emit_iteration_completed(request, "exhausted")
-        return final
+        return f"{final}\n\n{suffix}" if final else suffix
 
     # -------------------------------------------------------------------------
     async def _finalize_verified_render(
@@ -5756,7 +5799,9 @@ class AgentLoop:
         # Terminal causes map onto the existing public stop reasons and
         # failure categories; the cause itself stays in the trace.
         stopped_reason, failure_category = _TERMINAL_CAUSES.get(reason, (reason, None))
-        if reason in _TERMINAL_CAUSES:
+        if reason in _TERMINAL_CAUSES or reason in _LIMIT_LABELS:
+            # Limit stops are terminal causes too: the task ledger and the
+            # trace must record why the run ended, not "unmet".
             state.termination_reason = reason
         reason = stopped_reason
         if reason != "clarification_required":

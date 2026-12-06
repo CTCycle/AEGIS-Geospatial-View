@@ -32,6 +32,7 @@ from server.services.llm.context_budget import (
     prepare_request,
     profile_to_request_metadata,
     resolve_model_context_profile,
+    usable_input_tokens,
 )
 from server.services.llm.types import LLMRequest, LLMToolDefinition, ModelContextProfile
 
@@ -435,9 +436,8 @@ def test_static_catalog_profile_is_exact_and_provider_scoped() -> None:
 
     assert usage.selected_context_window == 400_000
     assert usage.model_context_limit == 400_000
-    # Known models are still bounded by the application working-set ceiling,
-    # even when the provider advertises a much larger context window.
-    assert usage.usable_prompt_budget_tokens == 62_464
+    # A known model's window is the budget, less the output reserve.
+    assert usage.usable_prompt_budget_tokens == 400_000 - 1024 - 512
     assert usage.context_profile_source == "openai_model_catalog"
     assert usage.provider == "openai"
     assert usage.peak_request_tokens == usage.estimated_input_tokens
@@ -781,6 +781,61 @@ def test_unknown_model_compacts_history_to_application_input_ceiling() -> None:
     )
     assert prepared.messages[-1]["content"] == "Show Rome"
     assert prepared.metadata["_context_compaction_applied"] is True
+
+
+###############################################################################
+def test_large_window_model_keeps_history_beyond_any_fixed_input_ceiling() -> None:
+    # ~60k tokens of history must survive on a 400k-window model: the budget
+    # is the model's window, not an application constant.
+    request = LLMRequest(
+        model="wide-model",
+        messages=[
+            {"role": "system", "content": "system"},
+            *[{"role": "user", "content": "word " * 1500} for _ in range(40)],
+            {"role": "user", "content": "CURRENT"},
+        ],
+        metadata={
+            "context_window_tokens": 400_000,
+            "maximum_output_tokens": 128_000,
+            "max_tokens": 32_768,
+            "context_profile_source": "provider_metadata",
+        },
+    )
+
+    usage = compute_context_usage(request, provider="test")
+    prepared = prepare_request(request, provider="test")
+
+    assert usage.usable_prompt_budget_tokens == 400_000 - 32_768 - 512
+    assert prepared.messages == request.messages
+
+
+###############################################################################
+def test_shared_window_without_output_maximum_keeps_room_for_input() -> None:
+    # Ollama-style profile: prompt and output share num_ctx and no separate
+    # output maximum is published, so a 32k output cap must not consume an
+    # 8k window.
+    request = _request(
+        "Show Rome",
+        model="local-8k",
+        metadata={
+            "context_window_tokens": 8_192,
+            "max_tokens": 32_768,
+            "context_profile_source": "provider_metadata",
+        },
+    )
+
+    usage = compute_context_usage(request, provider="test")
+
+    assert usage.usable_prompt_budget_tokens == 8_192 - 4_096 - 512
+    assert prepare_request(request, provider="test") is request
+
+
+###############################################################################
+def test_usable_input_tokens_is_shared_by_assembler_and_provider_boundary() -> None:
+    assert usable_input_tokens(400_000, 32_768) == 400_000 - 32_768 - 512
+    assert usable_input_tokens(None, 32_768) == 32_768 - 512
+    assert usable_input_tokens(None, 0, input_ceiling=10_000) == 10_000 - 512
+    assert usable_input_tokens(1_000, 4_000) == 0
 
 
 ###############################################################################

@@ -40,6 +40,10 @@ type BoundedJson = (
 )
 
 
+# Records one inspect_evidence page may return: the observation carries all of
+# them, so the pagination cursor never skips records the model did not see.
+INSPECT_PAGE_LIMIT = 20
+
 ###############################################################################
 class ValidationIssue(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -368,7 +372,7 @@ def _project_result_data(
                 raw_result,
                 depth=0,
                 max_depth=4,
-                list_limit=20,
+                list_limit=INSPECT_PAGE_LIMIT,
             ),
             "source_summary": _bounded_json_value(
                 data.get("source_summary"), depth=0, max_depth=3

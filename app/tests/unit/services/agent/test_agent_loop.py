@@ -4083,3 +4083,44 @@ async def test_map_route_target_is_resolved_only_after_text_survives_a_correctio
     state.no_progress_corrections = 1
     await loop._recover_route_target(cast(Any, None), state, cast(Any, tools))  # pyright: ignore[reportPrivateUsage]
     assert [call.arguments for call in calls] == [{"query": "San Mauro Torinese"}]
+
+
+###############################################################################
+def test_run_deadline_keeps_findings_already_retrieved() -> None:
+    provider = FakeProvider([])
+    request = _exhausted_weather_request(provider)
+
+    outcome = _loop(provider)._deadline_outcome(  # pyright: ignore[reportPrivateUsage]
+        request.state, request, ""
+    )
+
+    assert outcome.stopped_reason == "run_deadline_exhausted"
+    assert "27.3 °C" in outcome.final_text
+    assert "run time limit was reached" in outcome.final_text
+    assert request.state.termination_reason == "run_deadline_exhausted"
+
+
+###############################################################################
+def test_model_failure_message_keeps_findings_already_retrieved() -> None:
+    provider = FakeProvider([])
+    request = _exhausted_weather_request(provider)
+    loop = _loop(provider)
+
+    text = loop._with_findings(  # pyright: ignore[reportPrivateUsage]
+        request.state, "The selected model could not complete this request."
+    )
+
+    assert "27.3 °C" in text
+    assert text.endswith("The selected model could not complete this request.")
+
+
+###############################################################################
+def test_iteration_limit_stop_records_its_termination_reason() -> None:
+    provider = FakeProvider([])
+    request = _exhausted_weather_request(provider)
+
+    _loop(provider)._outcome(  # pyright: ignore[reportPrivateUsage]
+        request.state, "partial", "iteration_budget_exhausted", request
+    )
+
+    assert request.state.termination_reason == "iteration_budget_exhausted"

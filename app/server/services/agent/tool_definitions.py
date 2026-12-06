@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from server.domain.agent.capability_route import CapabilityRoute
 from server.domain.agent.map_plan import MapAction
+from server.domain.agent.tool_result import INSPECT_PAGE_LIMIT
 
 
 ###############################################################################
@@ -189,8 +190,17 @@ class InspectEvidenceInput(StrictToolInput):
         return data
 
     fields: list[str] = Field(default_factory=list, max_length=32)
-    cursor: str | None = Field(default=None, max_length=200)
-    limit: int = Field(default=20, ge=1, le=100)
+    cursor: str | None = Field(
+        default=None,
+        max_length=200,
+        description="pagination.cursor from the previous page view, to read the next page.",
+    )
+    limit: int = Field(
+        default=INSPECT_PAGE_LIMIT,
+        ge=1,
+        le=INSPECT_PAGE_LIMIT,
+        description="Records per page view; follow pagination.cursor for more.",
+    )
     # Rank a record page by one field (largest first unless ascending), so a
     # top-k question needs no derived dataset.
     sort_by: str | None = Field(default=None, min_length=1, max_length=200)

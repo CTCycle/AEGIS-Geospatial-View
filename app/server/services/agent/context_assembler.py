@@ -10,8 +10,10 @@ from server.domain.agent.context import AgentContextPackage, ConversationDirecti
 from server.services.geospatial.raster_sampling import summarize_legend
 from server.services.llm.context_budget import (
     estimate_json_tokens,
+    output_reserve_tokens,
     profile_to_request_metadata,
     resolve_model_context_profile,
+    usable_input_tokens,
 )
 from server.services.llm.errors import LLMContextLimitError
 
@@ -20,8 +22,7 @@ if TYPE_CHECKING:
 
 # History is a linguistic projection; geometry and execution payloads remain
 # in their authoritative stores.  Known model capacity is the source of truth;
-# only the protocol/output reserve below is deducted.
-UNKNOWN_MODEL_WORKING_SET_CEILING = 32_768
+# only the output reserve is deducted (``usable_input_tokens``).
 _MESSAGE_PROJECTION_KEYS = (
     "id",
     "turn_index",
@@ -65,6 +66,7 @@ class AgentContextAssembler:
         relevant_tool_outcomes: list[dict[str, Any]] | None = None,
         policy_constraints: dict[str, Any] | None = None,
         phase: Literal["native_loop"] = "native_loop",
+        output_token_cap: int | None = None,
     ) -> AgentContextPackage:
         profile = (
             self.context_profile_resolver.resolve(provider, model)
@@ -72,11 +74,9 @@ class AgentContextAssembler:
             else resolve_model_context_profile(provider, model)
         )
         context_window = profile.context_window_tokens if profile else None
-        output_reserve = (
-            (profile.maximum_output_tokens or profile.default_output_reserve)
-            if profile
-            else None
-        )
+        # The same reserve and budget rule as the provider boundary
+        # (prepare_request), so history admitted here is not compacted there.
+        output_reserve = output_reserve_tokens(profile, output_token_cap)
         raw_outcomes: list[dict[str, Any]] = []
         for item in relevant_tool_outcomes or []:
             bounded_outcome = _bounded_json_value(item, depth=0)
@@ -106,23 +106,7 @@ class AgentContextAssembler:
             "policy_constraints": constraints,
         }
         mandatory_tokens = estimate_json_tokens(mandatory)
-        application_ceiling = (
-            context_window
-            if context_window is not None
-            else UNKNOWN_MODEL_WORKING_SET_CEILING
-        )
-        output_reserve_value = output_reserve or 0
-        application_usable = (
-            application_ceiling - output_reserve_value - 512
-            if output_reserve_value < application_ceiling
-            else application_ceiling - 512
-        )
-        model_usable = (
-            context_window - output_reserve_value - 512
-            if context_window is not None
-            else application_usable
-        )
-        usable = max(0, min(application_usable, model_usable))
+        usable = usable_input_tokens(context_window, output_reserve)
         if mandatory_tokens > usable:
             raise LLMContextLimitError(
                 provider=provider,

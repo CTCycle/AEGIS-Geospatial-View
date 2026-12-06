@@ -913,3 +913,45 @@ def test_labeled_coordinate_pairs_require_a_clean_pair(
     from server.common.identifiers import coordinate_values
 
     assert coordinate_values(text) == expected
+
+
+###############################################################################
+def test_inspect_page_never_skips_records_the_observation_drops() -> None:
+    from server.domain.agent.tool_result import (
+        INSPECT_PAGE_LIMIT,
+        ModelObservation,
+        ToolExecutionMetadata,
+        ToolResult,
+    )
+    from server.services.agent.tool_definitions import InspectEvidenceInput
+    from server.services.agent.tool_handlers.evidence import _inspect_payload
+
+    with pytest.raises(ValidationError):
+        InspectEvidenceInput(evidence_ref="e1", view="page", limit=INSPECT_PAGE_LIMIT + 1)
+    records = [
+        {"type": "Feature", "properties": {"n": index}, "geometry": None}
+        for index in range(60)
+    ]
+    page = _inspect_payload(
+        {"type": "FeatureCollection", "features": records},
+        view="page",
+        fields=[],
+        cursor=None,
+        limit=100,
+    )
+    observed = ModelObservation.from_tool_result(
+        ToolResult(
+            call_id="c1",
+            tool_name="inspect_evidence",
+            status="success",
+            summary="page",
+            data={"evidence_ref": "e1", "view": "page", "result": page},
+            metadata=ToolExecutionMetadata(duration_ms=0),
+        ),
+        max_chars=200_000,
+    )
+
+    assert isinstance(observed.result, dict)
+    seen = len(observed.result["result"]["records"])
+    assert seen == len(page["records"])
+    assert page["pagination"]["cursor"] == str(seen)

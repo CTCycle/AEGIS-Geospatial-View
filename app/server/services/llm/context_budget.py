@@ -23,9 +23,9 @@ from server.services.llm.types import (
 from server.prompts.context import build_compacted_history_summary
 
 CONTEXT_HEADROOM_TOKENS = 512
-# Application resource policy, not a claim about an unknown model's capacity.
+# Input working-set policy for a model with no known window only.  A known
+# model's own window is the budget; no application constant caps it.
 UNKNOWN_MODEL_INPUT_CEILING = 32_768
-KNOWN_APPLICATION_INPUT_CEILING = 64_000
 # Round local allocations to a stable tier rather than reloading Ollama for
 # every small change in prompt length.
 OLLAMA_CONTEXT_ALLOCATION_STEP = 8_192
@@ -344,14 +344,29 @@ def _expected_output_tokens(
     request: LLMRequest, profile: ModelContextProfile | None
 ) -> int:
     metadata = _request_metadata(request)
-    configured = _positive_int(
-        metadata.get("max_tokens")
-        or metadata.get("max_output_tokens")
-        or metadata.get("max_completion_tokens")
+    return output_reserve_tokens(
+        profile,
+        _positive_int(
+            metadata.get("max_tokens")
+            or metadata.get("max_output_tokens")
+            or metadata.get("max_completion_tokens")
+        ),
     )
+
+
+###############################################################################
+def output_reserve_tokens(
+    profile: ModelContextProfile | None, configured: int | None
+) -> int:
+    """Output tokens to reserve for a call with the configured output cap."""
+
     if configured is not None:
         if profile is not None and profile.maximum_output_tokens is not None:
             return min(configured, profile.maximum_output_tokens)
+        if profile is not None and profile.context_window_tokens is not None:
+            # Prompt and output share one window with no published output
+            # maximum (Ollama's num_ctx): keep at least half of it for input.
+            return min(configured, profile.context_window_tokens // 2)
         return configured
     if profile is not None:
         return profile.maximum_output_tokens or profile.default_output_reserve
@@ -380,36 +395,36 @@ def _context_components(
         else estimate_json_tokens(request.response_json_schema)
     )
     model_limit = profile.context_window_tokens if profile is not None else None
-    declared_application_cap = _positive_int(
-        metadata.get("application_input_token_ceiling")
+    usable = usable_input_tokens(
+        model_limit,
+        expected_output,
+        input_ceiling=_positive_int(metadata.get("application_input_token_ceiling")),
     )
-    application_cap = min(
-        declared_application_cap
-        or (
-            KNOWN_APPLICATION_INPUT_CEILING
-            if profile is not None
-            else UNKNOWN_MODEL_INPUT_CEILING
-        ),
-        KNOWN_APPLICATION_INPUT_CEILING,
-    )
-    # The application ceiling limits input working-set size; it is not a
-    # second model context window.  A very large requested output (for
-    # example a provider maximum of 128K) must therefore not consume the
-    # entire 64K application input budget.  Reserve output against the
-    # declared model window, while only subtracting it from the application
-    # ceiling when it is smaller than that ceiling.
-    application_usable = (
-        application_cap - expected_output - CONTEXT_HEADROOM_TOKENS
-        if expected_output < application_cap
-        else application_cap - CONTEXT_HEADROOM_TOKENS
-    )
-    model_usable = (
-        model_limit - expected_output - CONTEXT_HEADROOM_TOKENS
-        if model_limit is not None
-        else application_usable
-    )
-    usable = max(0, min(application_usable, model_usable))
     return expected_output, tool_tokens, schema_tokens, CONTEXT_HEADROOM_TOKENS, usable
+
+
+###############################################################################
+def usable_input_tokens(
+    context_window: int | None,
+    output_reserve: int,
+    *,
+    input_ceiling: int | None = None,
+) -> int:
+    """Input tokens a request may use: the model window minus the output reserve.
+
+    With no known window, ``UNKNOWN_MODEL_INPUT_CEILING`` bounds the input
+    working set.  ``input_ceiling`` is an explicit opt-in input limit; neither
+    ceiling is a second context window, so the output reserve is deducted
+    only from the window.
+    """
+
+    candidates: list[int] = []
+    if context_window is not None:
+        candidates.append(context_window - output_reserve - CONTEXT_HEADROOM_TOKENS)
+    if input_ceiling is not None or context_window is None:
+        ceiling = input_ceiling or UNKNOWN_MODEL_INPUT_CEILING
+        candidates.append(ceiling - CONTEXT_HEADROOM_TOKENS)
+    return max(0, min(candidates))
 
 
 ###############################################################################

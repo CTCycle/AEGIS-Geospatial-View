@@ -257,6 +257,7 @@ class NativeAgentOrchestrator:
                 relevant_tool_outcomes=relevant_outcomes,
                 policy_constraints=dict(conversation_state.constraints),
                 phase="native_loop",
+                output_token_cap=getattr(execution_settings, "max_output_tokens", None),
             )
         budget.record_context_allocation(context_package.context_allocation)
         self._ensure_current(run_state_check)
