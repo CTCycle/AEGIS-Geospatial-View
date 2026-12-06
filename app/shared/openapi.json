@@ -1721,6 +1721,23 @@
               }
             ]
           },
+          "geometry_operations": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "area",
+                "buffer",
+                "spatial_join",
+                "intersection",
+                "union",
+                "difference",
+                "clip"
+              ]
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Geometry Operations"
+          },
           "target_ids": {
             "items": {
               "type": "string"
@@ -2473,8 +2490,26 @@
           "derived_geometry": {
             "type": "boolean",
             "title": "Derived Geometry",
-            "description": "True when the request needs a quantity or shape that no provider returns and that is computed from retrieved geometry: the area of regions, a buffer zone around a place or result, a spatial join, or an overlay/clip of two layers.",
+            "description": "True when the request needs a quantity or shape that no provider returns and that is computed by transform_evidence: the area of regions, a buffer zone around a resolved place or retrieved records, a spatial join, or an overlay/clip of two layers.",
             "default": false
+          },
+          "geometry_operations": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "area",
+                "buffer",
+                "spatial_join",
+                "intersection",
+                "union",
+                "difference",
+                "clip"
+              ]
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Geometry Operations",
+            "description": "The requested geometry operations in order, e.g. [\"buffer\", \"clip\"] for regions clipped to buffers around events."
           },
           "capability_queries": {
             "items": {
