@@ -301,6 +301,8 @@ class CapabilityExecutionService:
         response = _with_unapplied_filters(response, request)
         status = _tool_status(response)
         summary = _response_summary(response, request=request, location=location)
+        if unapplied := _unapplied_filters(response, request):
+            summary["unapplied_filters"] = unapplied
         if substitution is not None:
             summary["substitution"] = substitution
         unmet_attributes = _unmet_requested_attributes(request, response, summary)
@@ -1002,6 +1004,15 @@ def _with_honest_partial(response: ProviderResponse) -> ProviderResponse:
 
 
 ###############################################################################
+def _unapplied_filters(
+    response: ProviderResponse, request: ExecuteCapabilityInput
+) -> list[str]:
+    if response.result_type != "features":
+        return []
+    return [key for key in request.filters if key not in response.applied_filters][:8]
+
+
+###############################################################################
 def _with_unapplied_filters(
     response: ProviderResponse, request: ExecuteCapabilityInput
 ) -> ProviderResponse:
@@ -1011,8 +1022,8 @@ def _with_unapplied_filters(
     returned records satisfy.
     """
 
-    unapplied = [key for key in request.filters if key not in response.applied_filters]
-    if not unapplied or response.result_type != "features":
+    unapplied = _unapplied_filters(response, request)
+    if not unapplied:
         return response
     return replace(
         response,

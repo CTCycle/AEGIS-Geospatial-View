@@ -4,6 +4,7 @@ import json
 import pytest
 import asyncio
 from typing import Any
+from server.common.typing import json_object
 from server.domain.agent.capability_route import (
     AgentGoal,
     AgentPhase,
@@ -50,7 +51,11 @@ from server.domain.agent.tool_result import (
 )
 from server.services.agent.capability_execution import _provider_params
 from server.services.agent.completion import layer_edit_count, presentation_contract
-from server.services.agent.completion import CompletionEvaluator, ledger_outcomes
+from server.services.agent.completion import (
+    CompletionEvaluator,
+    ledger_outcomes,
+    requested_transform_unmet,
+)
 from server.domain.agent.task_ledger import merge_ledger
 from server.services.agent.tool_definitions import (
     ExecuteCapabilityInput,
@@ -411,6 +416,10 @@ class DiscoveryProvider:
             result_type="features",
             result_status="partial" if self.partial else "ok",
             partial=self.partial,
+            # Like the USGS adapter, the seismic source applies its filters.
+            applied_filters=list(json_object(request.params.get("filters")))
+            if seismic
+            else [],
             units={field: "M" if seismic else "mm"},
             coverage={
                 "bbox": list(request.bbox)
@@ -4594,3 +4603,48 @@ def test_attribute_filter_gt_lt_and_center_point_and_grid_value_field() -> None:
         ],
     )
     assert error is not None and "No 'nope' field" in error
+
+
+###############################################################################
+def test_a_route_filter_the_source_ignored_stays_unmet_until_a_transform() -> None:
+    # Live 2026-12-06: "only the ones shallower than 30 km" re-queried USGS,
+    # which ignores max_depth_km, and the run completed with the map unfiltered.
+    value = AgentRunState(
+        phase=AgentPhase.RECEIVE_REQUEST,
+        request_id="r",
+        conversation_id="c",
+        user_message="Now only show the ones shallower than 30 km.",
+    )
+    value.goal = AgentGoal(
+        goal=value.user_message,
+        task_mode="execute",
+        presentation="map",
+        operation="filter",
+        location_mode="target",
+        filters={"min_magnitude": 4.5, "max_depth_km": 30},
+    )
+
+    def result(tool: str, data: dict[str, object]) -> ToolResult:
+        return ToolResult(
+            call_id=tool,
+            tool_name=tool,
+            status="success",
+            summary="done",
+            data=data,
+            metadata=ToolExecutionMetadata(duration_ms=1),
+        )
+
+    value.tool_results.append(
+        result("execute_geospatial_capability", {"unapplied_filters": ["max_depth_km"]})
+    )
+    assert requested_transform_unmet(value)
+
+    value.tool_results.append(result("transform_evidence", {"record_count": 16}))
+    assert not requested_transform_unmet(value)
+
+    # A filter only the model added is not the user's constraint.
+    value.goal = value.goal.model_copy(update={"filters": {}})
+    value.tool_results.append(
+        result("execute_geospatial_capability", {"unapplied_filters": ["max_depth_km"]})
+    )
+    assert not requested_transform_unmet(value)

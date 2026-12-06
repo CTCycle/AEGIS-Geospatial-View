@@ -808,21 +808,29 @@ def unmarked_route_targets(state: AgentRunState) -> list[str]:
 
 ###############################################################################
 def requested_transform_unmet(state: AgentRunState) -> bool:
-    """Whether the latest requested filter or transform failed.
+    """Whether a requested filter or transform is not applied to the evidence.
 
-    A later successful transform supersedes the failure; until then the
-    operation the user asked for has not been applied to the evidence.
+    The latest transform failed, or a source ignored a filter the route asks
+    for ("shallower than 30 km") and no transform has run on its records
+    since. A later successful transform supersedes either.
     """
 
-    latest = next(
-        (
-            result
-            for result in reversed(state.tool_results)
-            if result.tool_name == "transform_evidence"
-        ),
-        None,
+    route_filters: set[str] = (
+        set(state.goal.filters) if state.goal is not None else set[str]()
     )
-    return latest is not None and latest.status == "failed"
+    for result in reversed(state.tool_results):
+        if result.tool_name == "transform_evidence":
+            return result.status == "failed"
+        if (
+            result.tool_name == "execute_geospatial_capability"
+            and result.status != "failed"
+            and route_filters.intersection(
+                str(key)
+                for key in json_array(json_object(result.data).get("unapplied_filters"))
+            )
+        ):
+            return True
+    return False
 
 
 ###############################################################################
