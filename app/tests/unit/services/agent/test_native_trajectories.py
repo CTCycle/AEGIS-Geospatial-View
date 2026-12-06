@@ -4158,3 +4158,106 @@ async def test_text_coordinate_lookup_without_a_location_is_not_completed() -> N
 
     assert result.stopped_reason != "goal_satisfied"
     assert "Not completed" in result.final_text
+
+
+###############################################################################
+def _seismic_catalog() -> _Catalog:
+    catalog = _Catalog(empty_first=False)
+    hints = {"agenticUse": {"plannerHints": ["earthquakes"]}}
+    contract = {"executionContract": {"render_support": "vector", "coverage": "global"}}
+    catalog.capabilities = {
+        "usgs_earthquakes": {"id": "usgs_earthquakes", "provider": "usgs", **hints, **contract},
+        "emsc_earthquakes": {"id": "emsc_earthquakes", "provider": "emsc", **hints, **contract},
+    }
+    catalog.list_capabilities = lambda: list(catalog.capabilities.values())  # type: ignore[attr-defined]
+    return catalog
+
+
+###############################################################################
+def _empty_seismic_state(*, explicit: list[str] | None = None) -> AgentRunState:
+    state = _state()
+    state.phase = AgentPhase.BUILD_TOOL_CONTEXT
+    state.route = CapabilityRoute(
+        primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+        task_mode="execute",
+        presentation="text",
+        location_mode="target",
+        capability_queries=["earthquakes"],
+        explicit_capability_ids=explicit or [],
+    )
+    state.location_refs = {
+        "sicily": ResolvedLocation(label="Sicily, Italy", latitude=37.5, longitude=14.2)
+    }
+    state.capability_ids = ["usgs_earthquakes"]
+    return state
+
+
+###############################################################################
+def _empty_usgs_result() -> ToolResult:
+    return ToolResult(
+        call_id="usgs",
+        tool_name="execute_geospatial_capability",
+        status="valid_empty",
+        summary="No events matched.",
+        data={"query": {"location_ref": "sicily"}},
+        metadata=ToolExecutionMetadata(
+            duration_ms=0, capability_id="usgs_earthquakes", result_status="valid_empty"
+        ),
+    )
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_empty_result_queries_one_same_kind_source_for_the_place() -> None:
+    calls: list[tuple[str, str | None]] = []
+
+    async def execute(arguments: ExecuteCapabilityInput, _state: AgentRunState) -> ToolResult:
+        calls.append((arguments.capability_id, arguments.location_ref))
+        return _success("handler-call", arguments.capability_id)
+
+    loop = _loop(_Provider([]), catalog=_seismic_catalog(), execute_handler=execute)
+    state = _empty_seismic_state()
+    request = AgentLoopRequest(
+        provider="fake",
+        model="fake-model",
+        state=state,
+        budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
+    )
+    empty = _empty_usgs_result()
+    state.tool_results.append(empty)
+
+    first = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
+        request, state.route, state, [empty]  # type: ignore[arg-type]
+    )
+    again = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
+        request, state.route, state, [empty]  # type: ignore[arg-type]
+    )
+
+    assert calls == [("emsc_earthquakes", "sicily")]
+    assert [item.status for item in first] == ["success"]
+    assert again == []
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_empty_result_from_a_source_the_user_named_stays_the_answer() -> None:
+    calls: list[str] = []
+
+    async def execute(arguments: ExecuteCapabilityInput, _state: AgentRunState) -> ToolResult:
+        calls.append(arguments.capability_id)
+        return _success("handler-call", arguments.capability_id)
+
+    loop = _loop(_Provider([]), catalog=_seismic_catalog(), execute_handler=execute)
+    state = _empty_seismic_state(explicit=["usgs_earthquakes"])
+    request = AgentLoopRequest(
+        provider="fake",
+        model="fake-model",
+        state=state,
+        budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
+    )
+
+    results = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
+        request, state.route, state, [_empty_usgs_result()]  # type: ignore[arg-type]
+    )
+
+    assert results == [] and calls == []

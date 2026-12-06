@@ -216,6 +216,23 @@ class PolicyEngine:
         return bool(tool.domains.intersection(route_domains))
 
     # -------------------------------------------------------------------------
+    def substitute_for(
+        self,
+        capability_id: str,
+        location: ResolvedLocation,
+        state: AgentRunState,
+    ) -> dict[str, Any] | None:
+        """The next same-kind source covering ``location``, for a source that
+        could not answer there (rejected coverage or an empty result)."""
+
+        if self.capability_registry is None:
+            return None
+        capability = self.capability_registry.get_capability(capability_id)
+        if capability is None:
+            return None
+        return self._covering_alternative(capability, location, state)
+
+    # -------------------------------------------------------------------------
     def _covering_alternative(
         self,
         capability: dict[str, Any],

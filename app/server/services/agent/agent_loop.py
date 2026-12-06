@@ -903,6 +903,11 @@ class AgentLoop:
                 # repeating the same lookup until the iteration budget is
                 # exhausted instead of issuing the required map plan.
                 tool_results.extend(location_map_recovery)
+            tool_results.extend(
+                await self._query_empty_result_alternatives(
+                    request, route, state, tool_results
+                )
+            )
             self._ensure_run_control(request)
             if server_call is None:
                 messages.extend(
@@ -4956,6 +4961,79 @@ class AgentLoop:
             ],
             state,
             exposed_tool_names={name},
+        )
+
+    # -------------------------------------------------------------------------
+    async def _query_empty_result_alternatives(
+        self,
+        request: AgentLoopRequest,
+        route: CapabilityRoute,
+        state: AgentRunState,
+        step_results: list[ToolResult],
+    ) -> list[ToolResult]:
+        """Query one same-kind source for each place a source found nothing at.
+
+        One catalog's empty result (USGS outside the US, say) is not yet the
+        answer: a source of the same phenomenon and data kind that covers the
+        place is queried once, through the normal typed tool boundary.  A
+        source the user named keeps its empty result as the answer.
+        """
+
+        name = "execute_geospatial_capability"
+        substitute_for = getattr(
+            getattr(self.tool_executor, "policy_engine", None), "substitute_for", None
+        )
+        if (
+            substitute_for is None
+            or route.explicit_capability_ids
+            or self.tool_registry.get(name) is None
+        ):
+            return []
+        executed = {
+            result.metadata.capability_id
+            for result in state.tool_results
+            if result.tool_name == name
+        }
+        calls: list[LLMToolCall] = []
+        for result in step_results:
+            capability_id = result.metadata.capability_id
+            if result.tool_name != name or result.status != "valid_empty" or not capability_id:
+                continue
+            location_ref = str(
+                json_object(json_object(result.data).get("query")).get("location_ref")
+                or ""
+            )
+            location = next(
+                (
+                    item
+                    for key, item in state.location_refs.items()
+                    if location_ref
+                    and location_ref_matches(location_ref, str(key), item.label)
+                ),
+                None,
+            )
+            key = f"{capability_id}|{location_ref.casefold()}"
+            if location is None or key in state.empty_result_alternatives:
+                continue
+            state.empty_result_alternatives = [*state.empty_result_alternatives, key][-32:]
+            alternative = substitute_for(capability_id, location, state)
+            alternative_id = str((alternative or {}).get("id") or "")
+            if not alternative_id or alternative_id in executed:
+                continue
+            state.capability_ids = list(
+                dict.fromkeys([*state.capability_ids, alternative_id])
+            )
+            calls.append(
+                LLMToolCall(
+                    id=f"server-empty-alternative-{state.request_id}-{len(state.empty_result_alternatives)}",
+                    name=name,
+                    arguments={"capability_id": alternative_id, "location_ref": location_ref},
+                )
+            )
+        if not calls:
+            return []
+        return await self._execute_calls(
+            request, calls, state, exposed_tool_names={name}
         )
 
     # -------------------------------------------------------------------------

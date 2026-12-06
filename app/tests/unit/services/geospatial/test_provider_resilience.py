@@ -312,6 +312,9 @@ async def test_declared_equivalent_serves_transient_failure() -> None:
         "declared equivalent 'cap_mirror'" in warning
         for warning in result.metadata.warnings
     )
+    # The answer must credit the source that answered, not the one that failed.
+    assert result.metadata.capability_id == "cap_mirror"
+    assert result.metadata.provider_id == "mirror"
 
 
 ###############################################################################

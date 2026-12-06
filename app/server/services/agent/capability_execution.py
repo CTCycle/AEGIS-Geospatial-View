@@ -281,7 +281,10 @@ class CapabilityExecutionService:
                     error=exc,
                     fallbacks_tried=fallbacks_tried,
                 )
-            response = fallback
+            manifest, response = fallback
+            capability_id = str(manifest.get("id") or fallbacks_tried[-1])
+            provider_id = _provider_id(manifest)
+            request = request.model_copy(update={"capability_id": capability_id})
 
         substitution: dict[str, str] | None = None
         if date_fallback_text is not None:
@@ -637,9 +640,12 @@ class CapabilityExecutionService:
         request: ProviderRequest,
         error: Exception,
         tried: list[str],
-    ) -> ProviderResponse | None:
+    ) -> tuple[dict[str, Any], ProviderResponse] | None:
         """Serve a retried-out transient or capacity failure from a capability
         the catalog declares equivalent (``executionContract.fallback_ids``).
+
+        Returns the equivalent's manifest with its response, so the result is
+        attributed to the source that actually answered.
 
         Nothing is inferred: undeclared, disabled, or unavailable equivalents
         are skipped, and an unsupported or credential failure is never
@@ -686,7 +692,7 @@ class CapabilityExecutionService:
                 f"Served by declared equivalent '{fallback_id}' after "
                 f"'{request.capability_id}' failed ({classify_provider_error(error)})."
             )
-            return replace(response, warnings=[*response.warnings, note])
+            return equivalent, replace(response, warnings=[*response.warnings, note])
         return None
 
     # -------------------------------------------------------------------------
