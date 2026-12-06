@@ -1109,6 +1109,9 @@ def uncovered_map_targets(state: AgentRunState, layer_refs: set[str]) -> list[st
 _POSITION_KEYS = frozenset({"latitude", "longitude", "lat", "lon", "lng"})
 _COORDINATE_KEYS = _POSITION_KEYS | {"id", "elevation"}
 _MAX_EVIDENCE_NUMBERS = 400
+# Provider caveats ("complete from about M2.5") state figures in prose.
+_NOTE_KEY = re.compile(r"(?:^|_)notes?$")
+_PROSE_NUMBER = re.compile(r"(?<![\d.])\d+(?:\.\d+)?")
 # Record fields that name what a statistic's extreme record is.
 _RECORD_LABEL_KEYS = ("name", "title", "place", "label", "id")
 
@@ -1131,6 +1134,33 @@ def _numeric_leaves(
         for item in json_array(value)[:200]:
             leaves.extend(_numeric_leaves(item, key, depth + 1))
     return leaves
+
+
+###############################################################################
+def _note_numbers(value: object, key: str = "", depth: int = 0) -> list[float]:
+    """Numbers a payload's provider notes state in prose."""
+
+    if depth > 6:
+        return []
+    if isinstance(value, str):
+        return (
+            [float(number) for number in _PROSE_NUMBER.findall(value)]
+            if _NOTE_KEY.search(key)
+            else []
+        )
+    if isinstance(value, dict):
+        return [
+            number
+            for name, item in json_object(value).items()
+            for number in _note_numbers(item, str(name), depth + 1)
+        ]
+    if isinstance(value, list):
+        return [
+            number
+            for item in json_array(value)[:200]
+            for number in _note_numbers(item, key, depth + 1)
+        ]
+    return []
 
 
 ###############################################################################
@@ -1192,6 +1222,7 @@ def evidence_numbers(state: AgentRunState) -> list[float]:
         ):
             continue
         numbers.extend(value for _, value in _numeric_leaves(result.data))
+        numbers.extend(_note_numbers(result.data))
         if len(numbers) >= _MAX_EVIDENCE_NUMBERS:
             break
     return numbers[:_MAX_EVIDENCE_NUMBERS]

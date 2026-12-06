@@ -68,6 +68,7 @@ import {
   recordBooleanEqual,
   recordNumberEqual,
   removeOverlayLayers,
+  renderedRecordCount,
   setPlaceLabelsVisible,
 } from './map-preview-rendering';
 import {
@@ -1259,7 +1260,7 @@ candidate.on('load', () => {
           const features = (map as unknown as {
             queryRenderedFeatures: (geometry?: unknown, options?: unknown) => unknown;
           }).queryRenderedFeatures(undefined, { layers: queryLayerIds });
-          renderedFeatureCount = Array.isArray(features) ? features.length : null;
+          renderedFeatureCount = Array.isArray(features) ? renderedRecordCount(features) : null;
           }
         } catch {
           renderedFeatureCount = null;

@@ -984,3 +984,23 @@ export const allTargetsInView = (
     && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY
   ));
 };
+
+/**
+ * Records a rendered-feature query shows. A cluster stands for its
+ * `point_count` records and is counted once, although its circle and its
+ * count label both return it.
+ */
+export const renderedRecordCount = (features: unknown[]): number => {
+  const clusters = new globalThis.Map<unknown, number>();
+  let points = 0;
+  for (const feature of features) {
+    const properties = (feature as { properties?: Record<string, unknown> } | null)?.properties ?? {};
+    const pointCount = properties['point_count'];
+    if (properties['cluster'] === true && typeof pointCount === 'number') {
+      clusters.set(properties['cluster_id'] ?? clusters.size, pointCount);
+    } else {
+      points += 1;
+    }
+  }
+  return points + [...clusters.values()].reduce((sum, count) => sum + count, 0);
+};

@@ -15,6 +15,7 @@ import {
   reconcileOverlayOrder,
   recordBooleanEqual,
   recordNumberEqual,
+  renderedRecordCount,
 } from './map-preview-rendering';
 
 describe('map-preview-rendering', () => {
@@ -568,5 +569,15 @@ describe('map framing', () => {
         { geometry: null },
       ],
     })).toEqual([[1, 2], [3, 4], [5, 6], [5, 10]]);
+  });
+
+  it('counts a cluster as its records, once across its circle and label', () => {
+    const cluster = { properties: { cluster: true, cluster_id: 7, point_count: 3 } };
+    expect(renderedRecordCount([
+      cluster,
+      { ...cluster },
+      { properties: { magnitude: 4.6 } },
+      { properties: { magnitude: 5.1 } },
+    ])).toBe(5);
   });
 });

@@ -10,6 +10,7 @@ from server.domain.agent.tool_result import ToolExecutionMetadata, ToolResult
 from server.services.agent.completion import (
     build_completion_summary,
     evidence_coordinates,
+    evidence_numbers,
     evidence_utc_offsets,
 )
 from server.services.agent.final_answer_check import (
@@ -424,3 +425,39 @@ def test_swapped_or_wrong_hemisphere_coordinates_are_rejected() -> None:
 ###############################################################################
 def test_coordinate_axes_are_unchecked_without_known_positions() -> None:
     assert not check_final_answer("Somewhere near 4.83° N, 45.76° E.", target_names=[])
+
+
+###############################################################################
+def test_a_figure_from_the_providers_completeness_note_is_supported() -> None:
+    # Live 2026-12-06: "complete from about M2.5" was quoted from the USGS note
+    # and the answer was replaced as citing an unsupported value.
+    state = AgentRunState(
+        phase=AgentPhase.RECEIVE_REQUEST,
+        request_id="r",
+        conversation_id="c",
+        user_message="Earthquakes near Lugano this week?",
+    )
+    state.tool_results.append(
+        ToolResult(
+            call_id="1",
+            tool_name="execute_geospatial_capability",
+            status="success",
+            summary="No events.",
+            data={
+                "coverage": {
+                    "completeness_note": "Generally complete from about M2.5 in the US.",
+                    "label": "USGS event 7000",
+                },
+                "feature_count": 0,
+            },
+            metadata=ToolExecutionMetadata(duration_ms=1),
+        )
+    )
+
+    def violations(text: str) -> list[str]:
+        return check_final_answer(
+            text, target_names=[], evidence_numbers=evidence_numbers(state)
+        )
+
+    assert not violations("The catalog is complete from about magnitude 2.5.")
+    assert violations("The catalog is complete from about magnitude 7000.5.")
