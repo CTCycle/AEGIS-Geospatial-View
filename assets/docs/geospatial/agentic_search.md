@@ -542,7 +542,12 @@ its metric when the manifest declares it in `executionContract.rank_orderings`
 (USGS and EMSC: `magnitude`), so "the strongest" is taken over every record
 rather than the newest page. Adapters report the request filters they applied
 (`applied_filters`); a result names the others ("Not applied by this source")
-so they are not presented as constraints the records satisfy.
+so they are not presented as constraints the records satisfy. A route filter
+that a source left unapplied keeps the `requested_transform_applied`
+requirement open, and `transform_evidence` stays offered until the records
+are filtered. A city target without a radius binds as its area on sources
+whose `supported_scope_kinds` omit `point` (event catalogs), and as its point
+on point-value sources.
 Derived polygons or lines of point evidence (buffers) are drawn as areas, not
 with the source capability's point style. Map recovery on a geometry route
 adds the derived result the geometry obligation accepted.
