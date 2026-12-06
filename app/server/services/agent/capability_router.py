@@ -1349,9 +1349,10 @@ def _geometry_steps(operation: str | None) -> list[GeometryOperationKind]:
     """Ordered geometry steps a compound operation name states ("buffer_and_clip")."""
 
     words = re.split(r"[^a-z]+", (operation or "").casefold())
-    return [_GEOMETRY_STEP_WORDS[word] for word in words if word in _GEOMETRY_STEP_WORDS][
-        :4
+    steps: list[GeometryOperationKind] = [
+        _GEOMETRY_STEP_WORDS[word] for word in words if word in _GEOMETRY_STEP_WORDS
     ]
+    return steps[:4]
 
 
 ###############################################################################

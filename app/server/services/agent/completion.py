@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -886,7 +887,7 @@ def _geometry_lineage(state: AgentRunState, result: ToolResult) -> list[str]:
 
 
 ###############################################################################
-def _in_order(expected: list[str], performed: list[str]) -> bool:
+def _in_order(expected: Sequence[str], performed: Sequence[str]) -> bool:
     """Whether every expected operation was performed, in the expected order."""
 
     remaining = iter(performed)
