@@ -864,6 +864,10 @@ class CapabilityRegistry:
             str(value).strip() for value in explicit_ids if str(value).strip()
         ]
         requested_domains = set(domains)
+        if CapabilityDomain.SPATIAL_ANALYSIS in requested_domains:
+            # Analysis ("regions clipped to quake buffers") runs on retrieved
+            # records, so the sources that retrieve them are its inputs.
+            requested_domains.add(CapabilityDomain.DATA_RETRIEVAL)
         candidates: list[dict[str, Any]] = []
         strong_semantic_candidate_ids: set[str] = set()
         subject_candidate_ids: set[str] = set()

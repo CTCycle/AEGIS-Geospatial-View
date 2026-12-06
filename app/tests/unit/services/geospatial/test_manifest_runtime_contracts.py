@@ -1459,3 +1459,27 @@ def test_airport_and_attraction_requests_reach_a_live_source_not_an_ingestion_da
         "capability_id": "ourairports_airports",
         "reason": "Available only through dataset ingestion; it cannot be queried live.",
     } in registry.unavailable_matches({**constraints, "queries": ["airports"]}, runtime)
+
+
+###############################################################################
+def test_an_analysis_route_shortlists_the_sources_that_retrieve_its_inputs() -> None:
+    # Live 2026-12-06: "Italian regions clipped to 25 km buffers around this
+    # week's earthquakes" routed as spatial_analysis found no catalog source,
+    # because the earthquake and boundary sources declare data_retrieval.
+    registry = CapabilityRegistry(manifest_loader=GeospatialManifestLoader())
+
+    shortlisted = [
+        item["id"]
+        for item in registry.shortlist(
+            domains={CapabilityDomain.SPATIAL_ANALYSIS},
+            queries=["earthquakes"],
+            explicit_ids=[],
+            runtime_registry=_RuntimeEligibility(),
+            operation="show",
+            temporal_mode="historical",
+            temporal_granularity="week",
+            requires_render=True,
+        )
+    ]
+
+    assert {"usgs_earthquakes", "emsc_earthquakes"} <= set(shortlisted)
