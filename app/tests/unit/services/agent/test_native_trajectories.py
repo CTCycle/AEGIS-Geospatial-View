@@ -4309,7 +4309,7 @@ def _geometry_fixture(
             ]
         },
         summary={},
-        provenance={},
+        provenance={"capability_id": "geoboundaries_admin"},
     )
     quakes = repo.create(
         kind="capability_result",
@@ -4317,7 +4317,7 @@ def _geometry_fixture(
         status="available",
         payload={"features": [{"latitude": 41.5, "longitude": 12.5, "mag": 3.1}]},
         summary={},
-        provenance={},
+        provenance={"capability_id": "emsc_earthquakes"},
     )
     value.evidence_refs.extend([regions.evidence_id, quakes.evidence_id])
     return value, repo, regions.evidence_id, quakes.evidence_id
@@ -4386,6 +4386,11 @@ async def test_chained_transforms_meet_an_ordered_geometry_request() -> None:
     assert "result_locations_derived" not in AgentLoop._pending_native_requirements(
         value
     )
+    # Map recovery shows the clipped result, not the raw inputs (live
+    # 2026-12-06: recovering the raw quakes was rejected as missing geometry).
+    assert AgentLoop._recoverable_evidence_layers(value, value.route) == [
+        (clipped.evidence_refs[0], "geoboundaries_admin")
+    ]
 
 
 ###############################################################################

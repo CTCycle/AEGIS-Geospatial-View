@@ -551,6 +551,9 @@ class EvidenceToolHandler:
                 "place_labelled_count": labelled,
                 "excluded_outside_scope_count": outside_scope,
                 "parent_coverage": [parent.get("coverage") for parent in parents],
+                "parent_capability_ids": [
+                    str(parent.get("capability_id") or "") for parent in parents
+                ],
             },
             evidence_refs=[evidence_ref],
             metadata=ToolExecutionMetadata(

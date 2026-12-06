@@ -111,6 +111,7 @@ from server.services.agent.completion import (
     evidence_coordinates,
     evidence_numbers,
     evidence_utc_offsets,
+    geometry_result,
     imagery_only_note,
     key_names_variable,
     layer_edit_count,
@@ -5100,6 +5101,29 @@ class AgentLoop:
     ) -> list[tuple[str, str]]:
         """Evidence the run itself produced that a map should show."""
 
+        if route.requires_geometry:
+            # The derived geometry the map must show (regions clipped to
+            # buffers), not the raw inputs it was computed from.
+            geometry = geometry_result(state)
+            if (
+                geometry is None
+                or geometry.status != "success"
+                or not geometry.evidence_refs
+            ):
+                return []
+            # A clip of regions by quake buffers has two sources; the layer
+            # takes its first input's (the regions it reshapes).
+            capability_id = geometry.metadata.capability_id or next(
+                (
+                    str(item)
+                    for item in json_array(
+                        json_object(geometry.data).get("parent_capability_ids")
+                    )
+                    if item
+                ),
+                None,
+            )
+            return [(geometry.evidence_refs[0], capability_id)] if capability_id else []
         if route.analysis is not None:
             # A ranking is shown through its derived, located result set.
             derived = next(
