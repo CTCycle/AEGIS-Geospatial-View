@@ -4634,10 +4634,21 @@ def test_a_route_filter_the_source_ignored_stays_unmet_until_a_transform() -> No
             metadata=ToolExecutionMetadata(duration_ms=1),
         )
 
+    value.route = CapabilityRoute(
+        primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+        task_mode="execute",
+        presentation="map",
+        location_mode="target",
+        capability_queries=["earthquakes"],
+    )
+    assert not _evidence_analysis_required(value)
     value.tool_results.append(
         result("execute_geospatial_capability", {"unapplied_filters": ["max_depth_km"]})
     )
     assert requested_transform_unmet(value)
+    # Live rerun: a plain "show" route hid transform_evidence, so the pending
+    # filter could never be applied.
+    assert _evidence_analysis_required(value)
 
     value.tool_results.append(result("transform_evidence", {"record_count": 16}))
     assert not requested_transform_unmet(value)

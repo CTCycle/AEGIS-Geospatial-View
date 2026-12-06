@@ -572,7 +572,13 @@ def _domain_allows_tool(registered: RegisteredTool, state: "AgentRunState") -> b
 ###############################################################################
 def _evidence_analysis_required(state: "AgentRunState") -> bool:
     route = state.route
-    if route is None or (not route.requires_geometry and analysis_unsupported(state)):
+    if route is None:
+        return False
+    if requested_transform_unmet(state):
+        # A filter the source ignored ("shallower than 30 km") is closed only
+        # by transforming the records, so the tool must be offered.
+        return True
+    if not route.requires_geometry and analysis_unsupported(state):
         return False
     return (
         route.analysis is not None
