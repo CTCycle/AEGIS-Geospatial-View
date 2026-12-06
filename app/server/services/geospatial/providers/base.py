@@ -5,6 +5,7 @@ from server.common.typing import is_json_array, is_json_object
 import hashlib
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any, Literal, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -148,24 +149,19 @@ def provider_cache_key(provider_id: str, request: ProviderRequest) -> str:
 
 ###############################################################################
 def response_without_credentials(response: ProviderResponse) -> ProviderResponse:
-    return ProviderResponse(
-        capability_id=response.capability_id,
-        provider_id=response.provider_id,
+    # replace() keeps every other field, so a new one cannot be dropped here.
+    return replace(
+        response,
         payload=_redact_secrets(response.payload),
         attribution=list(response.attribution),
         warnings=list(response.warnings),
-        stale=response.stale,
-        fetched_at=response.fetched_at,
         result_status="stale" if response.stale else response.result_status,
-        result_type=response.result_type,
-        observation_time=response.observation_time,
         coverage=dict(response.coverage) if response.coverage is not None else None,
-        spatial_resolution=response.spatial_resolution,
         units=dict(response.units),
         source_url=_redact_url_query(response.source_url)
         if response.source_url
         else None,
-        partial=response.partial,
+        applied_filters=list(response.applied_filters),
     )
 
 

@@ -93,11 +93,11 @@ class EMSCProvider(USGSProvider):
                     "latitude": float(latitude),
                     "longitude": float(longitude),
                     "magnitude": properties.get("mag"),
+                    "depth_km": properties.get("depth"),
                     "time": epoch_ms,
                     "url": f"{EMSC_EVENT_URL}{unid}" if unid else None,
                     "metadata": {
                         "magnitude_type": properties.get("magtype"),
-                        "depth_km": properties.get("depth"),
                         "authority": properties.get("auth"),
                         "type": properties.get("evtype"),
                     },

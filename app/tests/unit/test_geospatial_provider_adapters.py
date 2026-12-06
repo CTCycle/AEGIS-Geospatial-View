@@ -1330,6 +1330,22 @@ def test_response_redaction_preserves_map_url_template_tokens() -> None:
 
 
 ###############################################################################
+def test_response_redaction_keeps_the_filters_the_source_applied() -> None:
+    # Live 2026-12-06: the redacted copy dropped applied_filters, so every
+    # honoured filter was reported as not applied.
+    response = response_without_credentials(
+        ProviderResponse(
+            capability_id="usgs_earthquakes",
+            provider_id="usgs",
+            payload={},
+            applied_filters=["min_magnitude"],
+        )
+    )
+
+    assert response.applied_filters == ["min_magnitude"]
+
+
+###############################################################################
 def test_nominatim_provider_geocodes_live_contract_payload() -> None:
     async def fetcher(url: str, headers: dict[str, str] | None = None):
         assert "q=Rome" in url

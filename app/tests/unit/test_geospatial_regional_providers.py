@@ -92,6 +92,8 @@ def test_usgs_provider_normalizes_live_earthquake_geojson() -> None:
     assert response.payload["totalResults"] == 1
     assert response.payload["features"][0]["category"] == "earthquake"
     assert response.payload["features"][0]["magnitude"] == 2.5
+    # Depth is a record field, so "the deepest" can be ranked and filtered.
+    assert response.payload["features"][0]["depth_km"] == 5.0
 
 
 ###############################################################################
@@ -622,6 +624,7 @@ async def test_emsc_queries_seismicportal_and_normalizes_events():
         event["name"] == "France"
         and event["magnitude"] == 2.1
         and event["time"] == 1792497293055
+        and event["depth_km"] == 0.0
     )
     assert response.attribution == ["EMSC-CSEM SeismicPortal"]
     assert "M2.5-3" in response.coverage["completeness_note"]
@@ -1328,6 +1331,14 @@ async def test_geoboundaries_resolves_country_rewrites_geometry_host_and_filters
 def test_geoboundaries_refuses_geometry_links_off_the_repository(url):
     with pytest.raises(ProviderMalformedPayloadError):
         media_url(url)
+
+
+###############################################################################
+def test_geoboundaries_accepts_its_own_snapshot_host():
+    # Live 2026-12-06: the API now links geometry on geoboundaries.org.
+    url = "https://www.geoboundaries.org/data/snapshots/ITA/ADM2/geoBoundaries-ITA-ADM2_simplified.geojson"
+
+    assert media_url(url) == url
 
 
 ###############################################################################

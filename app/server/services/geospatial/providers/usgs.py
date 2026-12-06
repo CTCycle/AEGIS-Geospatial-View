@@ -331,6 +331,9 @@ def _normalize_earthquake_features(payload: object) -> list[dict[str, object]]:
                 "latitude": float(latitude),
                 "longitude": float(longitude),
                 "magnitude": properties.get("mag"),
+                "depth_km": (
+                    _float_or_none(coordinates[2]) if len(coordinates) > 2 else None
+                ),
                 "time": properties.get("time"),
                 "url": properties.get("url"),
                 "metadata": {

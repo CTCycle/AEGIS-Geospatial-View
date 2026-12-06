@@ -30,6 +30,7 @@ GITHUB_RAW_PREFIX = "https://github.com/wmgeolab/geoBoundaries/raw/"
 GITHUB_MEDIA_PREFIX = (
     "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/"
 )
+SNAPSHOT_PREFIX = "https://www.geoboundaries.org/data/"
 GEOBOUNDARIES_ATTRIBUTION = "geoBoundaries (Runfola et al., CC BY 4.0)"
 MAX_ADMIN_LEVEL = 5
 MAX_ADMIN_UNITS = 1_000
@@ -103,12 +104,22 @@ class GeoBoundariesProvider:
 
 ###############################################################################
 def media_url(url: str) -> str:
-    """Map the geoBoundaries GitHub raw link to its LFS media host, nothing else."""
+    """Accept only geoBoundaries' own geometry hosts.
 
-    if not url.startswith(GITHUB_RAW_PREFIX) or ".." in url or "?" in url:
+    A GitHub raw link maps to its LFS media host; a link to the project's own
+    data snapshots is used as is.
+    """
+
+    if (
+        ".." in url
+        or "?" in url
+        or not url.startswith((GITHUB_RAW_PREFIX, SNAPSHOT_PREFIX))
+    ):
         raise ProviderMalformedPayloadError(
             "geoBoundaries geometry link is not on the expected repository."
         )
+    if url.startswith(SNAPSHOT_PREFIX):
+        return url
     return GITHUB_MEDIA_PREFIX + url.removeprefix(GITHUB_RAW_PREFIX)
 
 
