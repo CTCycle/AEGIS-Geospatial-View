@@ -212,6 +212,11 @@ _TERMINAL_CAUSES: dict[str, tuple[str, str | None]] = {
 # DeepSeek tool-call markup; models emit single or doubled full-width or ASCII bars.
 _DSML_MARKUP = re.compile(r"<\s*/?\s*[｜|]{1,2}\s*dsml\s*[｜|]{1,2}", re.IGNORECASE)
 
+_OUTPUT_LIMIT_DISCLOSURE = (
+    "(This answer was cut off at the model's output-token limit; "
+    "'Max output tokens' in Settings raises it.)"
+)
+
 _LIMIT_LABELS = {
     "iteration_budget_exhausted": "iteration limit",
     "model_budget_exhausted": "model-call limit",
@@ -1002,6 +1007,15 @@ class AgentLoop:
                 category="model_capability",
             )
         final_text = result.content.strip()
+        if final_text and self._hit_output_limit(result):
+            # A reply cut off mid-text is not an answer: ask once, tools off,
+            # for a complete one grounded on the completion summary.
+            final_text = (
+                await self._terminal_synthesis(
+                    request, provider, messages, reason="output_limit"
+                )
+                or f"{final_text}\n\n{_OUTPUT_LIMIT_DISCLOSURE}"
+            )
         target_results = await self._recover_route_target(request, state, tools)
         if target_results:
             # The text ignored a required lookup; it must not read as progress.
@@ -1936,7 +1950,10 @@ class AgentLoop:
             )
             return ""
         state.finalization_attempted = True
-        messages.append(
+        # Turn-local instructions travel with the call itself: the hydrated
+        # context rebuilds ``messages`` from state and protocol items only,
+        # so a system message appended there would never reach the model.
+        instructions: list[dict[str, Any]] = [
             {
                 "role": "system",
                 "content": json.dumps(
@@ -1951,7 +1968,7 @@ class AgentLoop:
                     separators=(",", ":"),
                 ),
             }
-        )
+        ]
         await self._emit_finalization_trace(
             request, reason=reason, kind="finalization_started"
         )
@@ -1960,7 +1977,12 @@ class AgentLoop:
         try:
             for attempt in range(2):
                 result = await self._model_step(
-                    request, provider, messages, [], call_kind=TERMINAL_CALL_KIND
+                    request,
+                    provider,
+                    messages,
+                    [],
+                    call_kind=TERMINAL_CALL_KIND,
+                    turn_instructions=instructions,
                 )
                 if result.tool_calls:
                     outcome = "tool_calls_suppressed"
@@ -1975,10 +1997,13 @@ class AgentLoop:
                     if candidate
                     else "empty"
                 )
+                if candidate and self._hit_output_limit(result):
+                    outcome = "truncated_text"
+                    candidate = f"{candidate}\n\n{_OUTPUT_LIMIT_DISCLOSURE}"
                 if outcome != "empty" or attempt:
                     break
                 # One bounded correction: an empty answer answers nothing.
-                messages.append(
+                instructions.append(
                     {
                         "role": "system",
                         "content": json.dumps(
@@ -3378,6 +3403,7 @@ class AgentLoop:
         tools: list[LLMToolDefinition],
         *,
         call_kind: str = ITERATION_CALL_KIND,
+        turn_instructions: list[dict[str, Any]] | None = None,
     ) -> LLMResult:
         working = self._working_state_message(
             request.state, request.max_tool_result_chars
@@ -3385,6 +3411,7 @@ class AgentLoop:
         model_messages = [
             *self._model_context_messages(request, messages),
             {"role": "system", "content": working},
+            *(turn_instructions or []),
         ]
         model_messages = await self._attach_vision_capture(
             request,

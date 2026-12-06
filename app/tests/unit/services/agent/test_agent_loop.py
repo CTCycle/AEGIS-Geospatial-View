@@ -4124,3 +4124,65 @@ def test_iteration_limit_stop_records_its_termination_reason() -> None:
     )
 
     assert request.state.termination_reason == "iteration_budget_exhausted"
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_terminal_synthesis_sends_its_summary_when_context_is_hydrated() -> None:
+    provider = FakeProvider([LLMResult(content="Rome is 27.3 °C right now.")])
+    request = _exhausted_weather_request(provider)
+    request.state.context_hydrated = True
+
+    answer = await _loop(provider)._terminal_synthesis(  # pyright: ignore[reportPrivateUsage]
+        request, provider, [], reason="iteration_exhaustion"
+    )
+
+    sent = provider.requests[0]["request"].messages
+    assert answer == "Rome is 27.3 °C right now."
+    assert '"observation_type":"completion_summary"' in sent[-1]["content"]
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_answer_cut_off_at_the_output_limit_is_rewritten_not_accepted() -> None:
+    provider = FakeProvider(
+        [
+            _route_call(),
+            LLMResult(content="Hospitals found: first, second, thi", finish_reason="length"),
+            LLMResult(content="Hospitals found: three in total."),
+        ]
+    )
+    outcome = await _loop(provider).run(
+        AgentLoopRequest(
+            provider="fake",
+            model="fake-model",
+            state=_state(),
+            budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
+        )
+    )
+
+    assert outcome.final_text == "Hospitals found: three in total."
+    assert provider.requests[-1]["kwargs"]["tool_choice"] == "none"
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_answer_cut_off_twice_is_kept_with_a_disclosure() -> None:
+    provider = FakeProvider(
+        [
+            _route_call(),
+            LLMResult(content="Hospitals found: first, sec", finish_reason="length"),
+            LLMResult(content="Hospitals found: fir", finish_reason="length"),
+        ]
+    )
+    outcome = await _loop(provider).run(
+        AgentLoopRequest(
+            provider="fake",
+            model="fake-model",
+            state=_state(),
+            budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
+        )
+    )
+
+    assert outcome.final_text.startswith("Hospitals found: fir")
+    assert "output-token limit" in outcome.final_text
