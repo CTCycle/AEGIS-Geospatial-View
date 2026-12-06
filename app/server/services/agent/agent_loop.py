@@ -2826,8 +2826,16 @@ class AgentLoop:
                                             if ROUTE_COPIED_EXAMPLE
                                             in decision.reason_codes
                                             else "Return a corrected route_request call "
+                                            "that includes a clarification_question "
+                                            "(and 2-5 clarification_options)."
+                                            if "clarification_question_missing"
+                                            in decision.reason_codes
+                                            else "Return a corrected route_request call "
                                             "with no execution fields for answer or "
-                                            "clarify task modes."
+                                            "clarify task modes: primary_domain "
+                                            "conversation, presentation text, and no "
+                                            "target_refs, operation, location_mode, "
+                                            "filters or temporal scope."
                                         ),
                                     },
                                     separators=(",", ":"),
@@ -4454,15 +4462,6 @@ class AgentLoop:
                 # JSON object ordering is canonicalized by the serializer
                 # below; retain malformed arguments for the typed executor.
                 pass
-        if call.name == "apply_map_plan" and isinstance(arguments, dict):
-            # Collection revision is a server-owned CAS token. It changes on
-            # every resumed attempt but does not make the semantic map action
-            # materially different for render-recovery deduplication.
-            arguments = {
-                key: value
-                for key, value in arguments.items()
-                if key != "expected_collection_revision"
-            }
         payload = {
             "name": call.name,
             "arguments": arguments,
@@ -4889,11 +4888,6 @@ class AgentLoop:
         )
         if not mark_refs and location_ref is None:
             return []
-        expected_revision = (
-            state.active_map_session.overlay_collection.revision
-            if state.active_map_session is not None
-            else 0
-        )
         actions: list[dict[str, Any]] = (
             [{"action": "mark_locations", "location_refs": mark_refs}]
             if mark_refs
@@ -4914,7 +4908,6 @@ class AgentLoop:
             id=f"server-location-map-recovery-{state.request_id}",
             name="apply_map_plan",
             arguments={
-                "expected_collection_revision": expected_revision,
                 "actions": actions,
             },
         )
@@ -4997,7 +4990,11 @@ class AgentLoop:
         calls: list[LLMToolCall] = []
         for result in step_results:
             capability_id = result.metadata.capability_id
-            if result.tool_name != name or result.status != "valid_empty" or not capability_id:
+            if (
+                result.tool_name != name
+                or result.status != "valid_empty"
+                or not capability_id
+            ):
                 continue
             location_ref = str(
                 json_object(json_object(result.data).get("query")).get("location_ref")
@@ -5015,9 +5012,11 @@ class AgentLoop:
             key = f"{capability_id}|{location_ref.casefold()}"
             if location is None or key in state.empty_result_alternatives:
                 continue
-            state.empty_result_alternatives = [*state.empty_result_alternatives, key][-32:]
+            state.empty_result_alternatives = [*state.empty_result_alternatives, key][
+                -32:
+            ]
             alternative = substitute_for(capability_id, location, state)
-            alternative_id = str((alternative or {}).get("id") or "")
+            alternative_id = str(json_object(alternative).get("id") or "")
             if not alternative_id or alternative_id in executed:
                 continue
             state.capability_ids = list(
@@ -5027,7 +5026,10 @@ class AgentLoop:
                 LLMToolCall(
                     id=f"server-empty-alternative-{state.request_id}-{len(state.empty_result_alternatives)}",
                     name=name,
-                    arguments={"capability_id": alternative_id, "location_ref": location_ref},
+                    arguments={
+                        "capability_id": alternative_id,
+                        "location_ref": location_ref,
+                    },
                 )
             )
         if not calls:
@@ -5066,16 +5068,10 @@ class AgentLoop:
         if not layers:
             return []
         state.evidence_map_recovered = True
-        expected_revision = (
-            state.active_map_session.overlay_collection.revision
-            if state.active_map_session is not None
-            else 0
-        )
         recovery_call = LLMToolCall(
             id=f"server-evidence-map-recovery-{state.request_id}",
             name="apply_map_plan",
             arguments={
-                "expected_collection_revision": expected_revision,
                 "actions": [
                     *(
                         {

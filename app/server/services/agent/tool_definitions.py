@@ -131,11 +131,29 @@ class ExecuteCapabilityToolInput(StrictToolInput):
     """Model intent for execution; geography and time remain server-owned."""
 
     capability_id: str = Field(min_length=1, max_length=200)
-    operation: str | None = Field(default=None, max_length=80)
-    location_ref: str | None = Field(default=None, max_length=200)
-    evidence_refs: list[str] = Field(default_factory=list, max_length=16)
-    filters: dict[str, Any] = Field(default_factory=dict)
-    arguments: dict[str, Any] = Field(default_factory=dict)
+    operation: str | None = Field(
+        default=None,
+        max_length=80,
+        description="Operation name from describe_capability.",
+    )
+    location_ref: str | None = Field(
+        default=None,
+        max_length=200,
+        description="Resolved place target_id.",
+    )
+    evidence_refs: list[str] = Field(
+        default_factory=list,
+        max_length=16,
+        description="Stored evidence refs used as input.",
+    )
+    filters: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Filter fields from describe_capability.",
+    )
+    arguments: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Arguments from describe_capability.",
+    )
 
     # -------------------------------------------------------------------------
     @model_validator(mode="before")
@@ -174,7 +192,14 @@ class EvidencePoint(StrictToolInput):
 ###############################################################################
 class InspectEvidenceInput(StrictToolInput):
     evidence_ref: str = Field(min_length=1, max_length=200)
-    view: str = Field(pattern="^(metadata|schema|sample|statistics|page|values_at)$")
+    view: Literal["metadata", "schema", "sample", "statistics", "page", "values_at"] = (
+        Field(
+            description=(
+                "schema: field names; sample: first page of records; page: records "
+                "(follow pagination.cursor); values_at: raster values at points."
+            )
+        )
+    )
 
     # -------------------------------------------------------------------------
     @model_validator(mode="before")
@@ -189,7 +214,11 @@ class InspectEvidenceInput(StrictToolInput):
             data["view"] = _INSPECT_VIEW_ALIASES.get(normalized, normalized)
         return data
 
-    fields: list[str] = Field(default_factory=list, max_length=32)
+    fields: list[str] = Field(
+        default_factory=list,
+        max_length=32,
+        description="Fields to return; empty means all.",
+    )
     cursor: str | None = Field(
         default=None,
         max_length=200,
@@ -201,13 +230,21 @@ class InspectEvidenceInput(StrictToolInput):
         le=INSPECT_PAGE_LIMIT,
         description="Records per page view; follow pagination.cursor for more.",
     )
-    # Rank a record page by one field (largest first unless ascending), so a
-    # top-k question needs no derived dataset.
-    sort_by: str | None = Field(default=None, min_length=1, max_length=200)
-    ascending: bool = False
-    # values_at reads the legend value of raster imagery at each point.
+    # Rank a record page by one field, so a top-k question needs no derived dataset.
+    sort_by: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description="Rank records by this field.",
+    )
+    descending: bool = Field(
+        default=True,
+        description="Largest first; false for smallest first.",
+    )
     points: list[EvidencePoint] = Field(
-        default_factory=lambda: list[EvidencePoint](), max_length=20
+        default_factory=lambda: list[EvidencePoint](),
+        max_length=20,
+        description="values_at: points to read.",
     )
 
     # -------------------------------------------------------------------------
@@ -222,7 +259,7 @@ class InspectEvidenceInput(StrictToolInput):
 class AttributeFilterOperation(StrictToolInput):
     op: Literal["attribute_filter"]
     field: str = Field(min_length=1, max_length=200)
-    operator: Literal["eq", "neq", "in", "contains", "gte", "lte"] = "eq"
+    operator: Literal["eq", "neq", "in", "contains", "gt", "gte", "lt", "lte"] = "eq"
     value: Any
 
 
@@ -238,7 +275,7 @@ class TemporalFilterOperation(StrictToolInput):
 class SpatialFilterOperation(StrictToolInput):
     op: Literal["spatial_filter"]
     field: str = Field(default="geometry", min_length=1, max_length=200)
-    center: list[float] = Field(min_length=2, max_length=2)
+    center: EvidencePoint
     radius_km: float = Field(gt=0, le=20_000)
 
 
@@ -246,7 +283,10 @@ class SpatialFilterOperation(StrictToolInput):
 class SortOperation(StrictToolInput):
     op: Literal["sort"]
     field: str = Field(min_length=1, max_length=200)
-    descending: bool = False
+    descending: bool = Field(
+        default=True,
+        description="Largest first; false for smallest first.",
+    )
 
 
 ###############################################################################
@@ -275,6 +315,13 @@ class GridAggregateOperation(StrictToolInput):
     cell_size_deg: float = Field(ge=0.1, le=10)
     value_field: str | None = Field(default=None, max_length=200)
     order_by: Literal["count", "sum", "mean", "max"] = "count"
+
+    # -------------------------------------------------------------------------
+    @model_validator(mode="after")
+    def _value_field_for_order(self) -> "GridAggregateOperation":
+        if self.order_by != "count" and not self.value_field:
+            raise ValueError("value_field is required unless order_by is count.")
+        return self
 
 
 ###############################################################################
@@ -436,7 +483,6 @@ HistorySearchInput = SearchConversationHistoryInput
 
 ###############################################################################
 class ApplyMapPlanInput(StrictToolInput):
-    expected_collection_revision: int = Field(ge=0)
     actions: list[MapAction] = Field(min_length=1, max_length=32)
 
 

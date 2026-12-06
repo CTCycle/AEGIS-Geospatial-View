@@ -389,11 +389,10 @@ class ToolExecutor:
                 ValidationIssue(
                     path=".".join(str(part) for part in error.get("loc", ())) or "$",
                     code=str(error.get("type") or "invalid"),
-                    message=str(error.get("msg") or "Invalid tool argument."),
+                    message=_issue_message(registered.input_model, error),
                 )
-                for error in exc.errors()
+                for error in exc.errors()[:8]
             ]
-            issues = issues[:8]
             return self._failure(
                 call_id=call_id,
                 tool_name=tool_call.name,
@@ -763,11 +762,7 @@ class ToolExecutor:
 
         schema: dict[str, Any] = {}
         if registered is not None:
-            raw_schema = registered.input_model.model_json_schema()
-            schema = cast(
-                dict[str, Any],
-                _bounded_correction_value(raw_schema, depth=0),
-            )
+            schema = registered.input_model.model_json_schema()
         raw_arguments = tool_call.arguments
         raw_properties: Any = schema.get("properties")
         properties: dict[str, Any] = (
@@ -795,9 +790,11 @@ class ToolExecutor:
         )
         payload = {
             "tool_name": tool_call.name,
-            "retry": "call the same tool with canonical_arguments only",
+            "retry": (
+                "Fix the fields named in validation_errors and call the tool "
+                "again; the full schema is in your tool definitions."
+            ),
             "canonical_arguments": _bounded_correction_value(canonical, depth=0),
-            "schema": schema,
             "required": required,
             "validation_errors": [
                 issue.model_dump(mode="json") for issue in (validation_errors or [])[:8]
@@ -805,7 +802,7 @@ class ToolExecutor:
         }
         if applicable_schema is not None:
             payload["applicable_schema"] = _bounded_correction_value(
-                applicable_schema, depth=0
+                applicable_schema, depth=0, max_depth=12
             )
         return payload
 
@@ -832,6 +829,68 @@ def _bounded_correction_value(value: Any, *, depth: int, max_depth: int = 4) -> 
             _bounded_correction_value(child, depth=depth + 1) for child in items[:32]
         ]
     return str(value)[:500]
+
+
+###############################################################################
+def _allowed_fields(model: type[BaseModel], loc: tuple[Any, ...]) -> list[str]:
+    """Return the field names of the sub-model a validation error location names."""
+
+    root: dict[str, Any] = model.model_json_schema()
+    definitions = cast(dict[str, Any], root.get("$defs") or {})
+
+    def deref(node: Any) -> dict[str, Any]:
+        current: Any = node
+        while isinstance(current, dict) and isinstance(
+            cast(dict[str, Any], current).get("$ref"), str
+        ):
+            name = str(cast(dict[str, Any], current)["$ref"]).rpartition("/")[2]
+            current = definitions.get(name, {})
+        return cast(dict[str, Any], current) if isinstance(current, dict) else {}
+
+    def variants(node: dict[str, Any]) -> list[dict[str, Any]]:
+        options = cast(list[Any], node.get("oneOf") or node.get("anyOf") or [])
+        return [deref(option) for option in options]
+
+    def props(node: dict[str, Any]) -> dict[str, Any]:
+        return cast(dict[str, Any], node.get("properties") or {})
+
+    node = deref(root)
+    for part in loc[:-1]:
+        if isinstance(part, int):
+            node = deref(node.get("items"))
+            continue
+        properties = props(node)
+        if part in properties:
+            node = deref(properties[part])
+            # Optional fields: take the single non-null variant.
+            options = [item for item in variants(node) if item.get("type") != "null"]
+            if len(options) == 1:
+                node = options[0]
+            continue
+        # A discriminated-union tag: pick the variant whose constant matches.
+        match = [
+            item
+            for item in variants(node)
+            if any(
+                isinstance(prop, dict)
+                and cast(dict[str, Any], prop).get("const") == part
+                for prop in props(item).values()
+            )
+        ]
+        if len(match) != 1:
+            return []
+        node = match[0]
+    return list(props(node))
+
+
+###############################################################################
+def _issue_message(model: type[BaseModel], error: Any) -> str:
+    message = str(error.get("msg") or "Invalid tool argument.")
+    if error.get("type") == "extra_forbidden":
+        allowed = _allowed_fields(model, tuple(error.get("loc", ())))
+        if allowed:
+            message += f" Allowed fields: {', '.join(allowed)}."
+    return message
 
 
 ###############################################################################

@@ -1803,7 +1803,6 @@ async def test_marking_route_rejects_plans_that_do_not_mark_resolved_places() ->
         }
     )
     framing_only = ApplyMapPlanInput(
-        expected_collection_revision=2,
         actions=[SetViewportAction(action="set_viewport", strategy="fit_location")],
     )
     assert any(

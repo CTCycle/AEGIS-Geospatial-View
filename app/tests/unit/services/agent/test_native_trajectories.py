@@ -263,7 +263,6 @@ async def test_manifest_backed_gibs_layer_reaches_map_preparation() -> None:
                 "map-1",
                 "apply_map_plan",
                 {
-                    "expected_collection_revision": 0,
                     "actions": [
                         {"action": "set_basemap", "capability_id": "osm_default"},
                         {
@@ -564,7 +563,6 @@ async def test_direct_paris_weather_map_is_unchanged() -> None:
                 "map",
                 "apply_map_plan",
                 {
-                    "expected_collection_revision": 0,
                     "actions": [
                         {"action": "set_basemap", "capability_id": "osm_default"},
                         {
@@ -808,7 +806,6 @@ async def test_discovery_reaches_derived_map_without_location_turn(
                 "map",
                 "apply_map_plan",
                 {
-                    "expected_collection_revision": 0,
                     "actions": [
                         {"action": "set_basemap", "capability_id": "osm_default"},
                         {
@@ -942,7 +939,6 @@ async def test_retrieved_data_is_mapped_when_the_model_map_plan_is_invalid() -> 
                 "map",
                 "apply_map_plan",
                 {
-                    "expected_collection_revision": 0,
                     "actions": [{"action": "set_viewport", "strategy": "fit_location"}],
                 },
             ),
@@ -1544,7 +1540,7 @@ async def test_transform_answers_nearest_and_country_questions_deterministically
             operations=[
                 {"op": "distance_from", "location_ref": "rome"},
                 {"op": "country_tag"},
-                {"op": "sort", "field": "distance_km"},
+                {"op": "sort", "field": "distance_km", "descending": False},
                 {"op": "limit", "value": 2},
             ],
         ),
@@ -3015,7 +3011,6 @@ async def _raster_map_run(
                 "map",
                 calls[3],
                 {
-                    "expected_collection_revision": 0,
                     "actions": [
                         {"action": "set_basemap", "capability_id": "osm_default"},
                         {
@@ -3435,7 +3430,6 @@ LISBON_ROUTE = {
     "target_refs": ["Lisbon"],
 }
 LISBON_PLAN = {
-    "expected_collection_revision": 0,
     "actions": [
         {"action": "set_basemap", "capability_id": "osm_default"},
         {"action": "set_viewport", "strategy": "fit_location"},
@@ -3911,7 +3905,6 @@ async def test_remove_layer_and_show_city_treats_the_layer_label_as_a_layer_not_
                 "map",
                 "apply_map_plan",
                 {
-                    "expected_collection_revision": first.prepared_map_session.overlay_collection.revision,
                     "actions": [
                         {"action": "remove_layer", "instance_id": layer.instance_id},
                         {"action": "set_viewport", "strategy": "fit_location"},
@@ -4034,7 +4027,6 @@ async def test_follow_up_map_accepts_only_covering_evidence_from_an_earlier_turn
                     "map",
                     "apply_map_plan",
                     {
-                        "expected_collection_revision": 0,
                         "actions": [
                             {"action": "set_basemap", "capability_id": "osm_default"},
                             {
@@ -4167,8 +4159,18 @@ def _seismic_catalog() -> _Catalog:
     hints = {"agenticUse": {"plannerHints": ["earthquakes"]}}
     contract = {"executionContract": {"render_support": "vector", "coverage": "global"}}
     catalog.capabilities = {
-        "usgs_earthquakes": {"id": "usgs_earthquakes", "provider": "usgs", **hints, **contract},
-        "emsc_earthquakes": {"id": "emsc_earthquakes", "provider": "emsc", **hints, **contract},
+        "usgs_earthquakes": {
+            "id": "usgs_earthquakes",
+            "provider": "usgs",
+            **hints,
+            **contract,
+        },
+        "emsc_earthquakes": {
+            "id": "emsc_earthquakes",
+            "provider": "emsc",
+            **hints,
+            **contract,
+        },
     }
     catalog.list_capabilities = lambda: list(catalog.capabilities.values())  # type: ignore[attr-defined]
     return catalog
@@ -4212,7 +4214,9 @@ def _empty_usgs_result() -> ToolResult:
 async def test_empty_result_queries_one_same_kind_source_for_the_place() -> None:
     calls: list[tuple[str, str | None]] = []
 
-    async def execute(arguments: ExecuteCapabilityInput, _state: AgentRunState) -> ToolResult:
+    async def execute(
+        arguments: ExecuteCapabilityInput, _state: AgentRunState
+    ) -> ToolResult:
         calls.append((arguments.capability_id, arguments.location_ref))
         return _success("handler-call", arguments.capability_id)
 
@@ -4228,10 +4232,16 @@ async def test_empty_result_queries_one_same_kind_source_for_the_place() -> None
     state.tool_results.append(empty)
 
     first = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
-        request, state.route, state, [empty]  # type: ignore[arg-type]
+        request,
+        state.route,
+        state,
+        [empty],  # type: ignore[arg-type]
     )
     again = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
-        request, state.route, state, [empty]  # type: ignore[arg-type]
+        request,
+        state.route,
+        state,
+        [empty],  # type: ignore[arg-type]
     )
 
     assert calls == [("emsc_earthquakes", "sicily")]
@@ -4244,7 +4254,9 @@ async def test_empty_result_queries_one_same_kind_source_for_the_place() -> None
 async def test_empty_result_from_a_source_the_user_named_stays_the_answer() -> None:
     calls: list[str] = []
 
-    async def execute(arguments: ExecuteCapabilityInput, _state: AgentRunState) -> ToolResult:
+    async def execute(
+        arguments: ExecuteCapabilityInput, _state: AgentRunState
+    ) -> ToolResult:
         calls.append(arguments.capability_id)
         return _success("handler-call", arguments.capability_id)
 
@@ -4258,7 +4270,10 @@ async def test_empty_result_from_a_source_the_user_named_stays_the_answer() -> N
     )
 
     results = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
-        request, state.route, state, [_empty_usgs_result()]  # type: ignore[arg-type]
+        request,
+        state.route,
+        state,
+        [_empty_usgs_result()],  # type: ignore[arg-type]
     )
 
     assert results == [] and calls == []
@@ -4355,7 +4370,12 @@ async def test_chained_transforms_meet_an_ordered_geometry_request() -> None:
         TransformEvidenceInput(
             evidence_refs=[regions, zone],
             operations=[
-                {"op": "overlay", "left_ref": regions, "right_ref": zone, "kind": "clip"}
+                {
+                    "op": "overlay",
+                    "left_ref": regions,
+                    "right_ref": zone,
+                    "kind": "clip",
+                }
             ],
         ),
         value,
@@ -4443,7 +4463,9 @@ async def test_buffer_around_a_resolved_place_joins_retrieved_records() -> None:
     )
     place_only = await handler.transform(
         TransformEvidenceInput(
-            operations=[{"op": "buffer", "distance_km": 5, "location_ref": "colosseum"}],
+            operations=[
+                {"op": "buffer", "distance_km": 5, "location_ref": "colosseum"}
+            ],
         ),
         value,
     )
@@ -4500,5 +4522,70 @@ def test_place_only_geometry_route_offers_transform_without_evidence() -> None:
     )
     AgentLoop._compile_native_goal(value, value.route)
 
-    assert "required_data_retrieved" not in AgentLoop._pending_native_requirements(value)
+    assert "required_data_retrieved" not in AgentLoop._pending_native_requirements(
+        value
+    )
     assert _evidence_available_for_route(value)
+
+
+###############################################################################
+def test_sort_defaults_to_largest_first_in_inspect_and_transform() -> None:
+    records = [{"value": 1}, {"value": 9}, {"value": 5}]
+    ranked, _ = _apply_operations(
+        [dict(item) for item in records], [{"op": "sort", "field": "value"}]
+    )
+    assert [item["value"] for item in ranked] == [9, 5, 1]
+    smallest, _ = _apply_operations(
+        [dict(item) for item in records],
+        [{"op": "sort", "field": "value", "descending": False}],
+    )
+    assert [item["value"] for item in smallest] == [1, 5, 9]
+
+    page = _inspect_payload(
+        records, view="page", fields=[], cursor=None, limit=3, sort_by="value"
+    )
+    assert [item["value"] for item in page["records"]] == [9, 5, 1]
+
+
+###############################################################################
+def test_attribute_filter_gt_lt_and_center_point_and_grid_value_field() -> None:
+    from pydantic import ValidationError
+
+    from server.services.agent.tool_definitions import (
+        GridAggregateOperation,
+        SpatialFilterOperation,
+    )
+
+    records = [{"value": 1}, {"value": 5}, {"value": 9}]
+    above, _ = _apply_operations(
+        [dict(i) for i in records],
+        [{"op": "attribute_filter", "field": "value", "operator": "gt", "value": 5}],
+    )
+    below, _ = _apply_operations(
+        [dict(i) for i in records],
+        [{"op": "attribute_filter", "field": "value", "operator": "lt", "value": 5}],
+    )
+    assert [i["value"] for i in above] == [9]
+    assert [i["value"] for i in below] == [1]
+
+    spatial = SpatialFilterOperation.model_validate(
+        {"op": "spatial_filter", "center": {"lon": 8, "lat": 45}, "radius_km": 5}
+    )
+    assert spatial.center.lon == 8
+
+    with pytest.raises(ValidationError):
+        GridAggregateOperation.model_validate(
+            {"op": "grid_aggregate", "cell_size_deg": 1, "order_by": "sum"}
+        )
+    _, error = _apply_operations(
+        [{"latitude": 1, "longitude": 1, "value": 2}],
+        [
+            {
+                "op": "grid_aggregate",
+                "cell_size_deg": 1,
+                "value_field": "nope",
+                "order_by": "sum",
+            }
+        ],
+    )
+    assert error is not None and "No 'nope' field" in error

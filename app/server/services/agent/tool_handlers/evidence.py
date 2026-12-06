@@ -133,7 +133,7 @@ class EvidenceToolHandler:
             cursor=request.cursor,
             limit=request.limit,
             sort_by=request.sort_by,
-            ascending=request.ascending,
+            descending=request.descending,
         )
         capability_id, coverage = _inherited_assessment(
             [
@@ -313,6 +313,10 @@ class EvidenceToolHandler:
         operations = [
             operation.model_dump(mode="python") for operation in request.operations
         ]
+        for operation in operations:
+            center = operation.get("center")
+            if operation.get("op") == "spatial_filter" and isinstance(center, dict):
+                operation["center"] = [center["lon"], center["lat"]]
         # A buffer around a resolved place makes that place an input of its
         # own, named by its target_id for joins and overlays.
         place_inputs: list[str] = []
@@ -652,7 +656,7 @@ def _inspect_payload(
     cursor: str | None,
     limit: int,
     sort_by: str | None = None,
-    ascending: bool = False,
+    descending: bool = True,
 ) -> dict[str, Any]:
     records = _records_from_payload(payload)
     if sort_by:
@@ -663,7 +667,7 @@ def _inspect_payload(
         missing = [item for item in records if _properties(item).get(sort_by) is None]
         present.sort(
             key=lambda item: _sort_key(_properties(item).get(sort_by)),
-            reverse=not ascending,
+            reverse=descending,
         )
         records = present + missing
     if fields:
@@ -803,7 +807,10 @@ def _place_record(location: ResolvedLocation, reference: str) -> dict[str, Any]:
     bbox = location.bbox
     geometry = (
         mapping(box(bbox[0], bbox[1], bbox[2], bbox[3]))
-        if bbox is not None and len(bbox) == 4 and bbox[0] < bbox[2] and bbox[1] < bbox[3]
+        if bbox is not None
+        and len(bbox) == 4
+        and bbox[0] < bbox[2]
+        and bbox[1] < bbox[3]
         else {"type": "Point", "coordinates": [location.longitude, location.latitude]}
     )
     return {
@@ -910,8 +917,10 @@ def _apply_operations(
         field = str(operation.get("field") or "")
         if op in {"sort", "attribute_filter", "aggregate"}:
             operation["field"] = field = _stored_field(field, result)
+        if op == "grid_aggregate":
+            field = str(operation.get("value_field") or "")
         if (
-            op in {"sort", "attribute_filter", "aggregate"}
+            op in {"sort", "attribute_filter", "aggregate", "grid_aggregate"}
             and field
             and result
             and not any(field in _properties(item) for item in result)
@@ -940,7 +949,9 @@ def _apply_operations(
                 "neq",
                 "in",
                 "contains",
+                "gt",
                 "gte",
+                "lt",
                 "lte",
             }:
                 return (
@@ -987,7 +998,7 @@ def _apply_operations(
             missing = [item for item in result if _properties(item).get(field) is None]
             present.sort(
                 key=lambda item: _sort_key(_properties(item).get(field)),
-                reverse=bool(operation.get("descending")),
+                reverse=bool(operation.get("descending", True)),
             )
             result = present + missing
         elif op == "limit":
@@ -1103,17 +1114,20 @@ def _matches(actual: Any, operator: str, expected: Any) -> bool:
         if isinstance(actual, str) and isinstance(expected, str):
             return expected in actual
         return is_json_array(actual) and expected in actual
-    if operator == "gte":
-        return (
-            isinstance(actual, (int, float))
-            and isinstance(expected, (int, float))
-            and actual >= expected
-        )
-    return (
+    if not (
         isinstance(actual, (int, float))
         and isinstance(expected, (int, float))
-        and actual <= expected
-    )
+        and not isinstance(actual, bool)
+        and not isinstance(expected, bool)
+    ):
+        return False
+    if operator == "gt":
+        return actual > expected
+    if operator == "gte":
+        return actual >= expected
+    if operator == "lt":
+        return actual < expected
+    return actual <= expected
 
 
 ###############################################################################

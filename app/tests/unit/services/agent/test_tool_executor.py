@@ -769,3 +769,40 @@ def test_handler_side_provider_rejection_receives_the_same_feedback_block() -> N
     assert any(
         "states the limit" in action for action in result.data["allowed_next_actions"]
     )
+
+
+###############################################################################
+def test_invalid_transform_correction_is_untruncated_and_names_allowed_fields() -> None:
+    from server.services.agent.tool_definitions import TransformEvidenceInput
+
+    async def handler(_arguments: BaseModel, _state: AgentRunState) -> dict[str, Any]:
+        return {}
+
+    registry = ToolRegistry(runtime_registry=cast(Any, None))
+    registry.register(
+        _tool(
+            handler,
+            name="transform_evidence",
+            input_model=TransformEvidenceInput,
+        )
+    )
+    result = asyncio.run(
+        ToolExecutor(tool_registry=registry).execute_tool(
+            LLMToolCall(
+                id="bad-sort",
+                name="transform_evidence",
+                arguments={
+                    "evidence_refs": ["a"],
+                    "operations": [{"op": "sort", "field": "x", "ascending": True}],
+                },
+            ),
+            _state(),
+            _budget(),
+        )
+    )
+
+    correction = result.data["correction"]  # type: ignore[index]
+    assert "[truncated]" not in str(correction)
+    assert "schema" not in correction
+    messages = [issue["message"] for issue in correction["validation_errors"]]
+    assert any("descending" in message for message in messages)

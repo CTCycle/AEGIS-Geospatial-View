@@ -364,8 +364,19 @@ def register_agent_tools(
         ),
         _registration(
             name="transform_evidence",
-            description="Apply bounded declarative transformations to stored evidence.",
+            description=(
+                "Run operations in order on stored evidence: attribute_filter "
+                "(eq, neq, in, contains, gt, gte, lt, lte), temporal_filter, "
+                "spatial_filter, sort (largest first), limit, field_projection, "
+                "aggregate, grid_aggregate, distance_from, country_tag, area, "
+                "buffer, spatial_join, overlay. ref scopes area/buffer to one "
+                "input; buffer location_ref buffers a resolved place, an input "
+                "named by its target_id."
+            ),
             input_model=TransformEvidenceInput,
+            parameters_json_schema=_inline_schema_refs(
+                TransformEvidenceInput.model_json_schema()
+            ),
             handler=evidence.transform,
             domains=_DATA,
             phases=_MODEL_PHASE,
@@ -399,10 +410,12 @@ def register_agent_tools(
                 "exact evidence references from successful tool results."
             ),
             input_model=ApplyMapPlanInput,
-            parameters_json_schema=_map_plan_schema(
-                ApplyMapPlanInput,
-                basemap_ids,
-                basemap_descriptions(capability_registry.list_basemaps()),
+            parameters_json_schema=_inline_schema_refs(
+                _map_plan_schema(
+                    ApplyMapPlanInput,
+                    basemap_ids,
+                    basemap_descriptions(capability_registry.list_basemaps()),
+                )
             ),
             handler=_apply_map_plan_handler(map_plan),
             domains=_MAP,
@@ -849,14 +862,14 @@ def _apply_map_plan_handler(service: MapPlanService) -> Any:
         # collection revision better than the server: bind it here so a
         # speculative or stale value cannot reject a valid plan.
         active = state.active_map_session
-        request = request.model_copy(
-            update={
+        plan = MapPlan.model_validate(
+            {
+                **request.model_dump(mode="python"),
                 "expected_collection_revision": (
                     active.overlay_collection.revision if active is not None else 0
-                )
+                ),
             }
         )
-        plan = MapPlan.model_validate(request.model_dump(mode="python"))
         return await service.apply(
             plan,
             state,
@@ -978,8 +991,8 @@ def _map_plan_semantic_validator(
             "Retrieve data with execute_geospatial_capability for every requested target "
             "before preparing the map. Targets still missing data: "
             + ", ".join(uncovered_route_targets(state))
-            + ". Earlier evidence for a target counts once inspect_evidence "
-            "(view=metadata) confirms it; otherwise execute the capability for it."
+            + ". Earlier evidence for a target counts once it is confirmed for "
+            "that target; otherwise execute the capability for it."
         )
     if contract is not None and contract.evidence_required and evidence_actions:
         missing = uncovered_map_targets(state, _plan_layer_refs(request, state))

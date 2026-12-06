@@ -247,7 +247,7 @@ def _show_place_map(evidence_ref: str | None = None) -> dict[str, Any]:
                 "evidence_ref": evidence_ref,
             }
         )
-    return {"expected_collection_revision": 0, "actions": actions}
+    return {"actions": actions}
 
 
 _PLACE_ROUTE = {
@@ -433,7 +433,6 @@ SCENARIOS: tuple[Scenario, ...] = (
                 "map-1",
                 "apply_map_plan",
                 {
-                    "expected_collection_revision": 0,
                     "actions": [
                         {"action": "set_basemap", "capability_id": "osm_default"},
                         {

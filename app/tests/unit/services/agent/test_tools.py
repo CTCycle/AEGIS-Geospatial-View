@@ -185,7 +185,13 @@ def test_apply_map_plan_describes_only_canonical_basemap_ids() -> None:
 
     assert tool is not None
     assert "enumerated canonical basemap IDs" in tool.definition.description
-    basemap_schema = tool.definition.parameters_json_schema["$defs"]["SetBasemapAction"]
+    schema = tool.definition.parameters_json_schema
+    assert "$ref" not in json.dumps(schema)
+    basemap_schema = next(
+        variant
+        for variant in schema["properties"]["actions"]["items"]["oneOf"]
+        if variant["properties"]["action"].get("const") == "set_basemap"
+    )
     assert basemap_schema["properties"]["capability_id"]["enum"] == [
         "esri_world_imagery",
         "osm_dark",
@@ -588,7 +594,6 @@ def test_comparison_map_must_show_a_layer_for_every_target() -> None:
     def plan(*keys: str) -> ApplyMapPlanInput:
         return ApplyMapPlanInput.model_validate(
             {
-                "expected_collection_revision": 0,
                 "actions": [
                     {
                         "action": "add_evidence_layer",
@@ -735,7 +740,6 @@ def test_analysis_follow_up_can_investigate_a_derived_point_inside_the_area() ->
     )
     plan = ApplyMapPlanInput.model_validate(
         {
-            "expected_collection_revision": 0,
             "actions": [
                 {
                     "action": "add_evidence_layer",
@@ -1095,7 +1099,6 @@ def test_map_plan_allows_location_only_candidate_after_valid_empty_data() -> Non
 
     plan = ApplyMapPlanInput.model_validate(
         {
-            "expected_collection_revision": 0,
             "actions": [
                 {"action": "set_basemap", "capability_id": "osm_default"},
                 {
