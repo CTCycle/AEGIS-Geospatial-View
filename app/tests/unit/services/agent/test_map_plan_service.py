@@ -413,6 +413,77 @@ async def test_value_encoded_evidence_layer_carries_a_continuous_legend(
 
 
 ###############################################################################
+class _PointCapabilityRegistry(FakeCapabilityRegistry):
+    def get_capability(self, capability_id: str) -> dict[str, object] | None:
+        if capability_id == "emsc_earthquakes":
+            return {
+                "id": "emsc_earthquakes",
+                "name": "EMSC Earthquakes",
+                "provider": "emsc",
+                "capabilityKind": "overlay",
+                "renderingMode": "clustered-points",
+            }
+        return super().get_capability(capability_id)
+
+
+###############################################################################
+class _BufferEvidenceRepository(_ForecastEvidenceRepository):
+    """25 km buffers derived from point evidence: polygons."""
+
+    def get_payload(
+        self,
+        evidence_id: str,
+        *,
+        conversation_id: str | None = None,
+    ) -> tuple[AgentEvidenceSummary, bytes] | None:
+        summary = self.get_summary(evidence_id, conversation_id=conversation_id)
+        assert summary is not None
+        ring = [[8.5, 47.3], [8.6, 47.3], [8.6, 47.4], [8.5, 47.4], [8.5, 47.3]]
+        feature = {
+            "type": "Feature",
+            "geometry": {"type": "Polygon", "coordinates": [ring]},
+            "properties": {"magnitude": 3.1},
+        }
+        return summary, json.dumps(
+            {"type": "FeatureCollection", "features": [feature]}
+        ).encode()
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_buffers_of_point_evidence_render_as_areas_not_clustered_points() -> None:
+    # Live 2026-12-06: buffers labelled with the EMSC point capability kept its
+    # clustered-points mode and the browser drew 0 of them.
+    state = _state()
+    state.evidence_refs = ["evidence:buffers"]
+    service = MapPlanService(
+        capability_registry=_PointCapabilityRegistry(),  # type: ignore[arg-type]
+        evidence_repository=_BufferEvidenceRepository(None),
+    )
+
+    result = await service.apply(
+        MapPlan(
+            expected_collection_revision=0,
+            actions=[
+                AddEvidenceLayerAction(
+                    action="add_evidence_layer",
+                    evidence_ref="evidence:buffers",
+                    capability_id="emsc_earthquakes",
+                )
+            ],
+        ),
+        state,
+        ToolExecutionContext(conversation_id="conversation-1"),
+    )
+
+    assert result.status == "success"
+    assert state.prepared_map_session is not None
+    descriptor = state.prepared_map_session.overlay_collection.instances[-1].descriptor
+    assert descriptor["rendering_mode"] == "geojson"
+    assert descriptor["geometry_type"] == "Polygon"
+
+
+###############################################################################
 def _state(
     *,
     active_map_session: MapSession | None = None,

@@ -12,7 +12,7 @@ from uuid import uuid4
 import shapely
 
 from server.common.identifiers import normalize_target_key
-from server.common.typing import json_object
+from server.common.typing import is_json_object, json_array, json_object
 from server.contracts.geospatial import (
     MapSession,
     OverlayCollectionState,
@@ -294,6 +294,7 @@ class MapSessionBuilder:
                 descriptor["result_type"] = evidence.summary.get(
                     "result_type", "features"
                 )
+                _match_geometry(descriptor, render_data)
             if action.value_encoding is not None:
                 field = action.value_encoding.field
                 features: list[dict[str, Any]] = (
@@ -1301,6 +1302,44 @@ def _single_evidence_bbox(item: AgentEvidenceEnvelope) -> list[float] | None:
             if bbox is not None:
                 return bbox
     return None
+
+
+###############################################################################
+_POINT_RENDERING_MODES = {
+    "clustered-points",
+    "circles",
+    "camera-points",
+    "place-markers",
+}
+
+
+###############################################################################
+def _match_geometry(descriptor: dict[str, Any], render_data: dict[str, Any]) -> None:
+    """Draw derived areas or lines as such, not with the source's point style.
+
+    A buffer or clip of point evidence keeps the point capability's identity,
+    but a clustered-points layer draws nothing for polygons.
+    """
+
+    mode = str(
+        descriptor.get("rendering_mode") or descriptor.get("renderingMode") or ""
+    )
+    kinds = {
+        str(json_object(feature.get("geometry")).get("type") or "")
+        for feature in json_array(render_data.get("features"))
+        if is_json_object(feature)
+    } - {""}
+    if (
+        mode not in _POINT_RENDERING_MODES
+        or not kinds
+        or kinds & {"Point", "MultiPoint"}
+    ):
+        return
+    descriptor["rendering_mode"] = "geojson"
+    descriptor.pop("renderingMode", None)
+    descriptor["geometry_type"] = (
+        "Polygon" if kinds & {"Polygon", "MultiPolygon"} else "LineString"
+    )
 
 
 ###############################################################################
