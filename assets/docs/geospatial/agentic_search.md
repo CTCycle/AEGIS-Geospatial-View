@@ -315,8 +315,13 @@ tool. The model-visible action names are:
 - `apply_map_plan`
 - `search_conversation_history` (conditional history-repository registration)
 
-`inspect_evidence` pages accept `sort_by`/`ascending`, so a top-k or "strongest"
-question over stored evidence is one inspection, with no derived dataset.
+`inspect_evidence` pages accept `sort_by`/`descending` (largest first by
+default, as in the `transform_evidence` `sort` operation), so a top-k or
+"strongest" question over stored evidence is one inspection, with no derived
+dataset. A page holds at most 20 records, the number its observation carries,
+so the cursor never skips records the model has not seen.
+`apply_map_plan` takes no collection revision: the handler binds the server's
+own revision.
 `apply_map_plan` removes a committed layer when the plan adds a layer of the
 same capability whose evidence has the same query subject (operation, place,
 bbox, radius) but another time window or filter; a plan with `remove_layer`,
@@ -423,7 +428,16 @@ catalog discovery remains a separate generic responsibility.
 resolved centres, bounding-box dimensions/area (not administrative polygon area),
 and point country membership against simplified Natural Earth polygons.
 `transform_evidence` supports `distance_from`, `country_tag`, projection that
-retains geometry, and provenance tags when combining evidence sets. Near-border
+retains geometry, and provenance tags when combining evidence sets.
+`area` and `buffer` apply to every input, or only to the records of one input
+when the operation names its `ref`. A `buffer` with `location_ref` buffers a
+resolved place (its point, or its bounding-box polygon for an area) and needs
+no evidence; the place becomes an input named by that ref, so `spatial_join`
+and `overlay` can use it ("cafés within 1 km of the Colosseum"). Geometry
+routes carry ordered `geometry_operations` (`buffer_and_clip` becomes
+`[buffer, clip]`); completion walks the derived evidence's parent chain and
+requires those steps in order. A buffer around a place alone needs no provider
+data. Near-border
 country assignments inherit the reference geometry's simplification limits.
 
 Comparisons require successful data retrieval for every resolved route target.
@@ -511,6 +525,33 @@ policy. The timeout hierarchy is:
 run deadline > model step > tool execution > provider operation
              > HTTP connect/read/write
 ```
+
+The context budget is the model's own window minus the configured output cap
+(clamped to the model's maximum, or to half a window that shares input and
+output, as Ollama does) and a small headroom. Only models without a profile
+fall back to a 32k input ceiling. The context assembler and the provider
+boundary compute this the same way. A run that stops on the deadline, a call
+timeout or the context limit answers with the findings it already retrieved.
+The terminal synthesis call receives the completion summary as a turn
+instruction, so it is not dropped when the context is rebuilt from state; an
+answer cut off at the output limit is rewritten once and otherwise ends with a
+disclosure that it was cut off.
+
+A ranking route (`analysis.kind` rank, descending) orders a capped query by
+its metric when the manifest declares it in `executionContract.rank_orderings`
+(USGS and EMSC: `magnitude`), so "the strongest" is taken over every record
+rather than the newest page. Adapters report the request filters they applied
+(`applied_filters`); a result names the others ("Not applied by this source")
+so they are not presented as constraints the records satisfy.
+Derived polygons or lines of point evidence (buffers) are drawn as areas, not
+with the source capability's point style. Map recovery on a geometry route
+adds the derived result the geometry obligation accepted.
+
+A source that returns a verified-empty result for a place does not end the
+run when another enabled source of the same kind (same planner hints and
+render support) covers that place and the user did not name the source: the
+loop runs that substitute once per source and place. A declared provider
+fallback that answers is attributed to the fallback source, not the primary.
 
 Child operations are clamped to the remaining parent deadline, while a valid
 source-specific timeout is not accidentally shortened by a smaller global
