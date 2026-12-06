@@ -470,6 +470,15 @@ def _evidence_available_for_route(state: "AgentRunState") -> bool:
     """Do not expose stale evidence tools before a new map-data retrieval."""
 
     route = state.route
+    if (
+        route is not None
+        and route.requires_geometry
+        and not route.capability_queries
+        and state.location_refs
+    ):
+        # A geometry derived from resolved places alone (a buffer around a
+        # place) needs no retrieved evidence before transform_evidence.
+        return True
     route_domains: set[CapabilityDomain] = (
         {
             route.primary_domain,

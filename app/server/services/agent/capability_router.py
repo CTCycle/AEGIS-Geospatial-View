@@ -21,6 +21,7 @@ from server.domain.agent.capability_route import (
     AgentTemporalScope,
     CapabilityRoute,
     CapabilityRouteDecision,
+    GeometryOperationKind,
     RouteObligation,
     names_data_subject,
     places_named_in,
@@ -939,6 +940,11 @@ class CapabilityRouter:
                 }
             )
 
+        named_steps = _geometry_steps(proposed.operation)
+        if proposed.requires_geometry and named_steps and not proposed.geometry_operations:
+            # A compound operation name ("buffer_and_clip") states the steps in
+            # order; keep them as the geometry contract instead of discarding them.
+            proposed = proposed.model_copy(update={"geometry_operations": named_steps})
         if proposed.analysis is not None or proposed.requires_geometry:
             # Analysis and geometry derivation (area, buffer, join, overlay) are
             # performed by transform_evidence, never by inventing a provider
@@ -1324,6 +1330,28 @@ def _is_view_anchor(ref: str, session: MapSession) -> bool:
     words = set(re.findall(r"\w+", ref.casefold()))
     place_words = set(re.findall(r"\w+", session.resolved_location.label.casefold()))
     return words - CENTRE_TERMS - _VIEW_ANCHOR_FILLER <= place_words
+
+
+_GEOMETRY_STEP_WORDS: dict[str, GeometryOperationKind] = {
+    "area": "area",
+    "buffer": "buffer",
+    "join": "spatial_join",
+    "intersect": "intersection",
+    "intersection": "intersection",
+    "union": "union",
+    "difference": "difference",
+    "clip": "clip",
+}
+
+
+###############################################################################
+def _geometry_steps(operation: str | None) -> list[GeometryOperationKind]:
+    """Ordered geometry steps a compound operation name states ("buffer_and_clip")."""
+
+    words = re.split(r"[^a-z]+", (operation or "").casefold())
+    return [_GEOMETRY_STEP_WORDS[word] for word in words if word in _GEOMETRY_STEP_WORDS][
+        :4
+    ]
 
 
 ###############################################################################

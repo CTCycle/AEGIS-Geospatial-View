@@ -831,7 +831,7 @@ def geometry_result(state: AgentRunState) -> ToolResult | None:
     route = state.route
     if route is None or not route.requires_geometry:
         return None
-    expected = route.geometry_operation
+    expected = list(route.geometry_operations)
     return next(
         (
             result
@@ -850,12 +850,47 @@ def geometry_result(state: AgentRunState) -> ToolResult | None:
                 )
             )
             and result.metadata.geometry_operations
-            and (
-                expected is None or result.metadata.geometry_operations[-1] == expected
-            )
+            and _in_order(expected, _geometry_lineage(state, result))
         ),
         None,
     )
+
+
+###############################################################################
+def _geometry_lineage(state: AgentRunState, result: ToolResult) -> list[str]:
+    """Geometry operations that produced ``result``, its parent transforms first.
+
+    A compound workflow may run as chained transforms (buffer, then an overlay
+    of the buffered evidence), so the whole chain is what the request asked for.
+    """
+
+    producers = {
+        ref: item
+        for item in state.tool_results
+        if item.tool_name == "transform_evidence"
+        for ref in item.evidence_refs
+    }
+    chain: list[str] = []
+    seen: set[str] = set()
+
+    def walk(item: ToolResult) -> None:
+        for parent in json_array(json_object(item.data).get("parent_refs")):
+            producer = producers.get(str(parent))
+            if producer is not None and producer.call_id not in seen:
+                seen.add(producer.call_id)
+                walk(producer)
+        chain.extend(item.metadata.geometry_operations)
+
+    walk(result)
+    return chain
+
+
+###############################################################################
+def _in_order(expected: list[str], performed: list[str]) -> bool:
+    """Whether every expected operation was performed, in the expected order."""
+
+    remaining = iter(performed)
+    return all(any(item == step for item in remaining) for step in expected)
 
 
 ###############################################################################

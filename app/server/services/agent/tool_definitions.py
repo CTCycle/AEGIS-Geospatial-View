@@ -297,14 +297,39 @@ class AreaOperation(StrictToolInput):
     """Add each polygon record's geodesic area_km2."""
 
     op: Literal["area"]
+    ref: str | None = Field(
+        default=None,
+        max_length=200,
+        description="Only the records of this input ref; omitted, every record.",
+    )
 
 
 ###############################################################################
 class BufferOperation(StrictToolInput):
-    """Replace each located record with a polygon buffer zone of distance_km around it."""
+    """Replace located records with polygon buffer zones of distance_km around them."""
 
     op: Literal["buffer"]
     distance_km: float = Field(gt=0, le=500)
+    ref: str | None = Field(
+        default=None,
+        max_length=200,
+        description="Only the records of this input ref; omitted, every record.",
+    )
+    location_ref: str | None = Field(
+        default=None,
+        max_length=200,
+        description=(
+            "Buffer a resolved place (its target_id) instead of records. The zone "
+            "becomes an input named by this target_id for spatial_join or overlay."
+        ),
+    )
+
+    # -------------------------------------------------------------------------
+    @model_validator(mode="after")
+    def _one_input(self) -> "BufferOperation":
+        if self.ref and self.location_ref:
+            raise ValueError("Give ref or location_ref, not both.")
+        return self
 
 
 ###############################################################################
@@ -359,8 +384,20 @@ EvidenceOperation = Annotated[
 
 ###############################################################################
 class TransformEvidenceInput(StrictToolInput):
-    evidence_refs: list[str] = Field(min_length=1, max_length=8)
+    evidence_refs: list[str] = Field(default_factory=list, max_length=8)
     operations: list[EvidenceOperation] = Field(min_length=1, max_length=8)
+
+    # -------------------------------------------------------------------------
+    @model_validator(mode="after")
+    def _has_input(self) -> "TransformEvidenceInput":
+        if not self.evidence_refs and not any(
+            isinstance(item, BufferOperation) and item.location_ref
+            for item in self.operations
+        ):
+            raise ValueError(
+                "evidence_refs is required unless a buffer operation names a location_ref."
+            )
+        return self
 
 
 ###############################################################################

@@ -31,6 +31,7 @@ from server.services.agent.tool_registry import (
     route_target_location_available,
     _data_obligation_unmet,
     _evidence_analysis_required,
+    _evidence_available_for_route,
 )
 from server.services.geospatial.capability_registry import CapabilityRegistry
 from server.services.geospatial.runtime_registry import RuntimeRegistry
@@ -1142,11 +1143,11 @@ async def test_geometry_route_requires_evidence_from_the_requested_operation() -
     value = state("Italy")
     value.context_hydrated = True
     value.route = value.route.model_copy(
-        update={"analysis": None, "geometry_operation": "buffer"}
+        update={"analysis": None, "geometry_operations": ["buffer"]}
     )
     AgentLoop._compile_native_goal(value, value.route)
     assert _evidence_analysis_required(value)
-    assert value.goal is not None and value.goal.geometry_operation == "buffer"
+    assert value.goal is not None and value.goal.geometry_operations == ["buffer"]
     assert any(item.id == "analysis:geometry:buffer" for item in value.goal.obligations)
     assert "result_locations_derived" in AgentLoop._pending_native_requirements(value)
     repo = MemoryEvidence()
@@ -4261,3 +4262,243 @@ async def test_empty_result_from_a_source_the_user_named_stays_the_answer() -> N
     )
 
     assert results == [] and calls == []
+
+
+###############################################################################
+def _geometry_fixture(
+    operations: list[str],
+) -> tuple[AgentRunState, MemoryEvidence, str, str]:
+    value = state("Italy")
+    value.context_hydrated = True
+    value.route = value.route.model_copy(
+        update={"analysis": None, "geometry_operations": operations}
+    )
+    AgentLoop._compile_native_goal(value, value.route)
+    repo = MemoryEvidence()
+    regions = repo.create(
+        kind="capability_result",
+        media_type="application/json",
+        status="available",
+        payload={
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {"name": "Region"},
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [[12, 41], [13, 41], [13, 42], [12, 42], [12, 41]]
+                        ],
+                    },
+                }
+            ]
+        },
+        summary={},
+        provenance={},
+    )
+    quakes = repo.create(
+        kind="capability_result",
+        media_type="application/json",
+        status="available",
+        payload={"features": [{"latitude": 41.5, "longitude": 12.5, "mag": 3.1}]},
+        summary={},
+        provenance={},
+    )
+    value.evidence_refs.extend([regions.evidence_id, quakes.evidence_id])
+    return value, repo, regions.evidence_id, quakes.evidence_id
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_scoped_buffer_leaves_the_other_input_unbuffered() -> None:
+    value, repo, regions, quakes = _geometry_fixture(["buffer", "clip"])
+    handler = EvidenceToolHandler(repository=repo)
+
+    result = await handler.transform(
+        TransformEvidenceInput(
+            evidence_refs=[regions, quakes],
+            operations=[
+                {"op": "buffer", "distance_km": 10, "ref": quakes},
+                {
+                    "op": "overlay",
+                    "left_ref": regions,
+                    "right_ref": quakes,
+                    "kind": "clip",
+                },
+            ],
+        ),
+        value,
+    )
+
+    assert result.status == "success"
+    assert result.metadata.geometry_operations == ["buffer", "clip"]
+    # The region is clipped to the 10 km zone (~314 km2), not buffered itself.
+    assert result.data["preview"][0]["properties"]["area_km2"] < 400
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_chained_transforms_meet_an_ordered_geometry_request() -> None:
+    value, repo, regions, quakes = _geometry_fixture(["buffer", "clip"])
+    handler = EvidenceToolHandler(repository=repo)
+
+    buffered = await handler.transform(
+        TransformEvidenceInput(
+            evidence_refs=[quakes], operations=[{"op": "buffer", "distance_km": 10}]
+        ),
+        value,
+    )
+    value.tool_results.append(buffered)
+    assert "result_locations_derived" in AgentLoop._pending_native_requirements(value)
+    zone = buffered.evidence_refs[0]
+    clipped = await handler.transform(
+        TransformEvidenceInput(
+            evidence_refs=[regions, zone],
+            operations=[
+                {"op": "overlay", "left_ref": regions, "right_ref": zone, "kind": "clip"}
+            ],
+        ),
+        value,
+    )
+    value.tool_results.append(clipped)
+
+    assert clipped.status == "success"
+    assert "result_locations_derived" not in AgentLoop._pending_native_requirements(
+        value
+    )
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_clip_without_the_requested_buffer_does_not_meet_the_request() -> None:
+    value, repo, regions, _quakes = _geometry_fixture(["buffer", "clip"])
+    handler = EvidenceToolHandler(repository=repo)
+    zone = repo.create(
+        kind="capability_result",
+        media_type="application/json",
+        status="available",
+        payload={
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {},
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [
+                                [12.2, 41.2],
+                                [12.8, 41.2],
+                                [12.8, 41.8],
+                                [12.2, 41.8],
+                                [12.2, 41.2],
+                            ]
+                        ],
+                    },
+                }
+            ]
+        },
+        summary={},
+        provenance={},
+    )
+    value.evidence_refs.append(zone.evidence_id)
+
+    clipped = await handler.transform(
+        TransformEvidenceInput(
+            evidence_refs=[regions, zone.evidence_id],
+            operations=[
+                {
+                    "op": "overlay",
+                    "left_ref": regions,
+                    "right_ref": zone.evidence_id,
+                    "kind": "clip",
+                }
+            ],
+        ),
+        value,
+    )
+    value.tool_results.append(clipped)
+
+    assert clipped.status == "success"
+    assert "result_locations_derived" in AgentLoop._pending_native_requirements(value)
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_buffer_around_a_resolved_place_joins_retrieved_records() -> None:
+    value, repo, _regions, quakes = _geometry_fixture(["buffer", "spatial_join"])
+    value.location_refs["colosseum"] = ResolvedLocation(
+        label="Colosseum, Rome", latitude=41.4900, longitude=12.4922
+    )
+    handler = EvidenceToolHandler(repository=repo)
+
+    joined = await handler.transform(
+        TransformEvidenceInput(
+            evidence_refs=[quakes],
+            operations=[
+                {"op": "buffer", "distance_km": 2, "location_ref": "colosseum"},
+                {"op": "spatial_join", "target_ref": "colosseum", "join_ref": quakes},
+            ],
+        ),
+        value,
+    )
+    place_only = await handler.transform(
+        TransformEvidenceInput(
+            operations=[{"op": "buffer", "distance_km": 5, "location_ref": "colosseum"}],
+        ),
+        value,
+    )
+    unknown = await handler.transform(
+        TransformEvidenceInput(
+            operations=[{"op": "buffer", "distance_km": 5, "location_ref": "pantheon"}],
+        ),
+        value,
+    )
+
+    assert joined.status == "success"
+    assert joined.data["preview"][0]["properties"]["joined_count"] == 1
+    assert place_only.status == "success" and place_only.data["record_count"] == 1
+    assert unknown.status == "failed" and unknown.error is not None
+    assert "colosseum" in unknown.error.message
+
+
+###############################################################################
+def test_transform_needs_an_input_and_one_buffer_source() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        TransformEvidenceInput(operations=[{"op": "buffer", "distance_km": 5}])
+    with pytest.raises(ValidationError):
+        TransformEvidenceInput(
+            evidence_refs=["e"],
+            operations=[
+                {"op": "buffer", "distance_km": 5, "ref": "e", "location_ref": "rome"}
+            ],
+        )
+
+
+###############################################################################
+def test_compound_operation_name_becomes_ordered_geometry_steps() -> None:
+    from server.services.agent.capability_router import _geometry_steps
+
+    assert _geometry_steps("buffer_and_clip") == ["buffer", "clip"]
+    assert _geometry_steps("show") == []
+
+
+###############################################################################
+def test_place_only_geometry_route_offers_transform_without_evidence() -> None:
+    value = state("Italy")
+    value.context_hydrated = True
+    value.route = value.route.model_copy(
+        update={
+            "analysis": None,
+            "geometry_operations": ["buffer"],
+            "capability_queries": [],
+        }
+    )
+    value.location_refs["rome"] = ResolvedLocation(
+        label="Rome, Italy", latitude=41.9, longitude=12.5
+    )
+    AgentLoop._compile_native_goal(value, value.route)
+
+    assert "required_data_retrieved" not in AgentLoop._pending_native_requirements(value)
+    assert _evidence_available_for_route(value)

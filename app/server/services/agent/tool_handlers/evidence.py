@@ -18,6 +18,7 @@ from server.common.typing import (
     with_nested_scalars,
 )
 from server.domain.agent.capability_route import AgentRunState
+from server.domain.agent.decision import ResolvedLocation
 from server.domain.agent.evidence import AgentEvidenceSummary
 from server.domain.agent.tool_result import (
     INSPECT_PAGE_LIMIT,
@@ -40,7 +41,7 @@ from server.services.geospatial.api_service import (
     GeospatialSampleUnavailableError,
     GeospatialUnsupportedTileError,
 )
-from shapely.geometry import mapping
+from shapely.geometry import box, mapping
 
 from server.services.geospatial import geometry_ops
 from server.services.geospatial.land_mask import country_at
@@ -300,12 +301,44 @@ class EvidenceToolHandler:
             return _failure(
                 tool_name="transform_evidence",
                 code="unknown_evidence",
-                message="One or more evidence references are not in the current state.",
+                message=(
+                    "One or more evidence references are not in the current state. "
+                    f"Known: {', '.join(state.evidence_refs[-8:]) or 'none'}."
+                ),
                 recovery="choose_alternate_tool",
                 started=started,
             )
         records: list[dict[str, Any]] = []
         parents: list[dict[str, Any]] = []
+        operations = [
+            operation.model_dump(mode="python") for operation in request.operations
+        ]
+        # A buffer around a resolved place makes that place an input of its
+        # own, named by its target_id for joins and overlays.
+        place_inputs: list[str] = []
+        for operation in operations:
+            reference = str(operation.get("location_ref") or "")
+            if operation.get("op") != "buffer" or not reference:
+                continue
+            location = _resolved_location(state, reference)
+            if location is None:
+                return _failure(
+                    tool_name="transform_evidence",
+                    code="invalid_transform",
+                    message=(
+                        "buffer location_ref needs the exact target_id of a resolved "
+                        f"location ({', '.join(state.location_refs) or 'none resolved'})."
+                    ),
+                    recovery="correct_arguments",
+                    started=started,
+                )
+            operation["ref"] = reference
+            if reference not in place_inputs:
+                place_inputs.append(reference)
+                records.append(_place_record(location, reference))
+        tag_inputs = len(refs) + len(place_inputs) > 1 or any(
+            operation.get("ref") for operation in operations
+        )
         for ref in refs:
             item = self.repository.get_payload(
                 ref,
@@ -367,7 +400,7 @@ class EvidenceToolHandler:
                 }
             )
             parent_records = _records_from_payload(_decode_json(raw))
-            if len(refs) > 1:
+            if tag_inputs:
                 # Keep each record's origin so combined sets stay comparable.
                 place = json_object(summary.summary.get("query")).get(
                     "resolved_location"
@@ -378,10 +411,7 @@ class EvidenceToolHandler:
                         _properties(record)["source_place"] = place
             records.extend(parent_records)
         records, outside_scope = _within_requested_country(records, state)
-        operations = [
-            operation.model_dump(mode="python") for operation in request.operations
-        ]
-        ref_error = _pairwise_ref_error(operations, refs)
+        ref_error = _pairwise_ref_error(operations, [*refs, *place_inputs])
         if ref_error is not None:
             return _failure(
                 tool_name="transform_evidence",
@@ -394,14 +424,7 @@ class EvidenceToolHandler:
             if operation.get("op") != "distance_from":
                 continue
             reference = str(operation.get("location_ref") or "")
-            location = next(
-                (
-                    item
-                    for key, item in state.location_refs.items()
-                    if location_ref_matches(reference, str(key), item.label)
-                ),
-                None,
-            )
+            location = _resolved_location(state, reference)
             if location is None:
                 return _failure(
                     tool_name="transform_evidence",
@@ -741,9 +764,14 @@ _PAIRWISE_REF_FIELDS = {
 def _pairwise_ref_error(
     operations: list[dict[str, Any]], refs: list[str]
 ) -> str | None:
-    """Joins and overlays relate two distinct refs that are both being transformed."""
+    """Joins and overlays relate two distinct inputs; a scoped op names one."""
 
     for operation in operations:
+        scope = str(operation.get("ref") or "")
+        if scope and scope not in refs:
+            return (
+                f"{operation['op']} ref must be one of the inputs ({', '.join(refs)})."
+            )
         fields = _PAIRWISE_REF_FIELDS.get(str(operation.get("op") or ""))
         if fields is None:
             continue
@@ -757,9 +785,55 @@ def _pairwise_ref_error(
 
 
 ###############################################################################
+def _resolved_location(state: AgentRunState, reference: str) -> ResolvedLocation | None:
+    return next(
+        (
+            item
+            for key, item in state.location_refs.items()
+            if reference and location_ref_matches(reference, str(key), item.label)
+        ),
+        None,
+    )
+
+
+###############################################################################
+def _place_record(location: ResolvedLocation, reference: str) -> dict[str, Any]:
+    """A resolved place as one record: its extent when known, else its point."""
+
+    bbox = location.bbox
+    geometry = (
+        mapping(box(bbox[0], bbox[1], bbox[2], bbox[3]))
+        if bbox is not None and len(bbox) == 4 and bbox[0] < bbox[2] and bbox[1] < bbox[3]
+        else {"type": "Point", "coordinates": [location.longitude, location.latitude]}
+    )
+    return {
+        "type": "Feature",
+        "geometry": geometry,
+        "properties": {"name": location.label, "source_ref": reference},
+    }
+
+
+###############################################################################
 def _geometry_operation(
     records: list[dict[str, Any]], operation: dict[str, Any]
 ) -> list[dict[str, Any]]:
+    scope = str(operation.get("ref") or "")
+    if scope and str(operation.get("op")) in {"area", "buffer"}:
+        # A single-input operation scoped to one input leaves the others as they are.
+        selected = [
+            item for item in records if _properties(item).get("source_ref") == scope
+        ]
+        if not selected:
+            raise geometry_ops.GeometryOperationError(
+                f"No located records come from input '{scope}'."
+            )
+        others = [
+            item for item in records if _properties(item).get("source_ref") != scope
+        ]
+        return [
+            *_geometry_operation(selected, {**operation, "ref": None}),
+            *others,
+        ]
     op = str(operation.get("op"))
     if op == "area":
         if records and not any(
@@ -1257,6 +1331,9 @@ def _shared_units(parents: list[dict[str, Any]]) -> dict[str, str]:
     """Units every parent agrees on; a conflicting unit stays unknown."""
 
     tables = [json_object(parent.get("units")) for parent in parents]
+    if not tables:
+        # A geometry derived only from resolved places has no parent units.
+        return {}
     return {
         key: unit
         for key, unit in tables[0].items()

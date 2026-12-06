@@ -5472,6 +5472,9 @@ class AgentLoop:
             and not is_location_only_map_request(
                 state.user_message, route, requests_entities=requests_entities
             )
+            # A geometry derived only from resolved places ("a 10 km buffer
+            # around Rome") asks for no provider data at all.
+            and not (route.requires_geometry and not route.capability_queries)
         )
         if measurement_route:
             requirements.append("measurement_computed")
@@ -5518,7 +5521,7 @@ class AgentLoop:
             operation=operation,
             location_mode=route.location_mode,
             analysis=route.analysis,
-            geometry_operation=route.geometry_operation,
+            geometry_operations=list(route.geometry_operations),
             target_ids=target_ids,
             temporal_scope=temporal_scope,
             spatial_scope=spatial_scope,

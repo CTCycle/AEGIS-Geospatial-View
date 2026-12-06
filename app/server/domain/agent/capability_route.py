@@ -76,13 +76,18 @@ class CapabilityRoute(BaseModel):
         default=False,
         description=(
             "True when the request needs a quantity or shape that no provider returns and "
-            "that is computed from retrieved geometry: the area of regions, a buffer zone "
-            "around a place or result, a spatial join, or an overlay/clip of two layers."
+            "that is computed by transform_evidence: the area of regions, a buffer zone "
+            "around a resolved place or retrieved records, a spatial join, or an "
+            "overlay/clip of two layers."
         ),
     )
-    geometry_operation: GeometryOperationKind | None = Field(
-        default=None,
-        description="Requested geometry operation. For a compound geometry workflow, name the final operation.",
+    geometry_operations: list[GeometryOperationKind] = Field(
+        default_factory=lambda: list[GeometryOperationKind](),
+        max_length=4,
+        description=(
+            "The requested geometry operations in order, e.g. [\"buffer\", \"clip\"] for "
+            "regions clipped to buffers around events."
+        ),
     )
     capability_queries: list[str] = Field(
         default_factory=lambda: list[str](), max_length=4
@@ -141,7 +146,7 @@ class CapabilityRoute(BaseModel):
 
     @property
     def requires_geometry(self) -> bool:
-        return self.derived_geometry or self.geometry_operation is not None
+        return self.derived_geometry or bool(self.geometry_operations)
 
     @model_validator(mode="after")
     def _requirements_name_route_targets(self) -> "CapabilityRoute":
@@ -273,7 +278,9 @@ class AgentGoal(BaseModel):
     operation: str
     location_mode: Literal["none", "target", "search_area"]
     analysis: AgentAnalysisIntent | None = None
-    geometry_operation: GeometryOperationKind | None = None
+    geometry_operations: list[GeometryOperationKind] = Field(
+        default_factory=lambda: list[GeometryOperationKind](), max_length=4
+    )
     target_ids: list[str] = Field(default_factory=lambda: list[str](), max_length=16)
     temporal_scope: dict[str, object] = Field(
         default_factory=lambda: dict[str, object]()
@@ -774,7 +781,7 @@ def derive_request_obligations(
     if route.requires_geometry:
         obligations.append(
             RequestObligation(
-                id=f"analysis:geometry:{route.geometry_operation or 'derived'}",
+                id=f"analysis:geometry:{'+'.join(route.geometry_operations) or 'derived'}",
                 kind="analysis",
                 target_ids=list(target_ids),
             )

@@ -720,7 +720,7 @@ async def test_geometry_candidate_requires_the_verified_result_layer(
         primary_domain=CapabilityDomain.SPATIAL_ANALYSIS,
         task_mode="execute",
         presentation="map",
-        geometry_operation="buffer",
+        geometry_operations=["buffer"],
     )
     state.tool_results.append(
         ToolResult(
