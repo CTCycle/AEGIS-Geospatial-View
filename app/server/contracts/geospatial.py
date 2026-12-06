@@ -101,6 +101,8 @@ class CapabilityExecutionContract(BaseModel):
     threshold_filters: list[ThresholdFilter] = Field(
         default_factory=lambda: list[ThresholdFilter]()
     )
+    # Metrics a capped query can be ordered by, largest first, for a ranking.
+    rank_orderings: list[str] = Field(default_factory=lambda: list[str]())
 
 
 ###############################################################################

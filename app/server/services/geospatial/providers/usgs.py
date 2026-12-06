@@ -97,6 +97,7 @@ class USGSProvider(GeospatialProvider):
                 coverage=_earthquake_coverage(
                     request, truncated=False, note=self.COMPLETENESS_NOTE
                 ),
+                applied_filters=_magnitude_filter_keys(request),
             )
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -120,6 +121,7 @@ class USGSProvider(GeospatialProvider):
             end,
             request.bbox,
             _min_magnitude(request),
+            order_by=_order_by(request),
             base_url=self.FDSN_URL,
             response_format=self.FDSN_FORMAT,
         )
@@ -164,8 +166,13 @@ class USGSProvider(GeospatialProvider):
             attribution=[self.ATTRIBUTION],
             warnings=(
                 [
-                    f"Result capped at {EARTHQUAKE_RANGE_LIMIT} events (most recent "
-                    "first); narrow the area or period for the full list."
+                    f"Result capped at {EARTHQUAKE_RANGE_LIMIT} events ("
+                    + (
+                        "largest first"
+                        if _order_by(request) == "magnitude"
+                        else "most recent first"
+                    )
+                    + "); narrow the area or period for the full list."
                 ]
                 if truncated
                 else []
@@ -173,6 +180,7 @@ class USGSProvider(GeospatialProvider):
             result_status="valid_empty" if not features else "ok",
             result_type="features",
             observation_time=observation_time,
+            applied_filters=_magnitude_filter_keys(request),
             coverage={
                 **_earthquake_coverage(
                     request, truncated=truncated, note=self.COMPLETENESS_NOTE
@@ -268,6 +276,7 @@ def _fdsn_event_url(
     bbox: tuple[float, float, float, float] | None,
     min_magnitude: float | None = None,
     *,
+    order_by: str = "time",
     base_url: str = EARTHQUAKE_FDSN_URL,
     response_format: str = "geojson",
 ) -> str:
@@ -275,7 +284,7 @@ def _fdsn_event_url(
         "format": response_format,
         "starttime": start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S"),
         "endtime": end.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S"),
-        "orderby": "time",
+        "orderby": order_by,
         "limit": EARTHQUAKE_RANGE_LIMIT,
     }
     if min_magnitude is not None:
@@ -502,22 +511,42 @@ async def _filter_features_to_region(
     }
 
 
+# Models spell the same threshold several ways; an unread spelling would
+# silently drop the user's magnitude constraint.
+_MAGNITUDE_FILTER_KEYS = (
+    "min_magnitude",
+    "magnitude_min",
+    "minmagnitude",
+    "min_mag",
+    "magnitude",
+)
+
+
+###############################################################################
+def _order_by(request: ProviderRequest) -> str:
+    """FDSN ordering: largest first for a ranking by magnitude, else newest."""
+
+    return "magnitude" if request.params.get("order_by") == "magnitude" else "time"
+
+
+###############################################################################
+def _magnitude_filter_keys(request: ProviderRequest) -> list[str]:
+    filters = request.params.get("filters")
+    return (
+        [key for key in _MAGNITUDE_FILTER_KEYS if key in filters]
+        if is_json_object(filters)
+        else []
+    )
+
+
 ###############################################################################
 def _min_magnitude(request: ProviderRequest) -> float | None:
     filters = request.params.get("filters")
-    # Models spell the same threshold several ways; an unread spelling would
-    # silently drop the user's magnitude constraint.
     value = (
         next(
             (
                 filters[key]
-                for key in (
-                    "min_magnitude",
-                    "magnitude_min",
-                    "minmagnitude",
-                    "min_mag",
-                    "magnitude",
-                )
+                for key in _MAGNITUDE_FILTER_KEYS
                 if key in filters and filters[key] is not None
             ),
             None,

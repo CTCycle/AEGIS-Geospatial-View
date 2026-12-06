@@ -527,6 +527,32 @@ async def test_usgs_magnitude_filter_feed_and_dated_query():
 
 ###############################################################################
 @pytest.mark.asyncio
+async def test_usgs_ranked_query_orders_by_magnitude_and_reports_applied_filters():
+    urls = []
+
+    async def fetcher(url, headers=None):
+        urls.append(url)
+        return {"type": "FeatureCollection", "features": []}
+
+    response = await USGSProvider(fetcher=fetcher).fetch(
+        ProviderRequest(
+            capability_id="usgs_earthquakes",
+            time=datetime(2026, 11, 29, tzinfo=UTC),
+            params={
+                "live": True,
+                "end_time_iso": "2026-12-06T00:00:00Z",
+                "order_by": "magnitude",
+                "filters": {"min_magnitude": 4.5, "max_depth_km": 30},
+            },
+        )
+    )
+
+    assert "orderby=magnitude" in urls[-1]
+    assert response.applied_filters == ["min_magnitude"]
+
+
+###############################################################################
+@pytest.mark.asyncio
 async def test_usgs_honours_magnitude_min_alias():
     async def fetcher(url, headers=None):
         return {

@@ -146,6 +146,9 @@
       25,
       60,
       75
+    ],
+    "rank_orderings": [
+      "magnitude"
     ]
   }
 }

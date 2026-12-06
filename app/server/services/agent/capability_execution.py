@@ -298,6 +298,7 @@ class CapabilityExecutionService:
                 request = request.model_copy(update={"capability_id": capability_id})
 
         response = _with_honest_partial(response)
+        response = _with_unapplied_filters(response, request)
         status = _tool_status(response)
         summary = _response_summary(response, request=request, location=location)
         if substitution is not None:
@@ -998,6 +999,30 @@ def _with_honest_partial(response: ProviderResponse) -> ProviderResponse:
             ],
         )
     return response
+
+
+###############################################################################
+def _with_unapplied_filters(
+    response: ProviderResponse, request: ExecuteCapabilityInput
+) -> ProviderResponse:
+    """Name the request filters the source did not apply.
+
+    An unread filter ("max_depth_km") must not read as a constraint the
+    returned records satisfy.
+    """
+
+    unapplied = [key for key in request.filters if key not in response.applied_filters]
+    if not unapplied or response.result_type != "features":
+        return response
+    return replace(
+        response,
+        warnings=[
+            *response.warnings,
+            f"Not applied by this source: {', '.join(unapplied[:8])}. The records "
+            "are not filtered by it; filter them with transform_evidence if they "
+            "carry the field, otherwise say it could not be applied.",
+        ],
+    )
 
 
 ###############################################################################

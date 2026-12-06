@@ -9,6 +9,7 @@ import pytest
 
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import (
+    AgentAnalysisIntent,
     AgentGoal,
     AgentPhase,
     AgentRunState,
@@ -921,6 +922,45 @@ async def test_capability_handler_binds_the_threshold_the_user_stated(
 
     assert service.request is not None
     assert service.request.filters["min_magnitude"] == expected
+
+
+###############################################################################
+class _RankRegistry:
+    def execution_contract(self, _capability_id: str) -> dict[str, object]:
+        return {"rank_orderings": ["magnitude"]}
+
+    def covered_queries(self, _capability_id: str, queries: list[str]) -> list[str]:
+        return list(queries)
+
+
+###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("order", "expected"), [("descending", "magnitude"), ("ascending", None)]
+)
+async def test_capability_handler_orders_a_ranked_query_by_its_metric(
+    order: str, expected: str | None
+) -> None:
+    # Live 2026-12-06: "the strongest earthquake this week" ranked the 2000
+    # newest of 2452 events and named an M6.4 instead of the M7.4.
+    service = FakeCapabilityExecutionService()
+    service.capability_registry = _RankRegistry()  # type: ignore[attr-defined]
+    state = _state()
+    state.route = CapabilityRoute(
+        primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+        task_mode="execute",
+        presentation="text",
+        location_mode="none",
+        capability_queries=["earthquakes"],
+        analysis=AgentAnalysisIntent(kind="rank", metric="magnitude", order=order),
+    )
+
+    await _execute_capability_handler(service)(
+        ExecuteCapabilityInput(capability_id="usgs_earthquakes"), state
+    )
+
+    assert service.request is not None
+    assert service.request.arguments.get("order_by") == expected
 
 
 ###############################################################################

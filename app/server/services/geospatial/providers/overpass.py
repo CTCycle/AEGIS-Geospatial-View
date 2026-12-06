@@ -161,6 +161,11 @@ class OverpassProvider(GeospatialProvider):
                 "radiusM": radius_m,
                 "resolvedAt": payload.get("resolved_at"),
             },
+            applied_filters=(
+                ["category"]
+                if "category" in json_object(request.params.get("filters"))
+                else []
+            ),
             attribution=[
                 str(payload.get("attribution") or "© OpenStreetMap contributors (ODbL)")
             ],

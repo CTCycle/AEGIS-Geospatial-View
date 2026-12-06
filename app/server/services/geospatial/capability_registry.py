@@ -333,6 +333,13 @@ def normalized_execution_contract(capability: dict[str, Any]) -> dict[str, Any]:
         and item.get("bound") in {"minimum", "maximum"}
         and json_array(item.get("terms"))
     ]
+    # Metrics a capped query can be ordered by, largest first, so a ranking
+    # ("the strongest") is taken over the whole result, not its newest page.
+    contract["rank_orderings"] = [
+        str(value).strip()
+        for value in json_array(raw.get("rank_orderings"))
+        if str(value).strip()
+    ]
     return contract
 
 

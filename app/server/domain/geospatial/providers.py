@@ -36,6 +36,8 @@ class ProviderResponse:
     units: dict[str, str] = field(default_factory=lambda: dict[str, str]())
     source_url: str | None = None
     partial: bool = False
+    # Request filter keys the adapter honoured; the rest are reported unapplied.
+    applied_filters: list[str] = field(default_factory=lambda: list[str]())
 
 
 ###############################################################################

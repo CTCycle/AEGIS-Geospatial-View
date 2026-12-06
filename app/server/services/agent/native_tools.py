@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import math
+from collections.abc import Mapping
 from functools import partial
 from typing import Any, cast
 
 from pydantic import BaseModel
 
-from server.common.typing import is_json_array, json_object
+from server.common.typing import is_json_array, json_array, json_object
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import AgentPhase, AgentRunState
 from server.domain.agent.map_plan import (
@@ -39,6 +40,7 @@ from server.services.agent.completion import (
     analysis_unsupported,
     follow_up_location_keys,
     geometry_result,
+    key_names_variable,
     requirement_for_location,
     uncovered_map_targets,
     uncovered_route_targets,
@@ -506,20 +508,22 @@ def _execute_capability_handler(service: CapabilityExecutionService) -> Any:
         contract_provider = getattr(
             getattr(service, "capability_registry", None), "execution_contract", None
         )
-        stated = (
-            stated_thresholds(
-                state.user_message,
-                contract_provider(bound_request.capability_id).get(
-                    "threshold_filters", []
-                ),
-            )
+        contract = (
+            json_object(contract_provider(bound_request.capability_id))
             if callable(contract_provider)
             else {}
+        )
+        stated = stated_thresholds(
+            state.user_message, json_array(contract.get("threshold_filters"))
         )
         if stated:
             # The user's own bound wins over a dropped or rewritten model value.
             bound_request = bound_request.model_copy(
                 update={"filters": {**bound_request.filters, **stated}}
+            )
+        if ordering := _rank_ordering(state, contract):
+            bound_request = bound_request.model_copy(
+                update={"arguments": {**bound_request.arguments, "order_by": ordering}}
             )
         location = _location_for_request(bound_request, state)
         context = ToolExecutionContext(
@@ -555,6 +559,24 @@ def _execute_capability_handler(service: CapabilityExecutionService) -> Any:
 POINT_PLACE_TYPES = FINE_LOCATION_TYPES | frozenset(
     {"city", "town", "village", "municipality", "hamlet"}
 )
+
+
+###############################################################################
+def _rank_ordering(state: AgentRunState, contract: Mapping[str, Any]) -> str | None:
+    """The ordering a capped query needs so a top-k ranking sees every record."""
+
+    analysis = state.route.analysis if state.route is not None else None
+    if analysis is None or analysis.kind != "rank" or analysis.order != "descending":
+        return None
+    return next(
+        (
+            ordering
+            for ordering in json_array(contract.get("rank_orderings"))
+            if isinstance(ordering, str)
+            and key_names_variable(ordering, analysis.metric)
+        ),
+        None,
+    )
 
 
 ###############################################################################

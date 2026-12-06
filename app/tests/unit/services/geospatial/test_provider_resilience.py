@@ -368,6 +368,31 @@ async def test_window_not_fully_covered_is_never_complete() -> None:
     assert result.metadata.coverage["temporal_scope_satisfied"] is False
 
 
+###############################################################################
+@pytest.mark.asyncio
+async def test_filters_the_source_did_not_apply_are_named() -> None:
+    # Live 2026-12-06: "only the ones shallower than 30 km" sent max_depth_km,
+    # which USGS ignores, and the answer said the filter was applied.
+    response = _ok("primary", result_type="features", applied_filters=["min_magnitude"])
+    result = await _service(
+        _Providers({"primary": response}), fallback_ids=[]
+    ).execute_capability(
+        ExecuteCapabilityInput(
+            capability_id="cap", filters={"min_magnitude": 4.5, "max_depth_km": 30}
+        ),
+        ToolExecutionContext(conversation_id="c"),
+    )
+
+    unapplied = [
+        warning
+        for warning in result.metadata.warnings
+        if warning.startswith("Not applied by this source")
+    ]
+    assert len(unapplied) == 1
+    assert "max_depth_km" in unapplied[0]
+    assert "min_magnitude" not in unapplied[0]
+
+
 # --- Open-Meteo requests the exact window ------------------------------------
 
 
