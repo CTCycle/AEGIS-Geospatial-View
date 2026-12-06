@@ -56,6 +56,23 @@ def test_per_city_value_request_is_a_point_query_and_a_region_stays_an_area() ->
 
 
 ###############################################################################
+def test_a_city_is_queried_as_its_area_by_a_source_without_point_scope() -> None:
+    # Live 2026-12-06: "earthquakes in Tokyo" reached USGS as a bare point,
+    # which an event catalog cannot apply, so it queried the whole world.
+    state = _state({"Tokyo": "city"})
+    state.location_refs["tokyo"] = state.location_refs["tokyo"].model_copy(
+        update={"bbox": [139.5, 35.5, 139.9, 35.9]}
+    )
+    request = ExecuteCapabilityInput(capability_id="quakes", location_ref="Tokyo")
+
+    catalog = _bind_execute_request(request, state, point_scope=False)
+    weather = _bind_execute_request(request, state)
+
+    assert catalog.bbox == [139.5, 35.5, 139.9, 35.9]
+    assert weather.bbox is None
+
+
+###############################################################################
 def _rate_limited() -> ToolResult:
     return ToolResult(
         call_id="x",

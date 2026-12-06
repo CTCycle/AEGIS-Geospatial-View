@@ -504,14 +504,20 @@ def _execute_capability_handler(service: CapabilityExecutionService) -> Any:
         internal_request = ExecuteCapabilityInput.model_validate(
             request.model_dump(mode="python")
         )
-        bound_request = _bind_execute_request(internal_request, state)
         contract_provider = getattr(
             getattr(service, "capability_registry", None), "execution_contract", None
         )
         contract = (
-            json_object(contract_provider(bound_request.capability_id))
+            json_object(contract_provider(internal_request.capability_id))
             if callable(contract_provider)
             else {}
+        )
+        scope_kinds = json_array(contract.get("supported_scope_kinds"))
+        bound_request = _bind_execute_request(
+            internal_request,
+            state,
+            # An unknown contract keeps the point; only a declared one narrows it.
+            point_scope=not scope_kinds or "point" in scope_kinds,
         )
         stated = stated_thresholds(
             state.user_message, json_array(contract.get("threshold_filters"))
@@ -581,7 +587,10 @@ def _rank_ordering(state: AgentRunState, contract: Mapping[str, Any]) -> str | N
 
 ###############################################################################
 def _bind_execute_request(
-    request: ExecuteCapabilityInput, state: AgentRunState
+    request: ExecuteCapabilityInput,
+    state: AgentRunState,
+    *,
+    point_scope: bool = True,
 ) -> ExecuteCapabilityInput:
     """Bind model intent to server-owned route, scope, and location values.
 
@@ -670,6 +679,7 @@ def _bind_execute_request(
         spatial,
         location,
         radius_m=distance_m or bound.radius_m,
+        point_scope=point_scope,
     )
     if extent is not None and extent.bbox is not None:
         bound = bound.model_copy(update={"bbox": list(extent.bbox)})
@@ -744,8 +754,14 @@ def _lower_execution_extent(
     location: ResolvedLocation | None,
     *,
     radius_m: float | None,
+    point_scope: bool = True,
 ) -> ExecutionExtent | None:
-    """Lower semantic scope to one bounded provider-facing extent."""
+    """Lower semantic scope to one bounded provider-facing extent.
+
+    ``point_scope`` is False for a source that cannot query a bare point (an
+    event catalog would fall back to the whole world): a place with an extent
+    is then queried as that area.
+    """
 
     if location is None:
         return None
@@ -787,6 +803,7 @@ def _lower_execution_extent(
             and str(location.location_type or "").casefold()
             in {"country", "region", "state", "province", "administrative", "continent"}
         )
+        or (not point_scope and semantic_kind in {None, "point"})
     ):
         return ExecutionExtent(
             kind="bbox" if semantic_kind not in {"viewport"} else "viewport",

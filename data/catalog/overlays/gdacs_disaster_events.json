@@ -130,7 +130,6 @@
       "within_distance"
     ],
     "supported_scope_kinds": [
-      "point",
       "bbox",
       "radius"
     ],

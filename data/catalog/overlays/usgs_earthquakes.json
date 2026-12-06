@@ -98,7 +98,7 @@
   },
   "executionContract": {
     "supported_operations": ["show", "search", "filter", "near", "around", "within_distance"],
-    "supported_scope_kinds": ["point", "bbox", "radius"],
+    "supported_scope_kinds": ["bbox", "radius"],
     "temporal_modes": ["current", "historical"],
     "temporal_windows": ["recent_feed", "dated_range"],
     "required_inputs": ["location", "analysis_scope"],
