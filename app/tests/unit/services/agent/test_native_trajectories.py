@@ -1190,6 +1190,48 @@ async def test_geometry_route_requires_evidence_from_the_requested_operation() -
 
 
 ###############################################################################
+@pytest.mark.asyncio
+async def test_inspect_refuses_a_sort_field_no_record_has() -> None:
+    # Sorting quakes by "depth" when the field is depth_km would return the
+    # newest records unranked, and the model would name the wrong "deepest".
+    from server.services.agent.tool_definitions import InspectEvidenceInput
+
+    value = state()
+    repo = MemoryEvidence()
+    stored = repo.create(
+        kind="capability_result",
+        media_type="application/json",
+        status="available",
+        payload={
+            "features": [
+                {"properties": {"place": name, "depth_km": depth}}
+                for name, depth in (("newest", 113.0), ("deepest", 273.6))
+            ]
+        },
+        summary={},
+        provenance={},
+    )
+    value.evidence_refs.append(stored.evidence_id)
+    handler = EvidenceToolHandler(repository=repo)
+
+    def request(field: str) -> InspectEvidenceInput:
+        return InspectEvidenceInput(
+            evidence_ref=stored.evidence_id,
+            view="page",
+            fields=["place"],
+            sort_by=field,
+            limit=1,
+        )
+
+    refused = await handler.inspect(request("depth"), value)
+    assert refused.status == "failed"
+    assert refused.error is not None and "depth_km" in refused.error.message
+    ranked = await handler.inspect(request("depth_km"), value)
+    assert ranked.status == "success"
+    assert json_object(ranked.data)["result"]["records"][0]["place"] == "deepest"
+
+
+###############################################################################
 def test_text_stop_is_no_progress_while_derived_locations_are_pending() -> None:
     value = state()
     value.context_hydrated = True

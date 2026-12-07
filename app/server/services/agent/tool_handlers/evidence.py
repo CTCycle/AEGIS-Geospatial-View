@@ -126,6 +126,23 @@ class EvidenceToolHandler:
         payload = _decode_json(raw)
         if request.view == "values_at":
             return await self._values_at(request, summary, payload, started)
+        records = _records_from_payload(payload)
+        if request.sort_by and not any(
+            _properties(item).get(request.sort_by) is not None for item in records
+        ):
+            # Sorting on an absent field would return the records unranked,
+            # and a "deepest" read off that page would be wrong.
+            fields = sorted({key for item in records for key in _properties(item)})
+            return _failure(
+                tool_name="inspect_evidence",
+                code="unknown_sort_field",
+                message=(
+                    f"No record has the field {request.sort_by!r}. Sort by one of: "
+                    + (", ".join(fields[:40]) or "none (the evidence has no records)")
+                ),
+                recovery="correct_arguments",
+                started=started,
+            )
         data = _inspect_payload(
             payload,
             view=request.view,
