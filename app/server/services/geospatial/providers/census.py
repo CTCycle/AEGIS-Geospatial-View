@@ -22,6 +22,10 @@ from server.services.geospatial.providers.http import (
 
 TIGERWEB_MAX_RECORDS = 2000
 TIGERWEB_GENERALIZATION_DIVISOR = 1000
+TIGERWEB_TRUNCATION_WARNING = (
+    "Census TIGERweb returned only a bounded set of features. "
+    "Narrow the area to check for additional matches."
+)
 
 
 ###############################################################################
@@ -69,6 +73,7 @@ class CensusProvider(GeospatialProvider):
         if request.params.get("live"):
             payload = await call_json_fetcher(self.fetcher, query_url, None)
             features = _geojson_features(payload, provider_label="Census TIGERweb")
+            truncated = _tigerweb_truncated(payload, len(features))
             return ProviderResponse(
                 capability_id=request.capability_id,
                 provider_id=self.provider_id,
@@ -79,8 +84,14 @@ class CensusProvider(GeospatialProvider):
                     "totalResults": len(features),
                 },
                 attribution=["U.S. Census Bureau TIGERweb"],
-                result_status="valid_empty" if not features else "ok",
+                warnings=[TIGERWEB_TRUNCATION_WARNING] if truncated else [],
+                result_status=(
+                    "partial" if truncated else "ok" if features else "valid_empty"
+                ),
                 result_type="features",
+                coverage={"truncated": truncated},
+                source_url=query_url,
+                partial=truncated,
             )
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -124,12 +135,12 @@ class CensusProvider(GeospatialProvider):
             geography=geography,
             vintage=vintage,
         )
+        boundary_query_url = _arcgis_query_url(boundary_service_url, request)
         boundary_payload = await call_json_fetcher(
-            self.fetcher,
-            _arcgis_query_url(boundary_service_url, request),
-            None,
+            self.fetcher, boundary_query_url, None
         )
         features = _geojson_features(boundary_payload, provider_label="Census TIGERweb")
+        truncated = _tigerweb_truncated(boundary_payload, len(features))
         acs_rows = await self._fetch_acs_rows(
             features,
             geography=geography,
@@ -171,8 +182,14 @@ class CensusProvider(GeospatialProvider):
                 "marginOfErrorFields": [],
             },
             attribution=["U.S. Census Bureau TIGERweb", "U.S. Census Bureau ACS"],
-            result_status="valid_empty" if not joined else "ok",
+            warnings=[TIGERWEB_TRUNCATION_WARNING] if truncated else [],
+            result_status=(
+                "partial" if truncated else "ok" if joined else "valid_empty"
+            ),
             result_type="features",
+            coverage={"truncated": truncated},
+            source_url=boundary_query_url,
+            partial=truncated,
         )
 
     # -------------------------------------------------------------------------
@@ -342,6 +359,15 @@ def _geojson_features(payload: object, *, provider_label: str) -> list[dict[str,
     return [
         dict(json_object(item)) for item in json_array(features) if is_json_object(item)
     ]
+
+
+def _tigerweb_truncated(payload: object, feature_count: int) -> bool:
+    exceeded = json_object(payload).get("exceededTransferLimit")
+    return (
+        exceeded
+        if isinstance(exceeded, bool)
+        else feature_count >= TIGERWEB_MAX_RECORDS
+    )
 
 
 ###############################################################################

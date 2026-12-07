@@ -58,6 +58,14 @@ class NominatimProvider(GeospatialProvider):
             )
         url = self._url(query)
         cache_key = f"{self.provider_id}:{url}"
+        cached = self.cache.get(cache_key)
+        if cached.status == CacheLookupStatus.HIT and is_json_object(cached.value):
+            return ProviderResponse(
+                capability_id=request.capability_id,
+                provider_id=self.provider_id,
+                payload=cached.value,
+                attribution=["OpenStreetMap contributors", "Nominatim"],
+            )
         try:
             payload = await call_json_fetcher(
                 self.fetcher,

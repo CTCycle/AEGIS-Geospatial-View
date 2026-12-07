@@ -873,6 +873,27 @@ def test_census_cartographic_query_caps_records_and_generalizes_to_bbox_span() -
     assert "maxAllowableOffset=0.000420" in url
 
 
+def test_census_boundary_response_discloses_record_cap_without_provider_flag() -> None:
+    async def fetcher(url: str, headers: dict[str, str] | None = None):
+        return {"type": "FeatureCollection", "features": [{"type": "Feature"}] * 2000}
+
+    response = run_async_in_thread(
+        CensusProvider(fetcher=fetcher).fetch(
+            ProviderRequest(
+                capability_id="census_cartographic_boundaries",
+                bbox=(-74.1, 40.6, -73.7, 40.9),
+                params={"live": True},
+            )
+        )
+    )
+
+    assert response.payload["totalResults"] == 2000
+    assert response.result_status == "partial"
+    assert response.coverage == {"truncated": True}
+    assert response.partial
+    assert response.warnings
+
+
 ###############################################################################
 def test_windy_webcams_live_fetch_normalizes_camera_metadata() -> None:
     calls: list[tuple[str, dict[str, str] | None]] = []
@@ -1373,6 +1394,31 @@ def test_nominatim_provider_geocodes_live_contract_payload() -> None:
     assert response.payload["results"][0]["latitude"] == 41.8933
 
 
+def test_nominatim_provider_reuses_fresh_geocode_results() -> None:
+    calls = 0
+
+    async def fetcher(url: str, headers: dict[str, str] | None = None):
+        nonlocal calls
+        calls += 1
+        return []
+
+    async def repeat_query() -> None:
+        provider = NominatimProvider(fetcher=fetcher)
+        request = ProviderRequest(
+            capability_id="location_to_coordinates", params={"query": "Rome"}
+        )
+        first = await provider.fetch(request)
+        repeated = await provider.fetch(request)
+
+        assert repeated.payload == first.payload
+        assert repeated.attribution == first.attribution
+        assert not repeated.stale
+        assert repeated.payload["resultCount"] == 0
+        assert calls == 1
+
+    run_async_in_thread(repeat_query())
+
+
 ###############################################################################
 def test_mobility_database_provider_searches_local_snapshot(tmp_path) -> None:
     catalog = tmp_path / "feeds.csv"
@@ -1626,6 +1672,7 @@ def test_census_demographics_discovers_boundary_layer_and_joins_acs() -> None:
         if "/MapServer/4/query" in url:
             return {
                 "type": "FeatureCollection",
+                "exceededTransferLimit": True,
                 "features": [
                     {
                         "type": "Feature",
@@ -1656,6 +1703,10 @@ def test_census_demographics_discovers_boundary_layer_and_joins_acs() -> None:
     assert response.payload["boundaryLayerId"] == "4"
     assert response.payload["joinCount"] == 1
     assert feature["properties"]["population"] == 1234
+    assert response.result_status == "partial"
+    assert response.partial
+    assert response.coverage == {"truncated": True}
+    assert response.warnings
     assert any("api.census.gov/data/2024" in url for url in calls)
 
 

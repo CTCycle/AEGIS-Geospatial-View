@@ -1,6 +1,6 @@
 # Provider Framework
 
-Last updated: 2026-11-11
+Last updated: 2026-12-07
 
 ## Provider Adapter Location
 
@@ -11,8 +11,10 @@ Provider adapters live under `app/server/services/geospatial/providers`.
 - `arcgis_rest.py`
 - `census.py`
 - `eea.py`
+- `emsc.py` (European-Mediterranean Seismological Centre earthquake catalog)
 - `esa.py`
 - `eurostat.py`
+- `gbif.py` (species occurrence records)
 - `gtfs_realtime.py`
 - `gtfs_static.py`
 - `fema.py`
@@ -36,8 +38,10 @@ Provider adapters live under `app/server/services/geospatial/providers`.
 - `ourairports.py`
 - `pvgis.py`
 - `rainviewer.py`
+- `soilgrids.py` (soil properties and coverage descriptors)
 - `tomtom.py`
 - `usgs.py`
+- `wikidata.py` (place facts)
 - `windy_webcams.py`
 
 MapLibre style basemap providers such as OpenFreeMap are rendering-only
@@ -67,6 +71,9 @@ These methods return normalized provider layer descriptors. NASA GIBS parses WMS
 
 - Feature providers expose `fetch_features(request)` or an equivalent registry path.
 - Cache keys include safe request-shaping parameters such as provider, layer ID, bbox, zoom, time, category, variables, and credential-safe request parameters.
+- The Nominatim adapter reuses fresh geocode results for up to one hour, including valid empty results. The conversational resolver has its own search and reverse cache and spaces outgoing requests at least one second apart. Shared deployments must account for the per-application limit in the [OpenStreetMap Foundation public Nominatim policy](https://operations.osmfoundation.org/policies/nominatim/).
+- TIGERweb boundary queries request up to 2,000 records. If TIGERweb reports a transfer limit or omits that flag and the result reaches the request cap, boundary and ACS join responses carry a partial status and a coverage warning. `totalResults` counts the returned records. Narrow the request area to support complete geographic counts or aggregations.
+- Eurostat's JSON-stat endpoint supplies statistical values independently of NUTS geometry. A live metadata check does not materialize the geometry join required for choropleth rendering.
 - Provider results include attribution and source-health metadata when available.
 - Feature, location, raster, and dataset metadata is normalized by
   `MapInspectionService` before it enters a map session. The inspection
