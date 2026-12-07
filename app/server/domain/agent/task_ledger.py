@@ -217,7 +217,7 @@ def compatible_tasks(
         ):
             return False
         if variables and not any(
-            _same_variable(task.variable, item) for item in variables
+            same_variable(task.variable, item) for item in variables
         ):
             return False
         targets: list[str | None] = [*task.target_ids] or [None]
@@ -360,11 +360,11 @@ def _replaces(outcome: ConversationTask, item: ConversationTask) -> bool:
     return all(
         any(same_target(left, right) for right in item.target_ids)
         for left in outcome.target_ids
-    ) and _same_variable(item.variable, outcome.variable)
+    ) and same_variable(item.variable, outcome.variable)
 
 
 ###############################################################################
-def _same_variable(left: str | None, right: str) -> bool:
+def same_variable(left: str | None, right: str) -> bool:
     if left is None:
         return False
     left_terms = set(re.findall(r"[a-z0-9]+", left.casefold()))
@@ -390,5 +390,6 @@ __all__ = [
     "ledger_view",
     "map_fingerprint",
     "merge_ledger",
+    "same_variable",
     "same_window",
 ]

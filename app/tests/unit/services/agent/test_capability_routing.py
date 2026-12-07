@@ -27,6 +27,7 @@ from server.domain.agent.capability_route import (
     AgentPhase,
     AgentRunState,
     CapabilityRoute,
+    ConversationTask,
 )
 from server.domain.geospatial.registry import GeospatialManifestSnapshot
 from server.services.agent.capability_router import (
@@ -1919,6 +1920,52 @@ def test_router_keeps_a_ranking_of_saved_evidence_an_inspection() -> None:
     assert decision.route.operation == "inspect_evidence"
     assert decision.route.location_mode == "none"
     assert decision.route.analysis is not None
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("queries", "normalized"),
+    [(["earthquakes"], True), (["rainfall"], False)],
+    ids=["same-data", "other-subject"],
+)
+def test_router_reads_a_ranking_of_retrieved_data_as_an_inspection(
+    queries: list[str], normalized: bool
+) -> None:
+    # The route model labels the follow-up "rank" rather than
+    # inspect_evidence; the earlier turn's data task still identifies it.
+    state = _state()
+    state.evidence_refs = ["evidence-quakes"]
+    state.prior_tasks = [
+        ConversationTask(
+            task_id="data:japan:earthquakes",
+            description="Earthquakes in Japan",
+            kind="data",
+            status="completed",
+            target_ids=["Japan"],
+            variable="earthquakes",
+            evidence_refs=["evidence-quakes"],
+            source_request_id="request-1",
+            completed_at=datetime.now(UTC),
+        )
+    ]
+    decision = _router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+            presentation="text",
+            operation="rank",
+            location_mode="search_area",
+            capability_queries=queries,
+            target_refs=["Japan"],
+            analysis=AgentAnalysisIntent(kind="rank", metric="depth_km", top_k=1),
+        ),
+        user_message="Which of those was the deepest?",
+        active_state=state,
+    )
+
+    assert (decision.route.operation == "inspect_evidence") is normalized
+    assert (
+        "text_evidence_inspection_route_normalized" in decision.reason_codes
+    ) is normalized
 
 
 ###############################################################################

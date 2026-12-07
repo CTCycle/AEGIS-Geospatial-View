@@ -25,6 +25,12 @@ from server.domain.agent.capability_route import (
     RouteObligation,
     names_data_subject,
     places_named_in,
+    same_target,
+)
+from server.domain.agent.task_ledger import (
+    DEFAULT_FRESHNESS_SECONDS,
+    same_variable,
+    same_window,
 )
 from server.domain.agent.conversation import INFRASTRUCTURE_CLARIFICATION_OPTIONS
 from server.domain.agent.decision import ResolvedLocation
@@ -1787,6 +1793,37 @@ def _normalize_text_only_coordinate_route(
 
 
 ###############################################################################
+def _ranks_retrieved_data(route: CapabilityRoute, active_state: AgentRunState) -> bool:
+    """Whether a text ranking asks about data an earlier turn retrieved.
+
+    "Which of those was the deepest?" restates the earlier place, subject and
+    window; a ranking of another subject, place or time needs a new fetch.
+    """
+
+    if route.analysis is None or route.analysis.kind != "rank":
+        return False
+    targets = [ref.strip() for ref in route.target_refs if ref.strip()]
+    return any(
+        task.kind == "data"
+        and task.status == "completed"
+        and bool(task.evidence_refs)
+        and any(
+            same_variable(task.variable, query) for query in route.capability_queries
+        )
+        and all(
+            any(same_target(target, known) for known in task.target_ids)
+            for target in targets
+        )
+        and same_window(
+            task.temporal_scope,
+            route.temporal_scope,
+            tolerance_seconds=DEFAULT_FRESHNESS_SECONDS,
+        )
+        for task in active_state.prior_tasks
+    )
+
+
+###############################################################################
 def _normalize_text_evidence_inspection_route(
     route: CapabilityRoute,
     *,
@@ -1801,12 +1838,14 @@ def _normalize_text_evidence_inspection_route(
         return route, None
 
     # The route model declares evidence inspection with operation
-    # inspect_evidence; an explicit "inspect the evidence" request also counts.
+    # inspect_evidence; an explicit "inspect the evidence" request also counts,
+    # and so does ranking the data an earlier turn already retrieved.
     message_terms = set(re.findall(r"[a-z0-9]+", user_message.casefold()))
-    if route.operation != "inspect_evidence" and not {
-        "inspect",
-        "evidence",
-    }.issubset(message_terms):
+    if (
+        route.operation != "inspect_evidence"
+        and not {"inspect", "evidence"}.issubset(message_terms)
+        and not _ranks_retrieved_data(route, active_state)
+    ):
         return route, None
 
     return (
