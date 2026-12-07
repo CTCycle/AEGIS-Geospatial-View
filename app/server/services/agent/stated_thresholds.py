@@ -12,6 +12,8 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from server.common.typing import json_array
+
 _NUMBER = r"(?P<n>\d+(?:\.\d+)?)"
 _COMPARATORS = {
     "minimum": (
@@ -38,7 +40,11 @@ def stated_thresholds(
     for item in threshold_filters:
         key = str(item.get("filter") or "").strip()
         bound = str(item.get("bound") or "")
-        terms = [str(term) for term in item.get("terms") or [] if str(term).strip()]
+        terms = [
+            term
+            for term in json_array(item.get("terms"))
+            if isinstance(term, str) and term.strip()
+        ]
         if not key or bound not in _COMPARATORS or not terms:
             continue
         prefix, suffix = _COMPARATORS[bound]

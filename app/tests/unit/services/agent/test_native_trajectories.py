@@ -1926,6 +1926,10 @@ class _Runtime:
 ###############################################################################
 class _Catalog:
     # -------------------------------------------------------------------------
+    def list_basemaps(self) -> list[dict[str, object]]:
+        return []
+
+    # -------------------------------------------------------------------------
     def servable_queries(self, queries: Any) -> list[str]:
         return list(queries)
 

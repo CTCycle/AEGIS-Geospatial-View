@@ -354,7 +354,7 @@ def build_location_map_fallback_route(user_message: str) -> CapabilityRoute | No
         return None
     if terms.intersection(_LOCATION_MAP_DATA_TERMS):
         return None
-    return build_location_map_route()
+    return build_location_map_route(_stated_coordinate_pairs(user_message))
 
 
 ###############################################################################
@@ -517,8 +517,7 @@ class CapabilityRouter:
             or _affirmative_terms(user_message).intersection(_PLACE_SEARCH_DATA_TERMS)
         ):
             return route, None
-        list_basemaps = getattr(self.capability_registry, "list_basemaps", None)
-        basemaps = list_basemaps() if callable(list_basemaps) else []
+        basemaps = self.capability_registry.list_basemaps()
         # The user, not only the route model, must name the map style.
         styled = bool(basemaps) and names_basemap_style(user_message, basemaps)
         names_entry = getattr(self.capability_registry, "names_catalog_entry", None)

@@ -73,7 +73,8 @@ CURRENT_VIEW_SOURCE = "client_map_view"
 
 _MONTH_BEFORE_RE = re.compile(
     r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
-    r"aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s*$",
+    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+    r"\s+(?:\d{1,2}(?:st|nd|rd|th)?\s*(?:to|until|through|thru|and|[-–—/])\s*)?$",
     re.IGNORECASE,
 )
 _COORDINATE_PAIR_SEARCH_RE = re.compile(
@@ -392,7 +393,7 @@ def _retain_user_stated_location_components(query: str, user_message: str) -> st
 
 ###############################################################################
 def _search_text_coordinates(text: str) -> re.Match[str] | None:
-    """Find a coordinate pair in free text, ignoring calendar dates ("March 7, 2024")."""
+    """Find a coordinate pair in free text, excluding dates and date ranges."""
 
     labeled = [
         match

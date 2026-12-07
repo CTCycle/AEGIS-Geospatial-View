@@ -2463,6 +2463,19 @@ def test_explicit_point_marker_without_data_layers_needs_no_provider_data() -> N
     assert "mark_locations_route_normalized" in decision.reason_codes
 
 
+def test_fallback_route_preserves_a_requested_coordinate_marker() -> None:
+    fallback = build_location_map_fallback_route(_EXPLICIT_POINT_REQUEST)
+    assert fallback is not None
+
+    decision = _catalog_router().validate_route(
+        fallback, user_message=_EXPLICIT_POINT_REQUEST, active_state=_state()
+    )
+
+    assert decision.status in {"accepted", "discovery_required"}
+    assert decision.route.target_refs == ["41.8902, 12.4922"]
+    assert decision.route.operation == "mark_locations"
+
+
 ###############################################################################
 def test_negated_layer_instruction_does_not_mark_a_place_request_as_data() -> None:
     route = _route(
