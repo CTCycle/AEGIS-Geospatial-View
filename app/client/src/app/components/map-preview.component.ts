@@ -726,13 +726,12 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
     let candidate: Map;
     try {
       candidate = new maplibregl.Map({
-      container: candidateContainer,
-      style: this.mapSession?.basemap?.style_url || buildStyle(this.mapSession),
-      center: [longitude, latitude],
-      zoom: 12,
-      // Preserve the drawing buffer so ``toDataURL``/``toBlob`` reliably
-      // captures the rendered canvas for vision inspection.
-      preserveDrawingBuffer: true,
+        container: candidateContainer,
+        style: this.mapSession?.basemap?.style_url || buildStyle(this.mapSession),
+        center: [longitude, latitude],
+        zoom: 12,
+        // Keep the drawing buffer available for canvas screenshots used by vision inspection.
+        canvasContextAttributes: { preserveDrawingBuffer: true },
       });
     } catch (error) {
       this.mapPreparing = false;
