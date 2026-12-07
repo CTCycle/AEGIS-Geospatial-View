@@ -5458,15 +5458,19 @@ class AgentLoop:
                 if route.location_mode == "search_area"
                 else "location_resolved"
             )
-        if route.analysis is not None or route.requires_geometry:
-            requirements.append("result_locations_derived")
-        route_domains = {route.primary_domain, *route.secondary_domains}
-        text_location_resolution_only = is_text_location_lookup(route)
         text_evidence_inspection_only = (
             route.task_mode == "execute"
             and route.presentation == "text"
             and operation == "inspect_evidence"
         )
+        # Ranking records already retrieved ("which of those was the deepest?")
+        # is answered by inspecting them; it derives no new result locations.
+        if route.requires_geometry or (
+            route.analysis is not None and not text_evidence_inspection_only
+        ):
+            requirements.append("result_locations_derived")
+        route_domains = {route.primary_domain, *route.secondary_domains}
+        text_location_resolution_only = is_text_location_lookup(route)
         # Provider data is only an obligation where the route may execute
         # capabilities; otherwise the contract could never be satisfied.
         data_route = route_allows_capability_execution(route)

@@ -23,6 +23,7 @@ from server.services.geospatial.providers.base import (
 from typing import Any, cast
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import (
+    AgentAnalysisIntent,
     AgentPhase,
     AgentRunState,
     CapabilityRoute,
@@ -1894,6 +1895,30 @@ def test_router_normalizes_saved_evidence_inspection_without_provider_lookup() -
     assert decision.route.filters == {}
     assert decision.capability_ids == []
     assert "text_evidence_inspection_route_normalized" in decision.reason_codes
+
+
+###############################################################################
+def test_router_keeps_a_ranking_of_saved_evidence_an_inspection() -> None:
+    state = _state()
+    state.evidence_refs = ["evidence-previous"]
+    decision = _router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+            presentation="text",
+            operation="inspect_evidence",
+            location_mode="target",
+            capability_queries=["earthquakes"],
+            target_refs=["Japan"],
+            analysis=AgentAnalysisIntent(kind="rank", metric="depth_km", top_k=1),
+        ),
+        user_message="Which of those was the deepest?",
+        active_state=state,
+    )
+
+    assert decision.status == "accepted"
+    assert decision.route.operation == "inspect_evidence"
+    assert decision.route.location_mode == "none"
+    assert decision.route.analysis is not None
 
 
 ###############################################################################

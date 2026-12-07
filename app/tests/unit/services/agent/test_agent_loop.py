@@ -1198,7 +1198,16 @@ def test_text_coordinate_resolution_does_not_require_provider_evidence() -> None
 
 
 ###############################################################################
-def test_text_evidence_inspection_requires_only_a_saved_inspection_result() -> None:
+@pytest.mark.parametrize(
+    "analysis",
+    [None, AgentAnalysisIntent(kind="rank", metric="depth_km", top_k=1)],
+    ids=["plain", "ranking"],
+)
+def test_text_evidence_inspection_requires_only_a_saved_inspection_result(
+    analysis: AgentAnalysisIntent | None,
+) -> None:
+    # "Which of those was the deepest?" ranks records already retrieved, so it
+    # needs neither a new fetch nor derived result locations.
     state = _state()
     route = CapabilityRoute(
         primary_domain=CapabilityDomain.DATA_RETRIEVAL,
@@ -1206,6 +1215,7 @@ def test_text_evidence_inspection_requires_only_a_saved_inspection_result() -> N
         presentation="text",
         location_mode="none",
         operation="inspect_evidence",
+        analysis=analysis,
     )
 
     AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
@@ -4148,7 +4158,9 @@ async def test_answer_cut_off_at_the_output_limit_is_rewritten_not_accepted() ->
     provider = FakeProvider(
         [
             _route_call(),
-            LLMResult(content="Hospitals found: first, second, thi", finish_reason="length"),
+            LLMResult(
+                content="Hospitals found: first, second, thi", finish_reason="length"
+            ),
             LLMResult(content="Hospitals found: three in total."),
         ]
     )

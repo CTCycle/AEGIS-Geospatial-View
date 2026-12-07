@@ -941,14 +941,21 @@ class CapabilityRouter:
             )
 
         named_steps = _geometry_steps(proposed.operation)
-        if proposed.requires_geometry and named_steps and not proposed.geometry_operations:
+        if (
+            proposed.requires_geometry
+            and named_steps
+            and not proposed.geometry_operations
+        ):
             # A compound operation name ("buffer_and_clip") states the steps in
             # order; keep them as the geometry contract instead of discarding them.
             proposed = proposed.model_copy(update={"geometry_operations": named_steps})
-        if proposed.analysis is not None or proposed.requires_geometry:
+        if (
+            proposed.analysis is not None or proposed.requires_geometry
+        ) and proposed.operation != "inspect_evidence":
             # Analysis and geometry derivation (area, buffer, join, overlay) are
             # performed by transform_evidence, never by inventing a provider
             # operation such as rank_precipitation, measure_area or buffer_and_clip.
+            # Ranking results already retrieved stays an evidence inspection.
             proposed = proposed.model_copy(
                 update={
                     "operation": "show"
