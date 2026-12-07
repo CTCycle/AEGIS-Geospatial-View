@@ -14,6 +14,7 @@ from server.contracts.geospatial import MapSession
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import (
     AgentGoal,
+    AgentTemporalScope,
     AgentRunState,
     CompletionContract,
     CompletionRequirement,
@@ -2112,7 +2113,9 @@ def ledger_outcomes(
                 if result is not None
                 else None,
                 variable=obligation.variable,
-                temporal_scope=obligation.temporal_scope,
+                temporal_scope=_applied_window(obligation.temporal_scope, result)
+                if status == "completed"
+                else obligation.temporal_scope,
                 filters=dict(goal.filters),
                 evidence_refs=list(result.evidence_refs[:8])
                 if result is not None and status == "completed"
@@ -2127,6 +2130,32 @@ def ledger_outcomes(
             )
         )
     return tasks
+
+
+###############################################################################
+def _applied_window(
+    scope: AgentTemporalScope | None, result: ToolResult | None
+) -> AgentTemporalScope | None:
+    """The requested window with the bounds the query actually used.
+
+    "This month" is routed as a mode without bounds; a later turn that states
+    the same window with bounds could otherwise never match the stored task.
+    """
+
+    if scope is None or scope.mode == "none" or result is None:
+        return scope
+    if scope.start_time_iso or scope.end_time_iso or scope.reference_time_iso:
+        return scope
+    query = json_object(json_object(result.data).get("query"))
+    start, end = query.get("start_time_iso"), query.get("end_time_iso")
+    if not isinstance(start, str) and not isinstance(end, str):
+        return scope
+    return scope.model_copy(
+        update={
+            "start_time_iso": start if isinstance(start, str) else None,
+            "end_time_iso": end if isinstance(end, str) else None,
+        }
+    )
 
 
 ###############################################################################

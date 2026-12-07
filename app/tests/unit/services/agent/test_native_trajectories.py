@@ -732,6 +732,41 @@ async def test_stale_lyon_does_not_bind_italy_search_area() -> None:
 
 
 ###############################################################################
+def test_a_completed_task_keeps_the_window_its_query_used() -> None:
+    # "This month" is routed without bounds; a follow-up that states it with
+    # bounds must still match the stored task.
+    from server.domain.agent.capability_route import AgentTemporalScope
+    from server.domain.agent.task_ledger import same_window
+    from server.services.agent.completion import _applied_window  # pyright: ignore[reportPrivateUsage]
+
+    routed = AgentTemporalScope(mode="historical", granularity="month")
+    result = ToolResult(
+        call_id="quakes",
+        tool_name="execute_geospatial_capability",
+        status="success",
+        summary="32 earthquakes",
+        data={
+            "query": {
+                "start_time_iso": "2026-11-07T11:05:00Z",
+                "end_time_iso": "2026-12-07T11:05:00Z",
+            }
+        },
+        metadata=ToolExecutionMetadata(duration_ms=0),
+    )
+    follow_up = AgentTemporalScope(
+        mode="historical",
+        start_time_iso="2026-11-07T11:09:32Z",
+        end_time_iso="2026-12-07T11:09:32Z",
+    )
+
+    assert not same_window(routed, follow_up, tolerance_seconds=900)
+    stored = _applied_window(routed, result)
+    assert stored is not None and stored.granularity == "month"
+    assert same_window(stored, follow_up, tolerance_seconds=900)
+    assert _applied_window(follow_up, result) == follow_up
+
+
+###############################################################################
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "area,seismic,partial",
