@@ -2150,6 +2150,9 @@ def _applied_window(
     start, end = query.get("start_time_iso"), query.get("end_time_iso")
     if not isinstance(start, str) and not isinstance(end, str):
         return scope
+    if scope.mode == "historical" and not isinstance(end, str):
+        # A past window given only its start runs until the fetch.
+        end = result.metadata.fetched_at
     return scope.model_copy(
         update={
             "start_time_iso": start if isinstance(start, str) else None,

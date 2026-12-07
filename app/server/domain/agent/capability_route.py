@@ -85,7 +85,7 @@ class CapabilityRoute(BaseModel):
         default_factory=lambda: list[GeometryOperationKind](),
         max_length=4,
         description=(
-            "The requested geometry operations in order, e.g. [\"buffer\", \"clip\"] for "
+            'The requested geometry operations in order, e.g. ["buffer", "clip"] for '
             "regions clipped to buffers around events."
         ),
     )
@@ -1240,11 +1240,24 @@ def _checkpoint_tool_result(value: ToolResult) -> dict[str, Any]:
     # Target coverage is durable execution state. Model projections (notably
     # weather tables) may omit query fields, but render/resume must retain the
     # binding without retaining provider arguments or raw payloads.
-    location_ref = json_object(json_object(value.data).get("query")).get("location_ref")
+    # The queried window is kept too, so the conversation ledger records the
+    # bounds a "this month" request actually used.
+    query = json_object(json_object(value.data).get("query"))
+    location_ref = query.get("location_ref")
     if value.tool_name == "execute_geospatial_capability" and isinstance(
         location_ref, str
     ):
-        data = {**data, "query": {"location_ref": location_ref}}
+        data = {
+            **data,
+            "query": {
+                "location_ref": location_ref,
+                **{
+                    key: query[key]
+                    for key in ("start_time_iso", "end_time_iso")
+                    if isinstance(query.get(key), str)
+                },
+            },
+        }
     return value.model_copy(
         update={"data": data or observation.result}, deep=True
     ).model_dump(mode="json")

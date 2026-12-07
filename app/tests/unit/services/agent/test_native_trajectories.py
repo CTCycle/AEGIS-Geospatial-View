@@ -733,26 +733,33 @@ async def test_stale_lyon_does_not_bind_italy_search_area() -> None:
 
 ###############################################################################
 def test_a_completed_task_keeps_the_window_its_query_used() -> None:
-    # "This month" is routed without bounds; a follow-up that states it with
-    # bounds must still match the stored task.
+    # "This month" is routed without bounds and USGS is queried with a start
+    # only; a follow-up that states the window with bounds must still match
+    # the task stored after the run resumes from its checkpoint.
     from server.domain.agent.capability_route import AgentTemporalScope
     from server.domain.agent.task_ledger import same_window
     from server.services.agent.completion import _applied_window  # pyright: ignore[reportPrivateUsage]
 
     routed = AgentTemporalScope(mode="historical", granularity="month")
-    result = ToolResult(
+    executed = ToolResult(
         call_id="quakes",
         tool_name="execute_geospatial_capability",
         status="success",
         summary="32 earthquakes",
         data={
             "query": {
-                "start_time_iso": "2026-11-07T11:05:00Z",
-                "end_time_iso": "2026-12-07T11:05:00Z",
+                "location_ref": "japan",
+                "start_time_iso": "2026-11-07T11:05:00+00:00",
+                "end_time_iso": None,
             }
         },
-        metadata=ToolExecutionMetadata(duration_ms=0),
+        metadata=ToolExecutionMetadata(
+            duration_ms=0, fetched_at="2026-12-07T11:05:01+00:00"
+        ),
     )
+    value = state()
+    value.tool_results.append(executed)
+    restored = AgentRunState.from_checkpoint(value.checkpoint()).tool_results[-1]
     follow_up = AgentTemporalScope(
         mode="historical",
         start_time_iso="2026-11-07T11:09:32Z",
@@ -760,10 +767,11 @@ def test_a_completed_task_keeps_the_window_its_query_used() -> None:
     )
 
     assert not same_window(routed, follow_up, tolerance_seconds=900)
-    stored = _applied_window(routed, result)
+    stored = _applied_window(routed, restored)
     assert stored is not None and stored.granularity == "month"
+    assert stored.end_time_iso == "2026-12-07T11:05:01+00:00"
     assert same_window(stored, follow_up, tolerance_seconds=900)
-    assert _applied_window(follow_up, result) == follow_up
+    assert _applied_window(follow_up, restored) == follow_up
 
 
 ###############################################################################
