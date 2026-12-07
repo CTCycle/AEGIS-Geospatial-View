@@ -21,6 +21,7 @@ from server.domain.agent.capability_route import (
     AgentTemporalScope,
     CapabilityRoute,
     CapabilityRouteDecision,
+    ConversationTask,
     GeometryOperationKind,
     RouteObligation,
     names_data_subject,
@@ -1796,29 +1797,40 @@ def _normalize_text_only_coordinate_route(
 def _ranks_retrieved_data(route: CapabilityRoute, active_state: AgentRunState) -> bool:
     """Whether a text ranking asks about data an earlier turn retrieved.
 
-    "Which of those was the deepest?" restates the earlier place, subject and
-    window; a ranking of another subject, place or time needs a new fetch.
+    "Which of those was the deepest?" names no new data and stays on the
+    earlier places, or restates the earlier subject and window. A ranking of
+    another subject, place or time needs a new fetch.
     """
 
     if route.analysis is None or route.analysis.kind != "rank":
         return False
     targets = [ref.strip() for ref in route.target_refs if ref.strip()]
-    return any(
-        task.kind == "data"
-        and task.status == "completed"
-        and bool(task.evidence_refs)
-        and any(
+    names_no_data = not route.capability_queries and not route.explicit_capability_ids
+
+    def same_data(task: ConversationTask) -> bool:
+        if names_no_data:
+            # Without a subject the route can only refer to what was shown; a
+            # window it states must still be of the same kind.
+            requested = route.temporal_scope.mode
+            stored = task.temporal_scope.mode if task.temporal_scope else "none"
+            return requested in {"none", stored}
+        return any(
             same_variable(task.variable, query) for query in route.capability_queries
-        )
-        and all(
-            any(same_target(target, known) for known in task.target_ids)
-            for target in targets
-        )
-        and same_window(
+        ) and same_window(
             task.temporal_scope,
             route.temporal_scope,
             tolerance_seconds=DEFAULT_FRESHNESS_SECONDS,
         )
+
+    return any(
+        task.kind == "data"
+        and task.status == "completed"
+        and bool(task.evidence_refs)
+        and all(
+            any(same_target(target, known) for known in task.target_ids)
+            for target in targets
+        )
+        and same_data(task)
         for task in active_state.prior_tasks
     )
 

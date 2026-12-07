@@ -26,6 +26,7 @@ from server.domain.agent.capability_route import (
     AgentAnalysisIntent,
     AgentPhase,
     AgentRunState,
+    AgentTemporalScope,
     CapabilityRoute,
     ConversationTask,
 )
@@ -1924,15 +1925,20 @@ def test_router_keeps_a_ranking_of_saved_evidence_an_inspection() -> None:
 
 ###############################################################################
 @pytest.mark.parametrize(
-    ("queries", "normalized"),
-    [(["earthquakes"], True), (["rainfall"], False)],
-    ids=["same-data", "other-subject"],
+    ("queries", "target", "normalized"),
+    [
+        ([], "Japan", True),
+        (["earthquakes"], "Japan", False),
+        (["rainfall"], "Japan", False),
+        ([], "Chile", False),
+    ],
+    ids=["names-no-data", "restated-unverified-window", "other-subject", "other-place"],
 )
 def test_router_reads_a_ranking_of_retrieved_data_as_an_inspection(
-    queries: list[str], normalized: bool
+    queries: list[str], target: str, normalized: bool
 ) -> None:
-    # The route model labels the follow-up "rank" rather than
-    # inspect_evidence; the earlier turn's data task still identifies it.
+    # As routed live: the model labels the follow-up "inspect", names no data
+    # and resolves "this month" to bounds the earlier task never stored.
     state = _state()
     state.evidence_refs = ["evidence-quakes"]
     state.prior_tasks = [
@@ -1943,6 +1949,7 @@ def test_router_reads_a_ranking_of_retrieved_data_as_an_inspection(
             status="completed",
             target_ids=["Japan"],
             variable="earthquakes",
+            temporal_scope=AgentTemporalScope(mode="historical", granularity="month"),
             evidence_refs=["evidence-quakes"],
             source_request_id="request-1",
             completed_at=datetime.now(UTC),
@@ -1952,10 +1959,15 @@ def test_router_reads_a_ranking_of_retrieved_data_as_an_inspection(
         _route(
             primary_domain=CapabilityDomain.DATA_RETRIEVAL,
             presentation="text",
-            operation="rank",
+            operation="inspect",
             location_mode="search_area",
             capability_queries=queries,
-            target_refs=["Japan"],
+            target_refs=[target],
+            temporal_scope=AgentTemporalScope(
+                mode="historical",
+                start_time_iso="2026-11-07T11:09:32Z",
+                end_time_iso="2026-12-07T11:09:32Z",
+            ),
             analysis=AgentAnalysisIntent(kind="rank", metric="depth_km", top_k=1),
         ),
         user_message="Which of those was the deepest?",
