@@ -547,7 +547,11 @@ that a source left unapplied keeps the `requested_transform_applied`
 requirement open, and `transform_evidence` stays offered until the records
 are filtered. A city target without a radius binds as its area on sources
 whose `supported_scope_kinds` omit `point` (event catalogs), and as its point
-on point-value sources.
+on point-value sources. A text ranking of results already shown ("which of
+those was the deepest?") is an evidence inspection: it needs no new fetch or
+derived locations. The router also treats a ranking that names no new data
+and stays on an earlier turn's places as one. `inspect_evidence` refuses a
+sort on a field no record has and lists the fields.
 Derived polygons or lines of point evidence (buffers) are drawn as areas, not
 with the source capability's point style. Map recovery on a geometry route
 adds the derived result the geometry obligation accepted.
