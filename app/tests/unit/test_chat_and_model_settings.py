@@ -10,7 +10,11 @@ from server.services.chat.maintenance_service import ChatMaintenanceService
 from server.services.chat.model_library import ChatModelLibraryService
 from server.services.llm.ollama_capability_cache import OllamaToolCapabilityCache
 from types import SimpleNamespace
-from server.services.chat.settings_service import ChatSettingsService
+from server.services.chat.settings_service import (
+    ChatSettingsService,
+    ChatSettingsValidationError,
+)
+from server.repositories.credentials import CredentialRepository
 from server.repositories.model_settings import ModelSettingsRepository
 import pytest
 from typing import Any
@@ -255,6 +259,33 @@ def test_settings_response_reports_credential_health() -> None:
         "openai": {"api_key": "healthy"},
         "google": {"api_key": "unreadable"},
     }
+
+
+###############################################################################
+def test_invalid_credential_update_preserves_previously_active_key(
+    sqlite_backend,
+) -> None:
+    credentials = CredentialRepository(sqlite_backend)
+    credentials.upsert(
+        provider="openai", label="api_key", encrypted_value="readable", key_version=1
+    )
+    service = ChatSettingsService(
+        settings_repo=_SettingsRepo(),
+        credentials_repo=credentials,
+        crypto_service=_Crypto(),
+        model_library_service=SimpleNamespace(normalize_ollama_url=lambda value: value),
+    )
+
+    with pytest.raises(
+        ChatSettingsValidationError, match="Unsupported credential label"
+    ):
+        service.update_settings(
+            ModelSettingsUpdateRequest(
+                credentials={"openai": {"api_key": ""}, "google": {"unknown": "dummy"}}
+            )
+        )
+
+    assert credentials.get_active(provider="openai", label="api_key") is not None
 
 
 # --- test_llm_settings_repository.py ---

@@ -7,6 +7,7 @@ import asyncio
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from server.api.chat import get_chat_runtime, router, get_models, pull_ollama_model
+from server.app import create_app
 from server.common.paths import CHAT_TURN_ROUTE, FASTAPI_API_PREFIX
 from server.contracts.chat import (
     ChatOperationResult,
@@ -85,6 +86,28 @@ def test_chat_settings_update_uses_patch_semantics() -> None:
 
     assert "patch" in settings_path
     assert "put" not in settings_path
+
+
+###############################################################################
+def test_http_validation_error_omits_submitted_settings_values() -> None:
+    application = create_app()
+    application.dependency_overrides[get_chat_runtime] = lambda: object()
+
+    response = TestClient(application).patch(
+        "/api/chat/settings",
+        json={"openai_base_url": "dummy-invalid-setting-value"},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": [
+            {
+                "type": "value_error",
+                "loc": ["body", "openai_base_url"],
+                "msg": "Value error, Base URL must start with http:// or https://",
+            }
+        ]
+    }
 
 
 ###############################################################################

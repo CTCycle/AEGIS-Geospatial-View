@@ -273,11 +273,13 @@ class ChatSettingsService:
             )
         for provider, labels in payload.credentials.items():
             self._require_canonical_credential_provider(provider)
-            for label, raw_value in labels.items():
+            for label in labels:
                 if label != "api_key":
                     raise ChatSettingsValidationError(
                         f"Unsupported credential label '{label}' for '{provider}'."
                     )
+        for provider, labels in payload.credentials.items():
+            for label, raw_value in labels.items():
                 if not raw_value.strip():
                     self.credentials_repo.deactivate(provider=provider, label=label)
                     continue

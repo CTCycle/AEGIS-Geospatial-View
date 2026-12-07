@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 # Configure application logging before importing modules that may emit startup
@@ -65,6 +66,21 @@ from server.services.database_runtime import (
 ###############################################################################
 def health_check() -> dict[str, str]:
     return {"status": "ok"}
+
+
+###############################################################################
+async def _request_validation_error(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    # Request data may contain a credential, chat message, or image.
+    details = [
+        {"type": error["type"], "loc": error["loc"], "msg": error["msg"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": details},
+    )
 
 
 ###############################################################################
@@ -345,6 +361,7 @@ def create_app() -> FastAPI:
         version=AEGIS_VERSION,
         lifespan=app_lifespan,
     )
+    application.exception_handler(RequestValidationError)(_request_validation_error)
     application.add_middleware(
         DatabaseRuntimeGateMiddleware,
         state=application.state,
