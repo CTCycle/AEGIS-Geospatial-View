@@ -1309,7 +1309,15 @@ def _response_summary(
         kind = str(payload.get("kind"))
         summary["kind"] = kind
         hourly = payload.get("hourlyForecast")
-        if is_json_array(hourly):
+        # A current-conditions request needs the sampled values above. Offering
+        # later hours alongside them lets synthesis answer with a future value.
+        current_weather = (
+            kind == "weather_forecast"
+            and request is not None
+            and request.temporal_mode == "current"
+            and not is_json_object(window_summary)
+        )
+        if is_json_array(hourly) and not current_weather:
             requested = _requested_attributes(request)
             base_fields = (
                 (

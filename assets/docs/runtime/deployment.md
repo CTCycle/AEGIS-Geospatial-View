@@ -1,6 +1,6 @@
 # Deployment
 
-Last updated: 2026-10-22
+Last updated: 2026-12-07
 
 ## Backend persistence
 
@@ -38,6 +38,10 @@ data directory only after the original has been safely copied.
 - active run execution occurs in the backend process; run state and event
   history are persisted in SQLite;
 - cancellation is cooperative;
+- the supported deployment is a trusted local workstation with a loopback
+  listener and a same-origin browser. HTTP routes do not implement a general
+  multi-user authentication layer. The realtime WebSocket checks the origin
+  and negotiates the application subprotocol;
 - external data sources influence runtime reliability based on network and
   credential state;
 - a load-balanced deployment is outside the supported single-process runtime

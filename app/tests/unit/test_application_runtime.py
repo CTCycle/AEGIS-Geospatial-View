@@ -1088,7 +1088,7 @@ def test_all_tooling_resolves_disposable_state_under_canonical_cache_root() -> N
     assert "$LegacyCache" not in launcher
     assert "$LegacyUvCache" not in launcher
     assert (
-        "ValidateSet('Launch', 'ClearCache', 'RemoveLogs', 'Uninstall', 'RemoveAllData')"
+        "ValidateSet('Launch', 'ClearCache', 'RemoveLogs', 'Uninstall', 'RemoveAllData', 'KillApplicationProcesses')"
         in launcher
     )
     assert "Clear-ApplicationCache" in launcher

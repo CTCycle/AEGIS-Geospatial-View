@@ -1,6 +1,6 @@
 # Startup
 
-Last updated: 2026-11-05
+Last updated: 2026-12-07
 
 ## Local Development Via Launcher
 
@@ -22,6 +22,11 @@ cache. Locked or inaccessible paths are reported and cause a non-zero exit.
 Direct cleanup actions require an interactive confirmation or `-ConfirmRemoval`
 after reviewing their `-WhatIf` preview; menu actions continue to ask for
 confirmation.
+
+To stop leftover AEGIS processes (backend, test runs, and tooling started from this
+repository), choose **Kill all application processes** in the menu or run
+`.\setup_and_maintenance.ps1 -Action KillApplicationProcesses`. It lists the matching
+processes and asks for confirmation; `-WhatIf` only lists them.
 
 The batch launcher starts the application directly and runs the same first-run setup before opening the browser. Run pwsh .\setup_and_maintenance.ps1 to open the setup and maintenance menu. If `settings/.env` is missing, the launcher reads
 `settings/.env.example` for its first-run process settings and the application
@@ -99,10 +104,12 @@ receives the interrupt, and runs its normal shutdown; the launcher waits up to
 exits on its own is reported with its exit code. `UI_HOST` and `UI_PORT` apply
 only to the Angular dev server.
 
-Direct launch validates Python runtime dependencies and a content fingerprint for
-frontend dependencies. It synchronizes dependencies only when that state is
-missing or stale, then checks a separate production-build fingerprint. The
-build marker records sorted SHA-256 input and output hashes plus the Node
+Direct launch checks the Python runtime version and compares the installed
+backend dependencies with `uv.lock` using an offline check. It uses a content
+fingerprint for frontend dependencies. If either dependency check fails, the
+launcher synchronizes the backend with `uv sync --locked` and installs the
+locked frontend dependencies. It then checks a separate production-build
+fingerprint. The build marker records sorted SHA-256 input and output hashes plus the Node
 version; a missing or stale build is rebuilt, while a current build is reused.
 The build fingerprint excludes test-only source, E2E fixtures, proxy settings,
 Karma configuration, and backend or documentation changes. Dependency and

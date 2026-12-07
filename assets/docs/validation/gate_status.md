@@ -1,6 +1,87 @@
 # Native Agent Validation Gate Ledger
 
-Last updated: 2026-11-06
+Last updated: 2026-12-07
+
+## 2026-12-07 pre-release audit (`develop@84523a3b`)
+
+**NO-GO.** The audit used the Windows venv, a disposable SQLite database, the
+production Angular bundle served by FastAPI on loopback, Chromium, and the
+installed Ollama model `qwen3.5:2b`. Controlled browser fixtures and direct
+provider samples have distinct limits. The baseline
+[hosted CI run](https://github.com/CTCycle/AEGIS-Geospatial-View/actions/runs/47814225765)
+failed on ten strict Pyright diagnostics. The local fix cleared those
+diagnostics. Hosted status belongs to the original commit.
+
+| Severity | Reproduction and expected behavior | Observed result and disposition |
+| --- | --- | --- |
+| Critical dependency advisory | Load a third-party MapLibre basemap style with its source attribution. The attribution surface needs the patched sanitizer. | Locked MapLibre 4.7.1 was in the affected range of [CVE-2026-85061](https://github.com/advisories/GHSA-jrc7-96c5-q579). Upgraded to 5.24.1 and adopted its canvas context option. Live OpenStreetMap and marker rendering, build, type check and 359 Karma tests passed. |
+| High | In a new chat ask for one marker at latitude 41.8902, longitude 12.4922 on OpenStreetMap with no data overlays. A successful answer requires a visible marker. | The baseline fallback stored no route target, sent only `set_viewport` and completed with zero overlays while claiming a single marker. The fixed fallback carries the stated target. Browser replay completed with one visible marker, correct coordinates and OpenStreetMap attribution. |
+| High | Ask for USGS M7+ earthquakes near Noto Peninsula, Japan, January 1–2, 2024. The day range should reach provider selection as dates. | The location tool rejected “2, 2024” as a coordinate. The fixed replay reaches geographic resolution and asks for a more specific target. The AEGIS USGS adapter independently returned the M7.5 Noto event. |
+| High | Request NYC tract boundaries over `[-74.1, 40.6, -73.7, 40.9]`. Disclose a result that reaches the server cap. | The adapter reported 2,000 records without truncation while upstream counted 2,464. The patch returns partial coverage and a warning. A live replay returned the bounded polygon set in 6.37 s with the warning. |
+| High | Send an invalid settings document or a credential map with an invalid entry after a valid one. Expect a safe validation error and zero credential writes. | The baseline reflected rejected input in HTTP 422 responses and the settings service could change an earlier credential before returning a client error. Regressions cover redaction and validation before writes. The HTTP redaction was also verified over loopback. |
+| Medium | Compare the deterministic map canvas and layer panel with their committed Chromium baselines. | Stable run: 3,512 canvas and 8,860 page pixels exceeded the configured tolerance. The map points, controls and attribution were still visibly present. The same deltas occurred across the MapLibre update. The baselines and tolerance were preserved. |
+| Medium | Repeat the same geocoding query through the standalone Nominatim adapter. A fresh cached result should avoid another provider request. | The adapter had written fresh entries without reading them. The fix and regression include cached empty responses. |
+
+### Provider and quality gates
+
+- The credential-inclusive smoke matched all 35 registered providers in 41.5 s
+  (19 pass, 2 fail, 14 skip). Some passes establish only an empty or descriptor
+  response. The strict production catalog audit checked 94 entries with zero
+  warnings or errors. Credentialed and configured sources require an
+  appropriately provisioned run.
+- Independent upstream controls returned Overpass HTTP 502, EEA WMS HTTP 503,
+  and a GDACS read timeout after 16.71 s. Overpass and GDACS also failed the
+  adapter smoke deadline. ESA advertised the configured WorldCover layer.
+  Eurostat returned 433.6 persons/km² for Lombardia in 2023. The AEGIS USGS
+  adapter returned one historical M7.5 event at 137.271°E, 37.4874°N and
+  10 km depth with the historical time and minimum-magnitude filters applied.
+- Build and frontend-state tests passed (19/19), as did TypeScript, Ruff,
+  strict Pyright, the SQLite migration checks and OpenAPI parity. The stable
+  controlled browser run had 33 passed, 2 failed and 1 skipped. An earlier
+  browser run overlapped the writing of `dist` and has contaminated results.
+- npm re-audit cleared the critical MapLibre entry. Nine production package
+  findings remained (two high and seven moderate), including Angular Router
+  SSR advisories for a browser-only SPA and transitive Zod. The Python lock
+  updates Certifi and Pillow. Open dependency advisories still require
+  applicability and upgrade review.
+
+### Runtime and architecture
+
+- The native loop, typed tool boundary, persisted run lifecycle and browser
+  render acknowledgement give the workflow observable checkpoints. The loop
+  and route normalizer remain large and mix policy, interpretation and
+  recovery. The legacy NDJSON wording in the run service should be reconciled
+  with the mounted WebSocket transport. Dependency candidates without direct
+  imports include Folium, tqdm, tenacity and Angular animations. Check build
+  and optional-runtime use before removing them.
+- All 26 one-shot HTTP assertions passed, including six concurrent creation
+  requests with separate conversation reloads and invalid input, missing
+  resource and contract responses. In a 25-request warm loopback sample, median
+  and p95 were 4.1/7.0 ms for health, 37.6/55.0 ms for conversation listing and
+  80.6/93.4 ms for catalog. A catalog read transferred 555,234 bytes
+  uncompressed. In a separate 40-read sample the server used 1.95 CPU seconds
+  over 2.81 s and working set grew by 1.1 MiB. This short run cannot establish
+  a memory trend. The patched Angular build took 17.94 s and produced 1.76 MB
+  initial raw assets, about 404 kB estimated over the wire.
+- Browser navigation reached Search, Geodata and all eight Settings panels.
+  Geodata showed 94 entries and returned 15 NASA layers with the Layers filter.
+  A 390 px viewport shows the desktop-only gate. Keyboard and browser
+  accessibility checks are representative, with assistive technology still
+  unverified. Screenshots, trace and browser XML are under the ignored
+  `assets/QA/pre-release-20261207-84523a3b/` evidence folder.
+
+### Release gates still open
+
+- Run hosted CI on the exact candidate and reproduce the visual checks with
+  the reference browser and rendering environment.
+- Complete live workflow replay on supported model lanes, including named-place
+  disambiguation, Paris/Louvre refinement, POI, hazards, socioeconomic data,
+  multiple layers and data sources, and provider-failure handling. A public
+  endpoint response alone does not close these gates.
+- Exercise credentialed providers, representative live raster and vector
+  layers, camera and transit, long sessions and sustained resource use.
+  Validate the Windows delivery path and configuration on a clean machine.
+  This audit used defensive code review and benign negative-path tests.
 
 ## 2026-11-06 agent-loop reliability re-run after remediation R11 (`develop@cf6447ec`)
 

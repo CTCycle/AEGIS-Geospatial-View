@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('Launch', 'ClearCache', 'RemoveLogs', 'Uninstall', 'RemoveAllData')]
+    [ValidateSet('Launch', 'ClearCache', 'RemoveLogs', 'Uninstall', 'RemoveAllData', 'KillApplicationProcesses')]
     [string]$Action,
     [switch]$Launch,
     [switch]$WhatIf,
@@ -496,7 +496,7 @@ function Sync-Dependencies {
 
     Write-Status STEP 'Installing Python dependencies with uv'
     Ensure-VirtualEnvironment
-    $uvArguments = @('sync', '--python', $PythonExe, '--no-install-project')
+    $uvArguments = @('sync', '--locked', '--python', $PythonExe, '--no-install-project')
     if ($InstallationType -eq 'Development') {
         $uvArguments += '--all-extras'
     }
@@ -611,6 +611,7 @@ function Test-LaunchDependenciesReady {
 
     if (-not (Test-Path -LiteralPath $NodeExe) -or
         -not (Test-Path -LiteralPath $NpmCmd) -or
+        -not (Test-Path -LiteralPath $UvExe) -or
         -not (Test-Path -LiteralPath $venvPython) -or
         -not (Test-Path -LiteralPath $backendEntrypoint) -or
         -not (Test-Path -LiteralPath $frontendPackage) -or
@@ -626,7 +627,9 @@ function Test-LaunchDependenciesReady {
     & $venvPython -c $pythonCheck *> $null
     if ($LASTEXITCODE -ne 0) { return $false }
 
-    return $true
+    # Keep launch fast and read-only when the locked production dependencies are present.
+    & $UvExe sync --project $ServerDir --check --locked --no-install-project --inexact --offline --no-python-downloads --no-progress *> $null
+    return ($LASTEXITCODE -eq 0)
 }
 
 function Get-PortListenerPids {
@@ -1844,10 +1847,10 @@ function Invoke-CleanupTargets {
     return [pscustomobject]@{ Removed = $removed; Skipped = $skipped; Failed = $failed }
 }
 
-function Assert-NoActiveAegisProcesses {
+function Get-ActiveAegisProcesses {
     try { $processes = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop) }
-    catch { throw "Unable to verify AEGIS process state; cleanup was cancelled. $($_.Exception.Message)" }
-    $active = @(
+    catch { throw "Unable to verify AEGIS process state; no changes were made. $($_.Exception.Message)" }
+    return @(
         $processes | Where-Object {
             $_.ProcessId -ne $PID -and
                 ($_.Name -in @('python.exe', 'node.exe')) -and
@@ -1855,10 +1858,42 @@ function Assert-NoActiveAegisProcesses {
                     ([string]$_.CommandLine).IndexOf($RootDir, [StringComparison]::OrdinalIgnoreCase) -ge 0)
         }
     )
+}
+
+function Assert-NoActiveAegisProcesses {
+    $active = @(Get-ActiveAegisProcesses)
     if ($active.Count -gt 0) {
         $details = @($active | ForEach-Object { "PID $($_.ProcessId) $($_.Name)" }) -join ', '
         throw "AEGIS-owned processes are still running ($details). Stop the application or test process before cleanup. No processes were terminated."
     }
+}
+
+function Stop-ApplicationProcesses {
+    $active = @(Get-ActiveAegisProcesses)
+    if ($active.Count -eq 0) {
+        Write-Status INFO 'No AEGIS application processes were found.'
+        return
+    }
+    foreach ($process in $active) {
+        Write-Host "  PID $($process.ProcessId) $($process.Name)"
+    }
+    if ($WhatIf) { return }
+    if (-not $ConfirmRemoval -and -not (Confirm-DestructiveAction 'stop the listed application process trees')) { return }
+
+    # Re-read after the prompt so a reused PID is never terminated.
+    foreach ($process in @(Get-ActiveAegisProcesses)) {
+        # A child may already be gone with its parent's tree; the recheck below is authoritative.
+        & taskkill.exe /PID $process.ProcessId /T /F *> $null
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    while (@(Get-ActiveAegisProcesses).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+    }
+    $remaining = @(Get-ActiveAegisProcesses)
+    if ($remaining.Count -gt 0) {
+        throw "AEGIS processes are still running after 20 seconds: PID $($remaining.ProcessId -join ', ')."
+    }
+    Write-Status SUCCESS 'All AEGIS application processes are stopped.'
 }
 
 function Clear-ApplicationCache {
@@ -1944,6 +1979,7 @@ function Get-LauncherMenuEntries {
         [pscustomobject]@{ Section = 'DATA & MAINTENANCE'; Label = 'Clear cache'; Description = 'Remove caches and generated frontend output'; Key = 'Cache'; Destructive = $true }
         [pscustomobject]@{ Section = 'DATA & MAINTENANCE'; Label = 'Remove all data'; Description = 'Delete user-generated data'; Key = 'AllData'; Destructive = $true }
         [pscustomobject]@{ Section = 'DATA & MAINTENANCE'; Label = 'Uninstall application'; Description = 'Remove local runtimes, dependencies, caches, builds, and logs'; Key = 'Uninstall'; Destructive = $true }
+        [pscustomobject]@{ Section = 'DATA & MAINTENANCE'; Label = 'Kill all application processes'; Description = 'Stop backend, tests, and tooling'; Key = 'Kill'; Destructive = $true }
         [pscustomobject]@{ Section = 'EXIT'; Label = 'Exit'; Description = 'Close launcher'; Key = 'Exit'; Destructive = $false }
     )
 }
@@ -2025,19 +2061,21 @@ if ($Action -eq 'ClearCache') {
     }
 }
 
-if ($Action -in @('RemoveLogs', 'Uninstall', 'RemoveAllData')) {
+if ($Action -in @('RemoveLogs', 'Uninstall', 'RemoveAllData', 'KillApplicationProcesses')) {
     try {
         $selectedAction = $Action
         $actionName = switch ($Action) {
             'RemoveLogs' { 'Remove application logs' }
             'Uninstall' { 'Uninstall application' }
             'RemoveAllData' { 'Remove all application data' }
+            'KillApplicationProcesses' { 'Kill all application processes' }
         }
         Invoke-TrackedLauncherAction -Name $actionName -Action {
             switch ($selectedAction) {
                 'RemoveLogs' { Remove-ApplicationLogs }
                 'Uninstall' { Uninstall-Application }
                 'RemoveAllData' { Invoke-RemoveAllData }
+                'KillApplicationProcesses' { Stop-ApplicationProcesses }
             }
         }
         exit 0
@@ -2083,6 +2121,7 @@ while ($true) {
                 'Cache' { Clear-ApplicationCache }
                 'AllData' { Invoke-RemoveAllData }
                 'Uninstall' { Uninstall-Application }
+                'Kill' { Stop-ApplicationProcesses }
             }
         }
     }

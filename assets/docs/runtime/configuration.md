@@ -1,12 +1,13 @@
 # Configuration
 
-Last updated: 2026-11-03
+Last updated: 2026-12-07
 
 ## Environment file
 
-The primary runtime environment file is `settings/.env`. If it is missing,
-startup creates it from `settings/.env.example`; an existing file is never
-overwritten. The generated file remains local.
+The checkout ships bootstrap defaults in `settings/.env`. Startup restores a
+missing file from `settings/.env.example` and preserves an existing file.
+Use process-level overrides where documented and configure provider credentials
+through Settings so they are stored in the runtime credential store.
 
 Common keys include:
 
