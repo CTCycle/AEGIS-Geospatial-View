@@ -4,6 +4,7 @@ param(
     [ValidateSet('Launch', 'ClearCache', 'RemoveLogs', 'Uninstall', 'RemoveAllData', 'KillApplicationProcesses')]
     [string]$Action,
     [switch]$Launch,
+    [switch]$RebuildFrontend,
     [switch]$WhatIf,
     [switch]$ConfirmRemoval
 )
@@ -386,6 +387,14 @@ function Ensure-NodeRuntime {
     New-Item -ItemType Directory -Path $RuntimesDir, $NodeDir -Force | Out-Null
 
     Write-Status STEP 'Installing Node.js (portable)'
+    if (Test-Path -LiteralPath $NodeExe) {
+        $installedNodeVersion = ([string](& $NodeExe --version 2>$null)).Trim()
+        if ($installedNodeVersion -ne "v$NodeVersion") {
+            # A stale runtime would keep failing the dependency state and reinstall on every launch.
+            Write-Status INFO "Replacing portable Node.js $installedNodeVersion with v$NodeVersion"
+            [void](Remove-LauncherPath -Path $NodeDir -AllowedRoot $RuntimesDir -KeepRoot -Activity 'AEGIS: replace Node.js runtime' -Strict)
+        }
+    }
     if (-not (Test-Path -LiteralPath $NodeExe)) {
         Write-Status INFO "Downloading $NodeArchiveUri"
         Invoke-DownloadAndExtract -Uri $NodeArchiveUri -ArchivePath (Join-Path $NodeDir $NodeArchiveName) -DestinationPath $NodeDir
@@ -491,26 +500,40 @@ function Sync-Dependencies {
     param(
         [bool]$BuildFrontend = $false,
         [ValidateSet('Standard', 'Development')]
-        [string]$InstallationType = 'Standard'
+        [string]$InstallationType = 'Standard',
+        [switch]$SkipBackend,
+        [switch]$SkipFrontend
     )
 
-    Write-Status STEP 'Installing Python dependencies with uv'
-    Ensure-VirtualEnvironment
-    $uvArguments = @('sync', '--locked', '--python', $PythonExe, '--no-install-project')
-    if ($InstallationType -eq 'Development') {
-        $uvArguments += '--all-extras'
-    }
-    Push-Location $ServerDir
-    try {
-        & $UvExe @uvArguments
-        if ($LASTEXITCODE -ne 0) {
-            throw "uv sync failed with exit code $LASTEXITCODE."
+    if (-not $SkipBackend) {
+        Write-Status STEP 'Installing Python dependencies with uv'
+        Ensure-VirtualEnvironment
+        $uvArguments = @('sync', '--locked', '--python', $PythonExe, '--no-install-project')
+        if ($InstallationType -eq 'Development') {
+            $uvArguments += '--all-extras'
+        }
+        Push-Location $ServerDir
+        try {
+            & $UvExe @uvArguments
+            if ($LASTEXITCODE -ne 0) {
+                throw "uv sync failed with exit code $LASTEXITCODE."
+            }
+        }
+        finally {
+            Pop-Location
         }
     }
-    finally {
-        Pop-Location
+
+    if (-not $SkipFrontend) {
+        Sync-FrontendDependencies
     }
 
+    if ($BuildFrontend) {
+        Build-Frontend
+    }
+}
+
+function Sync-FrontendDependencies {
     Write-Status STEP 'Installing frontend dependencies'
     Invoke-FrontendStateCommand -Command 'invalidate-dependencies'
     Push-Location $ClientDir
@@ -529,10 +552,6 @@ function Sync-Dependencies {
     finally {
         Pop-Location
     }
-
-    if ($BuildFrontend) {
-        Build-Frontend
-    }
 }
 
 # -----------------------------------------------------------------------------
@@ -542,6 +561,9 @@ function Invoke-RebuildFrontend {
     Import-EnvironmentFile
     Set-LauncherEnvironment
     Ensure-NodeRuntime
+    if (-not (Test-FrontendDependenciesReady)) {
+        Sync-FrontendDependencies
+    }
     Build-Frontend
     Write-Status SUCCESS 'Frontend rebuilt successfully.'
 }
@@ -586,6 +608,13 @@ function Get-FrontendBuildState {
 }
 
 function Ensure-FrontendBuildCurrent {
+    param([switch]$Force)
+
+    if ($Force) {
+        Write-Status STEP 'Frontend rebuild requested; rebuilding.'
+        Build-Frontend
+        return
+    }
     $state = Get-FrontendBuildState
     switch ($state) {
         'Current' {
@@ -599,30 +628,31 @@ function Ensure-FrontendBuildCurrent {
     }
 }
 
-function Test-LaunchDependenciesReady {
-    $frontendPackage = Join-Path $ClientDir 'package.json'
-    $frontendLock = Join-Path $ClientDir 'package-lock.json'
+function Test-FrontendDependenciesReady {
     $frontendModules = Join-Path $ClientDir 'node_modules'
-    $frontendInstallState = Join-Path $frontendModules '.package-lock.json'
-    $frontendDependencyMarker = Join-Path $frontendModules '.aegis-dependency-state.json'
-    $frontendRunner = Join-Path $frontendModules '@angular/cli/bin/ng.js'
+    foreach ($path in @(
+            $NodeExe,
+            $NpmCmd,
+            (Join-Path $ClientDir 'package.json'),
+            (Join-Path $ClientDir 'package-lock.json'),
+            (Join-Path $frontendModules '.package-lock.json'),
+            (Join-Path $frontendModules '.aegis-dependency-state.json'),
+            (Join-Path $frontendModules '@angular/cli/bin/ng.js'))) {
+        if (-not (Test-Path -LiteralPath $path)) { return $false }
+    }
+    return (Get-FrontendDependencyState) -eq 'Current'
+}
+
+function Test-BackendDependenciesReady {
     $backendEntrypoint = Join-Path $ServerDir 'app.py'
     $venvPython = Join-Path $VenvDir 'Scripts\python.exe'
 
-    if (-not (Test-Path -LiteralPath $NodeExe) -or
-        -not (Test-Path -LiteralPath $NpmCmd) -or
-        -not (Test-Path -LiteralPath $UvExe) -or
+    if (-not (Test-Path -LiteralPath $UvExe) -or
         -not (Test-Path -LiteralPath $venvPython) -or
-        -not (Test-Path -LiteralPath $backendEntrypoint) -or
-        -not (Test-Path -LiteralPath $frontendPackage) -or
-        -not (Test-Path -LiteralPath $frontendLock) -or
-        -not (Test-Path -LiteralPath $frontendInstallState) -or
-        -not (Test-Path -LiteralPath $frontendDependencyMarker) -or
-        -not (Test-Path -LiteralPath $frontendRunner)) {
+        -not (Test-Path -LiteralPath $backendEntrypoint)) {
         return $false
     }
 
-    if ((Get-FrontendDependencyState) -ne 'Current') { return $false }
     $pythonCheck = "import sys; import alembic, fastapi, filelock, uvicorn; assert tuple(sys.version_info[:3]) == ($($PythonVersion.Replace('.', ', ')))"
     & $venvPython -c $pythonCheck *> $null
     if ($LASTEXITCODE -ne 0) { return $false }
@@ -910,10 +940,15 @@ function Invoke-LaunchApplication {
 
     $dependencySetupStarted = $launchStopwatch.ElapsedMilliseconds
     try {
-        if (-not (Test-LaunchDependenciesReady)) {
-            Write-Status STEP 'Required application environments or frontend dependencies are missing or stale; installing dependencies.'
+        # Repair only the side that is stale: a lockfile change must not trigger uv sync, and vice versa.
+        $backendReady = Test-BackendDependenciesReady
+        $frontendReady = Test-FrontendDependenciesReady
+        if (-not ($backendReady -and $frontendReady)) {
+            $staleSides = @(@{ Backend = $backendReady; Frontend = $frontendReady }.GetEnumerator() |
+                Where-Object { -not $_.Value } | ForEach-Object { $_.Key.ToLowerInvariant() } | Sort-Object)
+            Write-Status STEP "Required $($staleSides -join ' and ') dependencies are missing or stale; installing them."
             Ensure-PortableRuntimes
-            Sync-Dependencies -BuildFrontend $false -InstallationType 'Standard'
+            Sync-Dependencies -BuildFrontend $false -InstallationType 'Standard' -SkipBackend:$backendReady -SkipFrontend:$frontendReady
         }
         else {
             Write-Status OK 'Application environments and frontend dependencies are ready; skipped dependency installation.'
@@ -925,7 +960,7 @@ function Invoke-LaunchApplication {
 
     $frontendBuildStarted = $launchStopwatch.ElapsedMilliseconds
     try {
-        Ensure-FrontendBuildCurrent
+        Ensure-FrontendBuildCurrent -Force:$RebuildFrontend
     }
     finally {
         Write-LaunchTiming -Phase 'Frontend production build check' -ElapsedMilliseconds ($launchStopwatch.ElapsedMilliseconds - $frontendBuildStarted)
@@ -2030,6 +2065,11 @@ function Show-LauncherMenu {
     Write-MenuRule
     Write-Host ''
     return $entries
+}
+
+if ($RebuildFrontend -and -not ($Launch -or $Action -eq 'Launch')) {
+    Write-Status FATAL 'Use -RebuildFrontend together with -Launch.'
+    exit 2
 }
 
 if ($Launch -or $Action -eq 'Launch') {

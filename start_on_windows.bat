@@ -4,6 +4,6 @@ if errorlevel 1 (
   echo PowerShell 7 with pwsh.exe is required to run AEGIS.
   exit /b 1
 )
-pwsh.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup_and_maintenance.ps1" -Launch
+pwsh.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup_and_maintenance.ps1" -Launch %*
 set "LAUNCHER_EXIT_CODE=%ERRORLEVEL%"
 exit /b %LAUNCHER_EXIT_CODE%
