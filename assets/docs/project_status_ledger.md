@@ -23,6 +23,29 @@ Seconds measure persisted creation through completion, including render acknowle
 - [Three Ticino markers](../QA/loop-1212/zpin.png), a 21.6 km distance, Springfield clarification, invalid coordinates and refusal to predict earthquakes behaved appropriately. Overpass blocked hospitals and rail. The hospital follow-up kept 15 km but repeated a limitation warning. EV charging lacked credentials or snapshot. Of 43 presentations, 19 reached ready, 18 needed no map and six reported failure, including two unsupported predictions. Five of 49 provider executions failed, including two timeouts. Render readiness alone missed the original geometry error.
 - Final backend suite passed 1,861 tests with three warnings. Changed backend source passed Ruff and strict Pyright. Client tests passed 359 specs. Controlled Chromium passed 14 checks plus a repeated ready case, including map faults, viewport and visual baselines. Marker visibility, opacity and popup content were exercised. Chrome 159 differed cosmetically from both visual baselines matched by Headless Shell 1234. Live lines, every legend and scale, alternate models and the full catalog remain unverified. This evaluation does not clear the previous release gate.
 
+**Remaining-limits follow-up (2026-12-12, `d25c2a1f`–`7d8eb903`).** Each limitation above had an in-app cause, now fixed:
+- Overpass fails over from `overpass-api.de` to the kumi.systems and private.coffee mirrors (`fallback_urls`) within the provider timeout, and raises only after every instance fails. A rejected query is not retried on a mirror.
+- EV-charging requests now shortlist the keyless Overpass `charging_station` category when Open Charge Map has no key.
+- A model-written "Not completed:" paragraph is replaced by the verified note instead of being repeated.
+- Provider failures name the source ("The Overpass POI Amenities source is temporarily unavailable after 3 attempts") without the internal `failure class` suffix.
+- Marker labels and count claims no longer treat the digits in "PM2.5"/"NO2" or clock times as values or counts. "A graduated PM2.5 layer" had replaced a correct answer with the template summary.
+- Result feature-bbox bounds count as known latitudes and longitudes, and a range such as "37.25–46.94°E" applies its hemisphere to both values. The check rejects latitudes labelled east.
+- A ranking of the named places themselves ("Compare Milan and Turin…") is complete once every place has its own single value. It no longer ends with "no result locations were derived". The same source may now run once per place.
+- Capability failures reported as internal errors now log their cause.
+
+Results:
+- **Tests:** 1,866 backend tests pass; the two known environment failures remain (cache root, launcher). Ruff and strict Pyright are clean. `app/shared/openapi.json` was regenerated for `fallback_urls`.
+- **Live DeepSeek V4.1 Flash, headless Chromium** ([metrics](../QA/loop-1212b/metrics.json)): input tokens on the matched turns are unchanged or lower. PM2.5 used 52,455 → 51,848 tokens and Rome solar 88,931 → 58,596. EV now spends more (23,869 → 44,825) because it actually queries Overpass. Wall time varied with provider latency: PM2.5 24.2 → 30.4 s, Italy quakes 18.0 → 24.3 s, buffer 15.8 → 16.4 s, Bellinzona hospitals 50.1 → 38.7 s. The [PM2.5 answer](../QA/loop-1212b/pm25.png) keeps its measurement times, with no annotation retry.
+- **Overpass:** `overpass-api.de` hung, and both mirrors answered HTTP 200 with an HTML `runtime error … osm3s_osm_base` page. Hospitals, rail and EV therefore still failed, now with one clean limitation note each.
+- **Keyless catalog validator:** 19 passed, 2 failed (Overpass on all instances, GDACS timeout) and 14 skipped.
+- **Ollama `qwen3.5:2b`:** PM2.5 failed after repeated invalid tool calls. "This week" became a 24-hour window. The [Lausanne buffer](../QA/loop-1212b/ollama-buffer.png) buffered the Vaud ADM1 polygon (5,492 km²) and was accepted as "around the centre".
+
+Open:
+- A buffer "around the centre" of a place is not held to the resolved point.
+- The fallback evidence summary prints `pm2_5` as "pm2 5".
+- Small local models remain unreliable.
+- GDACS and Overpass availability, and the Open Charge Map key, are external.
+
 **Pre-release audit (2026-12-07, baseline `develop@84523a3b`) — NO-GO.**
 The audit reproduced a false claim that a coordinate marker had rendered and a calendar range misread as coordinates. The marker replay now renders one correctly positioned point and the date replay reaches location resolution. Additional fixes redact rejected HTTP inputs, prevalidate credential updates, make Census truncation visible, reuse fresh Nominatim responses, restore strict Pyright, and update vulnerable dependencies. Provider smoke passed 19 of 35 cases, failed 2 and skipped 14. Hosted CI failed on the baseline, and two browser visual comparisons on the audit host still differ from the committed baselines. Live release gates and evidence are recorded in the [validation gate ledger](validation/gate_status.md#2026-12-07-pre-release-audit-develop84523a3b).
 
