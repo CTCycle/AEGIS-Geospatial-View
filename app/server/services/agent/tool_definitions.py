@@ -235,7 +235,7 @@ class InspectEvidenceInput(StrictToolInput):
         default=None,
         min_length=1,
         max_length=200,
-        description="Rank records by this field.",
+        description="Rank records by an exact record_fields name, including any unit suffix.",
     )
     descending: bool = Field(
         default=True,

@@ -376,7 +376,11 @@ class FakeCapabilityRegistry:
 
     # -------------------------------------------------------------------------
     def get_capability(self, capability_id: str) -> dict[str, object] | None:
-        return self.manifest if capability_id == "places:hospitals" else None
+        return (
+            self.manifest
+            if self.manifest and capability_id == self.manifest["id"]
+            else None
+        )
 
 
 ###############################################################################
@@ -552,6 +556,7 @@ def test_feature_summary_exposes_bounded_preview_to_model() -> None:
     assert summary["feature_count"] == 12
     assert summary["feature_preview_truncated"] is True
     assert isinstance(observation.result, dict)
+    assert "latitude" in observation.result["record_fields"]
     preview = observation.result["feature_preview"]
     assert isinstance(preview, list)
     assert len(preview) == 10
@@ -784,6 +789,42 @@ def test_current_summary_keeps_the_sample_separate_from_future_hours(
     assert summary["observations"] == {variable: 10.3}
     assert summary["observation_time"] == "2026-12-07T13:15:00+01:00"
     assert "hourly_forecast" not in summary
+
+
+###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "lon, lat, radius, expected",
+    [
+        (8.5, 47.3, None, True),
+        (47.3, 8.5, None, False),
+        (8.6, 47.3, None, False),
+        (8.5, 47.3, 500, False),
+    ],
+)
+async def test_point_metadata_verifies_only_the_resolved_site(
+    lon: float, lat: float, radius: int | None, expected: bool
+) -> None:
+    response = ProviderResponse(
+        capability_id="pvgis_solar",
+        provider_id="pvgis",
+        result_type="metadata",
+        payload={"latitude": lat, "longitude": lon, "yearlyKwhPerKwpEstimate": 1100},
+    )
+    result = await _service(
+        FakeProviderRegistry(response),
+        manifest={"id": "pvgis_solar", "provider": "pvgis"},
+    ).execute_capability(
+        ExecuteCapabilityInput(
+            capability_id="pvgis_solar",
+            location_ref="zurich",
+            bbox=[8, 47, 9, 48],
+            radius_m=radius,
+        ),
+        ToolExecutionContext(conversation_id="conversation-1"),
+        location=ResolvedLocation(label="Zurich", latitude=47.3, longitude=8.5),
+    )
+    assert result.metadata.coverage["spatial_scope_satisfied"] is expected
 
 
 ###############################################################################

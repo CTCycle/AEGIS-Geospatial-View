@@ -343,6 +343,22 @@ class CapabilityExecutionService:
             coverage["spatial_scope_satisfied"] = (
                 request.bbox is not None or request.location_ref is not None
             )
+        elif (
+            response.result_type == "metadata"
+            and location is not None
+            and request.location_ref is not None
+            and "spatial_scope_satisfied" not in coverage
+            and (point := record_geometry(response.payload)) is not None
+            and point.geom_type == "Point"
+        ):
+            # A geocoder supplies bounds even for point lookups. One point
+            # verifies the named site, never a radius or area sample.
+            coverage["spatial_scope_satisfied"] = (
+                request.radius_m is None
+                and request.arguments.get("sampling") != "area"
+                and point.coords[0] == (location.longitude, location.latitude)
+                and (request.bbox is None or box(*request.bbox).covers(point))
+            )
         elif request.bbox is not None:
             features = response.payload.get("features")
             if is_json_array(features) and features:
@@ -1414,8 +1430,10 @@ def _record_fields(features: Any, payload: dict[str, Any]) -> str:
         names = {
             key
             for feature in features[:50]
-            if is_json_object(feature) and is_json_object(feature.get("properties"))
-            for key, value in feature["properties"].items()
+            if is_json_object(feature)
+            for key, value in (
+                json_object(feature.get("properties")) or feature
+            ).items()
             if isinstance(value, (str, int, float)) and not isinstance(value, bool)
         }
     else:

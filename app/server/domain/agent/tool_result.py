@@ -44,6 +44,7 @@ type BoundedJson = (
 # them, so the pagination cursor never skips records the model did not see.
 INSPECT_PAGE_LIMIT = 20
 
+
 ###############################################################################
 class ValidationIssue(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -440,7 +441,9 @@ def _project_result_data(
         bounded = _bounded_json_value(data, depth=0, max_depth=4, list_limit=10)
         if is_json_object(bounded):
             return _fit_projection(
-                bounded, max_chars=max_chars, preserve_keys=("feature_preview",)
+                bounded,
+                max_chars=max_chars,
+                preserve_keys=("feature_preview", "record_fields"),
             )
 
     bounded = _bounded_json_value(data, depth=0, max_depth=4, list_limit=24)
