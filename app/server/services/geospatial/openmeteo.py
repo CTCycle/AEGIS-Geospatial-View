@@ -428,11 +428,13 @@ class OpenMeteoService:
         params = {
             "latitude": f"{latitude:.6f}",
             "longitude": f"{longitude:.6f}",
-            "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,sulphur_dioxide",
+            "hourly": ",".join(self.AIR_QUALITY_VARIABLES),
+            # The first hour becomes the map observation. Calendar days start
+            # at local midnight, while forecast_hours starts at the current hour.
             **(
                 window_query_params(window)
                 if window is not None
-                else {"timezone": "auto", "forecast_days": "3"}
+                else {"timezone": "auto", "forecast_hours": "72"}
             ),
         }
         payload = await self._fetch_json(
@@ -458,6 +460,8 @@ class OpenMeteoService:
             if len(preview) < 6:
                 preview.append(row)
         partial = any(len(values) < len(timeline) for values in pollutants.values())
+        if window is None and preview:
+            partial |= any(preview[0][key] is None for key in pollutants)
         result_status = "ok" if timeline else "valid_empty"
         if partial and timeline:
             result_status = "partial"

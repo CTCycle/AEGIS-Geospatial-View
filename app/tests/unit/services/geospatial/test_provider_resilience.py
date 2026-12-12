@@ -509,6 +509,40 @@ async def test_openmeteo_window_beyond_forecast_range_is_unsupported() -> None:
 
 ###############################################################################
 @pytest.mark.asyncio
+async def test_air_quality_maps_current_hour_with_missing_pollutants() -> None:
+    service = OpenMeteoService(air_quality_base_url="https://air.example/forecast")
+
+    async def get_json(**kwargs: Any) -> dict[str, Any]:
+        params = kwargs["params"]
+        assert params["timezone"] == "auto"
+        assert params.get("forecast_hours") == "72"
+        assert "forecast_days" not in params
+        return {
+            "timezone": "Asia/Kolkata",
+            "utc_offset_seconds": 19800,
+            "hourly": {
+                "time": ["2026-12-12T13:00", "2026-12-12T14:00"],
+                **{n: [1.0, 2.0] for n in OpenMeteoService.AIR_QUALITY_VARIABLES},
+                "pm2_5": [0.0, 7.0],
+                "pm10": [None, 9.0],
+            },
+        }
+
+    service._get_json = get_json  # type: ignore[method-assign]
+    response = await OpenMeteoProvider(service=service).fetch(
+        ProviderRequest(
+            capability_id="openmeteo_air_quality_forecast",
+            params={"latitude": 28.61, "longitude": 77.21},
+        )
+    )
+    feature = response.payload["features"][0]
+    assert response.observation_time == "2026-12-12T13:00:00+05:30"
+    assert feature["pm2_5"] == 0.0 and feature["pm10"] is None
+    assert response.result_status == "partial"
+
+
+###############################################################################
+@pytest.mark.asyncio
 async def test_openmeteo_air_quality_uses_the_same_window_parameters() -> None:
     captured: list[dict[str, Any]] = []
     service = OpenMeteoService(air_quality_base_url="https://air.example/forecast")
@@ -540,6 +574,7 @@ async def test_openmeteo_air_quality_uses_the_same_window_parameters() -> None:
 
     assert captured[0]["start_date"] == start.date().isoformat()
     assert captured[0]["timezone"] == "UTC"
+    assert "forecast_hours" not in captured[0]
     assert (response.coverage or {})["temporal_scope_satisfied"] is True
 
 
