@@ -737,8 +737,10 @@ def test_real_catalog_subject_aliases_do_not_substitute_unrelated_layers() -> No
     demographics = shortlist("census demographics", "retrieve_demographics", rome)
     assert demographics == []
 
+    # Keyless OpenStreetMap charging points stand in while Open Charge Map
+    # has no key.
     charging = shortlist("EV charging stations", "retrieve_infrastructure", rome)
-    assert charging == []
+    assert charging == ["overpass_poi_amenities"]
 
 
 ###############################################################################

@@ -856,9 +856,7 @@ class _KeylessRuntime(_RuntimeRegistry):
 
 
 ###############################################################################
-def test_empty_count_discovery_names_missing_credential_without_other_subjects() -> (
-    None
-):
+def test_keyless_ev_charging_discovery_offers_openstreetmap_points() -> None:
     zurich = ResolvedLocation(
         label="Zurich, Switzerland",
         latitude=47.3769,
@@ -891,13 +889,9 @@ def test_empty_count_discovery_names_missing_credential_without_other_subjects()
     result = asyncio.run(handler.discover(CapabilityDiscoveryInput(limit=12), state))
 
     data = result.data or {}
-    assert result.status == "valid_empty"
-    assert data["capabilities"] == []
-    assert "openchargemap_ev_charging (missing a required credential)" in result.summary
-    for alternatives in (
-        item["alternatives"] for item in data["diagnostics"]["unmet_constraints"]
-    ):
-        assert all("charg" in str(item["id"]) for item in alternatives)
+    # Open Charge Map needs a key; OpenStreetMap charging points need none.
+    assert result.status == "success"
+    assert [item["id"] for item in data["capabilities"]] == ["overpass_poi_amenities"]
 
 
 ###############################################################################

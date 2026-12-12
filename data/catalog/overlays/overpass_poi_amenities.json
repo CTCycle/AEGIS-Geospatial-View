@@ -27,7 +27,12 @@
       "tourism",
       "attractions",
       "landmarks",
-      "sightseeing"
+      "sightseeing",
+      "ev charging",
+      "charging station",
+      "charging stations",
+      "electric vehicle charging",
+      "charger"
     ],
     "supported_categories": [
       "bicycle_parking",
@@ -144,7 +149,12 @@
       "tourism",
       "attractions",
       "landmarks",
-      "sightseeing"
+      "sightseeing",
+      "ev charging",
+      "charging station",
+      "charging stations",
+      "electric vehicle charging",
+      "charger"
     ],
     "requiredUserAction": [],
     "avoidWhen": [
