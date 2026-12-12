@@ -62,6 +62,16 @@ from server.services.geospatial.map_session_builder import (
 LOGGER = logging.getLogger(__name__)
 
 
+# Digits that name a quantity or a moment rather than state a value:
+# pollutant and gas names ("PM2.5", "NO2") and clock times or dates.
+_ANNOTATION_NON_VALUES = re.compile(
+    r"(?<![\w.])(?:PM\s?(?:2\.5|10|1)|NO2|NOx|SO2|CO2|O3|CH4|N2O)(?![\w.])"
+    r"|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?\b"
+    r"|\b\d{1,2}:\d{2}(?::\d{2})?\b",
+    re.IGNORECASE,
+)
+
+
 ###############################################################################
 def _ungrounded_annotation(plan: MapPlan, state: AgentRunState) -> str | None:
     """Return the first marker label whose number the run's evidence lacks."""
@@ -71,7 +81,8 @@ def _ungrounded_annotation(plan: MapPlan, state: AgentRunState) -> str | None:
         if not isinstance(action, MarkLocationsAction):
             continue
         for label in action.annotations.values():
-            for raw in re.findall(r"\d+(?:\.\d+)?", label):
+            values = _ANNOTATION_NON_VALUES.sub(" ", label)
+            for raw in re.findall(r"\d+(?:\.\d+)?", values):
                 if not value_is_supported(raw, "", numbers):
                     return label
     return None

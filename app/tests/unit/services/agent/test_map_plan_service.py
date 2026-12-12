@@ -33,7 +33,11 @@ from server.domain.agent.tool_result import ToolExecutionMetadata, ToolResult
 from server.services.agent.capability_execution import ToolExecutionContext
 from server.services.agent.agent_loop import AgentLoop
 from server.services.agent.completion import unmarked_route_targets
-from server.services.agent.map_plan_service import MapPlanService, targets_outside_view
+from server.services.agent.map_plan_service import (
+    MapPlanService,
+    _ungrounded_annotation,  # pyright: ignore[reportPrivateUsage]
+    targets_outside_view,
+)
 from server.services.agent.native_tools import (
     _map_plan_semantic_validator,  # pyright: ignore[reportPrivateUsage]
 )
@@ -1957,11 +1961,26 @@ async def test_marker_value_labels_must_come_from_the_retrieved_data() -> None:
             ToolExecutionContext(conversation_id="conversation-1"),
         )
 
-    invented = await mark("21.7 °C")
-    assert (
-        invented.error is not None
-        and invented.error.code == "annotation_not_in_evidence"
-    )
+    for label in ("21.7 °C", "PM2.5 21.7 at 09:00"):
+        invented = await mark(label)
+        assert (
+            invented.error is not None
+            and invented.error.code == "annotation_not_in_evidence"
+        )
+    # A pollutant's name and a clock time are not values to ground.
+    assert _ungrounded_annotation(
+        MapPlan(
+            expected_collection_revision=2,
+            actions=[
+                MarkLocationsAction(
+                    action="mark_locations",
+                    location_refs=["Kunsthaus"],
+                    annotations={"Kunsthaus": "PM2.5 18.3 µg/m³ at 09:00 (NO2 n/a)"},
+                )
+            ],
+        ),
+        state,
+    ) is None
 
     assert (await mark("18.3 °C")).status == "success"
     markers = next(
