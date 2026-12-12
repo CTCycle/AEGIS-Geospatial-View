@@ -13,6 +13,8 @@ from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderRequest,
     ProviderResponse,
+    ProviderMalformedPayloadError,
+    ProviderUnavailableError,
 )
 from server.services.geospatial.rainviewer import (
     RainViewerService,
@@ -59,10 +61,9 @@ class RainViewerProvider(GeospatialProvider):
                         "RainViewer metadata refresh failed; using stale cached radar frame."
                     ],
                 )
-            return self._empty_response(
-                request,
-                warning=f"RainViewer metadata could not be fetched: {exc}",
-            )
+            raise ProviderUnavailableError(
+                f"RainViewer metadata could not be fetched: {exc}"
+            ) from exc
         if not self._is_usable_metadata(metadata):
             if cached.status == CacheLookupStatus.STALE and is_json_object(
                 cached.value
@@ -75,9 +76,8 @@ class RainViewerProvider(GeospatialProvider):
                         "RainViewer metadata was malformed; using stale cached radar frame."
                     ],
                 )
-            return self._empty_response(
-                request,
-                warning="RainViewer metadata did not include a usable radar tile frame.",
+            raise ProviderMalformedPayloadError(
+                "RainViewer metadata did not include a usable radar tile frame."
             )
         self.cache.set(
             cache_key,
@@ -133,29 +133,6 @@ class RainViewerProvider(GeospatialProvider):
                 "spatial_scope_satisfied": has_resolved_location,
                 "temporal_scope_satisfied": temporal_mode == "current",
             },
-        )
-
-    # -------------------------------------------------------------------------
-    def _empty_response(
-        self, request: ProviderRequest, *, warning: str
-    ) -> ProviderResponse:
-        return ProviderResponse(
-            capability_id=request.capability_id,
-            provider_id=self.provider_id,
-            payload={
-                "renderingMode": "raster-tile",
-                "status": "empty",
-                "tileUrl": None,
-                "latestTime": None,
-                "historyStartTime": None,
-                "historyEndTime": None,
-                "frameCount": 0,
-                "maxZoom": 7,
-                "resolvedAt": None,
-            },
-            result_type="raster",
-            attribution=["© RainViewer"],
-            warnings=[warning],
         )
 
     # -------------------------------------------------------------------------

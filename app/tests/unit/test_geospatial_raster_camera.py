@@ -5,6 +5,7 @@ from server.services.geospatial.providers.base import (
     ProviderAuthError,
     ProviderRateLimitError,
     ProviderUnavailableError,
+    ProviderMalformedPayloadError,
 )
 from server.services.geospatial.providers.rainviewer import RainViewerProvider
 from server.services.geospatial.providers.tomtom import TomTomProvider
@@ -37,18 +38,6 @@ from server.services.geospatial.rainviewer import (
 from server.services.geospatial.providers.openchargemap import OpenChargeMapProvider
 
 # --- test_geospatial_raster_and_secret_providers.py ---
-
-
-###############################################################################
-def test_rainviewer_provider_emits_renderable_raster_payload() -> None:
-    rainviewer = run_async_in_thread(
-        RainViewerProvider().fetch(
-            ProviderRequest(capability_id="rainviewer_precipitation_radar")
-        )
-    )
-
-    assert rainviewer.payload["renderingMode"] == "raster-tile"
-    assert rainviewer.attribution
 
 
 ###############################################################################
@@ -865,6 +854,7 @@ def test_rainviewer_provider_returns_resolved_raster_tile_payload() -> None:
         provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
     )
 
+    assert response.attribution == ["RainViewer"]
     assert response.provider_id == "rainviewer"
     assert response.result_type == "raster"
     assert response.payload["renderingMode"] == "raster-tile"
@@ -903,32 +893,25 @@ def test_rainviewer_provider_uses_stale_cache_when_refresh_fails() -> None:
 
 
 ###############################################################################
-def test_rainviewer_provider_returns_empty_state_when_no_cache_exists() -> None:
+def test_rainviewer_provider_reports_unavailable_without_cache() -> None:
     provider = RainViewerProvider(service=_RainViewerService(fail=True))  # type: ignore[arg-type]
 
-    response = run_async_in_thread(
-        provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
-    )
-
-    assert response.payload["status"] == "empty"
-    assert response.result_type == "raster"
-    assert response.payload["tileUrl"] is None
-    assert response.warnings
+    with pytest.raises(ProviderUnavailableError):
+        run_async_in_thread(
+            provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
+        )
 
 
 ###############################################################################
-def test_rainviewer_provider_returns_empty_state_for_malformed_payload() -> None:
+def test_rainviewer_provider_rejects_malformed_payload() -> None:
     provider = RainViewerProvider(
         service=_RainViewerService(payload={"latest_time": 123}),  # type: ignore[arg-type]
     )
 
-    response = run_async_in_thread(
-        provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
-    )
-
-    assert response.payload["status"] == "empty"
-    assert response.payload["frameCount"] == 0
-    assert "usable radar tile frame" in response.warnings[0]
+    with pytest.raises(ProviderMalformedPayloadError, match="usable radar tile frame"):
+        run_async_in_thread(
+            provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
+        )
 
 
 ###############################################################################
@@ -984,15 +967,10 @@ def test_rainviewer_provider_handles_timeout_like_service_failure() -> None:
 
     provider = RainViewerProvider(service=_TimeoutService())  # type: ignore[arg-type]
 
-    response = run_async_in_thread(
-        provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
-    )
-
-    assert response.payload["status"] == "empty"
-    assert "timed out" in response.warnings[0]
-
-
-# --- test_rainviewer_service.py ---
+    with pytest.raises(ProviderUnavailableError, match="timed out"):
+        run_async_in_thread(
+            provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
+        )
 
 
 ###############################################################################

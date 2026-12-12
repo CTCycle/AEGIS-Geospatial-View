@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-from server.common.typing import is_json_array
+from server.common.typing import json_object
 
 import asyncio
 import json
+import math
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from server.common.logger import logger
+from server.services.geospatial.providers.base import ProviderMalformedPayloadError
 
 PVGIS_BASE_URL = "https://re.jrc.ec.europa.eu/api/v5_3"
 
@@ -58,25 +59,19 @@ class PVGISService:
             with urlopen(request, timeout=self.timeout_s) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-            logger.warning("PVGIS request failed: %s", exc)
-            return {
-                "provider": "pvgis",
-                "latitude": latitude,
-                "longitude": longitude,
-                "error": "PVGIS data unavailable",
-            }
+            raise PVGISError("PVGIS data unavailable") from exc
 
-        outputs = payload.get("outputs", {})
-        monthly = outputs.get("monthly", {})
-        fixed = monthly.get("fixed", [])
-        yearly_kwh = None
-        if is_json_array(fixed) and fixed:
-            yearly_kwh = 0.0
-            for entry in fixed:
-                try:
-                    yearly_kwh += float(entry.get("E_m", 0.0) or 0.0)
-                except TypeError, ValueError:
-                    continue
+        outputs = json_object(json_object(payload).get("outputs"))
+        totals = json_object(outputs.get("totals"))
+        # PVcalc reports annual production directly for the requested 1 kWp.
+        yearly_kwh = json_object(totals.get("fixed")).get("E_y")
+        if (
+            isinstance(yearly_kwh, bool)
+            or not isinstance(yearly_kwh, (int, float))
+            or not math.isfinite(yearly_kwh)
+            or yearly_kwh < 0
+        ):
+            raise ProviderMalformedPayloadError("PVGIS annual production is missing or invalid.")
         return {
             "provider": "pvgis",
             "latitude": latitude,

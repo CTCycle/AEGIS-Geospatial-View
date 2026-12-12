@@ -25,10 +25,6 @@ class PVGISProvider(GeospatialProvider):
             payload = await self.service.get_point_estimate(latitude, longitude)
         except (PVGISError, ValueError) as exc:
             raise ProviderUnavailableError(str(exc)) from exc
-        warnings: list[str] = []
-        has_error = bool(payload.get("error"))
-        if has_error:
-            warnings.append(str(payload["error"]))
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
@@ -43,8 +39,5 @@ class PVGISProvider(GeospatialProvider):
             attribution=[
                 str(payload.get("attribution") or "PVGIS (European Commission JRC)")
             ],
-            warnings=warnings,
-            result_status="partial" if has_error else "ok",
             result_type="metadata",
-            partial=has_error,
         )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 from tests.conftest import run_async_in_thread
 import pytest
+from io import BytesIO
 import re
 import time
 import httpx
@@ -596,6 +597,44 @@ def test_openaq_provider_uses_cache_and_stale_fallback() -> None:
     assert stale.stale is True
     assert stale.payload["features"][0]["name"] == "Station"
     assert stale.warnings
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("annual", "error"),
+    [
+        ("1123.93", None),
+        ("0", None),
+        ("null", ProviderMalformedPayloadError),
+        ("-1", ProviderMalformedPayloadError),
+        ("true", ProviderMalformedPayloadError),
+        (None, ProviderUnavailableError),
+    ],
+)
+def test_pvgis_requires_valid_annual_production(
+    monkeypatch: pytest.MonkeyPatch, annual: str | None, error: type[Exception] | None
+) -> None:
+    def fetch(*args: object, **kwargs: object) -> BytesIO:
+        if annual is None:
+            raise TimeoutError
+        payload = (
+            '{"outputs":{"monthly":{"fixed":[{"E_m":42}]},'
+            '"totals":{"fixed":{"E_y":' + annual + '}}}}'
+        )
+        return BytesIO(payload.encode())
+
+    monkeypatch.setattr("server.services.geospatial.pvgis.urlopen", fetch)
+    request = ProviderRequest(
+        capability_id="pvgis_solar", params={"latitude": 45.46, "longitude": 9.19}
+    )
+    provider = PVGISProvider()
+    if error:
+        with pytest.raises(error):
+            run_async_in_thread(provider.fetch(request))
+    else:
+        response = run_async_in_thread(provider.fetch(request))
+        assert annual is not None
+        assert response.payload["yearlyKwhPerKwpEstimate"] == float(annual)
 
 
 ###############################################################################
