@@ -40,8 +40,9 @@ Results:
 - **Keyless catalog validator:** 19 passed, 2 failed (Overpass on all instances, GDACS timeout) and 14 skipped.
 - **Ollama `qwen3.5:2b`:** PM2.5 failed after repeated invalid tool calls. "This week" became a 24-hour window. The [Lausanne buffer](../QA/loop-1212b/ollama-buffer.png) buffered the Vaud ADM1 polygon (5,492 km²) and was accepted as "around the centre".
 
+Follow-up `a7713781`: `transform_evidence` refuses to buffer a polygon that contains a resolved place and is more than four times its extent, such as Vaud for Lausanne. It asks for `location_ref` instead; the place's own boundary and areas elsewhere are still buffered. Live replay ([results](../QA/loop-1212b/buffer-followup.json)): DeepSeek still drew the 78.5 km² point buffer (14 s, 3 tools). Two `qwen3.5:2b` runs took other wrong paths (a US-only census source, then no matching capability) and ended without claiming a buffer, so the new refusal was covered by its unit test rather than live.
+
 Open:
-- A buffer "around the centre" of a place is not held to the resolved point.
 - The fallback evidence summary prints `pm2_5` as "pm2 5".
 - Small local models remain unreliable.
 - GDACS and Overpass availability, and the Open Charge Map key, are external.
