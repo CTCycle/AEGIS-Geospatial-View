@@ -975,6 +975,36 @@ def uncovered_route_targets(state: AgentRunState) -> list[str]:
         or len(targets) < 2
     ):
         return []
+    return _uncovered_targets(state, targets)
+
+
+###############################################################################
+def ranks_covered_targets(state: AgentRunState) -> bool:
+    """Whether a ranking of the named places has a value for each of them.
+
+    "Compare Milan and Turin by PV yield" ranks the targets themselves: each
+    place's own single value is the result, so no records need deriving.
+    Imagery carries no value to rank, and a source returning many records per
+    place ("the strongest quakes in Italy and Greece") still ranks records.
+    """
+
+    route = state.route
+    targets = _obligation_targets(state, "data")
+    return (
+        route is not None
+        and route.analysis is not None
+        and route.analysis.kind == "rank"
+        and not route.requires_geometry
+        and route.location_mode == "target"
+        and len(targets) >= 2
+        and not _uncovered_targets(state, targets, place_values_only=True)
+    )
+
+
+###############################################################################
+def _uncovered_targets(
+    state: AgentRunState, targets: list[str], *, place_values_only: bool = False
+) -> list[str]:
     # Executions name a target by any spelling the model chose; stored refs
     # are normalized keys, so compare both sides normalized.
     covered_keys: set[str] = set()
@@ -984,6 +1014,12 @@ def uncovered_route_targets(state: AgentRunState) -> list[str]:
             "inspect_evidence",
             "transform_evidence",
         }:
+            continue
+        if place_values_only and (
+            result.tool_name != "execute_geospatial_capability"
+            or result.metadata.result_type == "raster"
+            or json_object(result.data).get("feature_count") not in {None, 0, 1}
+        ):
             continue
         if not _is_eligible_evidence(
             result, CompletionEvaluator.assess_evidence(state, result), False

@@ -1887,3 +1887,63 @@ def test_resolved_reference_matches_a_goal_target_spelled_differently() -> None:
     )
 
     assert not any("location_ref" in item for item in errors)
+
+
+###############################################################################
+def test_ranking_named_places_needs_each_places_value_not_derived_records() -> None:
+    from server.services.agent.tool_registry import analysis_complete
+
+    # Live 2026-12-12: "Compare Milan and Turin for rooftop solar" ended with
+    # "no result locations were derived", and the Turin retry of the source
+    # that had answered for Milan was refused as a repeat.
+    state = _state()
+    state.route = CapabilityRoute(
+        primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+        task_mode="execute",
+        presentation="text",
+        location_mode="target",
+        capability_queries=["solar PV yield"],
+        target_refs=["Milan", "Turin"],
+        analysis=AgentAnalysisIntent(kind="rank", metric="PV yield", top_k=2),
+    )
+    state.capability_ids = ["pvgis_solar", "SRTM_Color_Index"]
+    state.location_refs = {
+        "milan": ResolvedLocation(label="Milan, Italy", latitude=45.46, longitude=9.19),
+        "turin": ResolvedLocation(label="Turin, Italy", latitude=45.07, longitude=7.68),
+    }
+
+    def executed(capability_id: str, location_ref: str, result_type: str) -> ToolResult:
+        return ToolResult(
+            call_id=f"{capability_id}-{location_ref}",
+            tool_name="execute_geospatial_capability",
+            status="success",
+            summary="ok",
+            data={"query": {"location_ref": location_ref}},
+            metadata=ToolExecutionMetadata(
+                duration_ms=0, capability_id=capability_id, result_type=result_type
+            ),
+        )
+
+    state.tool_results.extend(
+        [
+            executed("pvgis_solar", "milan", "metadata"),
+            executed("SRTM_Color_Index", "turin", "raster"),
+        ]
+    )
+    assert not analysis_complete(state)
+    assert _capability_semantic_validator(
+        ExecuteCapabilityInput(capability_id="pvgis_solar", location_ref="turin"),
+        state,
+    ) == []
+    assert _capability_semantic_validator(
+        ExecuteCapabilityInput(capability_id="pvgis_solar", location_ref="milan"),
+        state,
+    )
+
+    state.tool_results.append(executed("pvgis_solar", "turin", "metadata"))
+    assert analysis_complete(state)
+
+    # A source with many records per place still ranks records.
+    for result in state.tool_results:
+        result.data = {**(result.data or {}), "feature_count": 40}
+    assert not analysis_complete(state)

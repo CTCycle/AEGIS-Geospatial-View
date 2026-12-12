@@ -1122,11 +1122,21 @@ def _capability_semantic_validator(
             result.tool_name == "execute_geospatial_capability"
             and result.metadata.capability_id == request.capability_id
             and result.status in {"success", "partial", "valid_empty"}
+            # The same source for another place ("Milan and Turin") is new data.
+            and normalize_target_key(
+                str(
+                    json_object(json_object(result.data).get("query")).get(
+                        "location_ref"
+                    )
+                    or ""
+                )
+            )
+            == normalize_target_key(request.location_ref or "")
             for result in state.tool_results
         )
     ):
         errors.append(
-            "This capability already executed successfully; choose a distinct capability or transform its evidence."
+            "This capability already executed successfully for this place; choose a distinct capability or transform its evidence."
         )
     if state.capability_ids and request.capability_id not in state.capability_ids:
         errors.append(

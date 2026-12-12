@@ -11,6 +11,7 @@ from server.services.agent.basemap_intent import names_centre, refers_to_layer
 from server.services.agent.completion import (
     analysis_unsupported,
     geometry_result,
+    ranks_covered_targets,
     requested_transform_unmet,
     uncovered_data_obligations,
     uncovered_route_targets,
@@ -688,7 +689,11 @@ def analysis_complete(state: "AgentRunState") -> bool:
         return True
     if route.requires_geometry:
         return geometry_result(state) is not None
-    if route.analysis is None or analysis_unsupported(state):
+    if (
+        route.analysis is None
+        or analysis_unsupported(state)
+        or ranks_covered_targets(state)
+    ):
         return True
     return any(
         result.tool_name == "transform_evidence"
