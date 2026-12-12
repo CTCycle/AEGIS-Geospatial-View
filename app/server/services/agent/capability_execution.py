@@ -357,7 +357,13 @@ class CapabilityExecutionService:
                 request.radius_m is None
                 and request.arguments.get("sampling") != "area"
                 and point.coords[0] == (location.longitude, location.latitude)
-                and (request.bbox is None or box(*request.bbox).covers(point))
+                and (
+                    request.bbox is None
+                    or (
+                        request.bbox[0] <= location.longitude <= request.bbox[2]
+                        and request.bbox[1] <= location.latitude <= request.bbox[3]
+                    )
+                )
             )
         elif request.bbox is not None:
             features = response.payload.get("features")
