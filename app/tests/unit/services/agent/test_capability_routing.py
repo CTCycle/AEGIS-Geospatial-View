@@ -755,26 +755,33 @@ def test_weather_summary_exposes_bounded_current_observations() -> None:
     assert summary["timezone"] == "Europe/Rome"
 
 
-def test_current_weather_summary_keeps_the_sample_separate_from_future_hours() -> None:
+@pytest.mark.parametrize(
+    ("kind", "variable"),
+    [("weather_forecast", "temperature_2m"), ("air_quality_forecast", "pm2_5")],
+)
+def test_current_summary_keeps_the_sample_separate_from_future_hours(
+    kind: str, variable: str
+) -> None:
+    capability_id = f"openmeteo_{kind}"
     summary = _response_summary(
         ProviderResponse(
-            capability_id="openmeteo_weather_forecast",
+            capability_id=capability_id,
             provider_id="openmeteo",
             fetched_at=datetime(2026, 12, 7, 12, 21, tzinfo=UTC),
             observation_time="2026-12-07T13:15:00+01:00",
             payload={
-                "kind": "weather_forecast",
-                "current": {"temperature_2m": 10.3},
-                "hourlyForecast": [{"time": "2026-12-07T14:00", "temperature_2m": 10.8}],
+                "kind": kind,
+                "current": {variable: 10.3, "time": "2026-12-07T13:15"},
+                "hourlyForecast": [{"time": "2026-12-07T14:00", variable: 10.8}],
                 "timezone": "Europe/Rome",
             },
         ),
         request=ExecuteCapabilityInput(
-            capability_id="openmeteo_weather_forecast", temporal_mode="current"
+            capability_id=capability_id, temporal_mode="current"
         ),
     )
 
-    assert summary["observations"] == {"temperature_2m": 10.3}
+    assert summary["observations"] == {variable: 10.3}
     assert summary["observation_time"] == "2026-12-07T13:15:00+01:00"
     assert "hourly_forecast" not in summary
 

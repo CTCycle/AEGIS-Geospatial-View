@@ -537,6 +537,7 @@ async def test_air_quality_maps_current_hour_with_missing_pollutants() -> None:
     )
     feature = response.payload["features"][0]
     assert response.observation_time == "2026-12-12T13:00:00+05:30"
+    assert response.payload["current"] == response.payload["hourlyForecast"][0]
     assert feature["pm2_5"] == 0.0 and feature["pm10"] is None
     assert response.result_status == "partial"
 
@@ -575,6 +576,7 @@ async def test_openmeteo_air_quality_uses_the_same_window_parameters() -> None:
     assert captured[0]["start_date"] == start.date().isoformat()
     assert captured[0]["timezone"] == "UTC"
     assert "forecast_hours" not in captured[0]
+    assert response.payload["current"] == {}
     assert (response.coverage or {})["temporal_scope_satisfied"] is True
 
 

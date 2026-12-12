@@ -476,6 +476,7 @@ class OpenMeteoService:
             "latitude": latitude,
             "longitude": longitude,
             "timezone": payload.get("timezone"),
+            "current": preview[0] if window is None and preview else {},
             "hourly_preview": preview,
             "hourly_forecast": hourly_forecast,
             "resolved_at": fetched_at,

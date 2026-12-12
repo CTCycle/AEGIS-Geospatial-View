@@ -1281,67 +1281,46 @@ def _response_summary(
     window_summary = payload.get("window_summary")
     if is_json_object(window_summary):
         summary["window_summary"] = window_summary
-    if (
-        payload.get("kind") == "weather_forecast"
-        and payload.get("current_in_window") is not False
-    ):
-        current = payload.get("current")
-        if is_json_object(current):
-            observations = {
-                key: current[key]
-                for key in (
-                    "temperature_2m",
-                    "precipitation",
-                    "weather_code",
-                    "relative_humidity_2m",
-                    "surface_pressure",
-                    "wind_speed_10m",
-                    "wind_direction_10m",
-                    "wind_gusts_10m",
-                )
-                if key in current
-            }
-            if observations:
-                # Keep current weather values available for bounded answer
-                # synthesis without exposing the complete provider payload.
-                summary["observations"] = observations
     if payload.get("kind") in {"weather_forecast", "air_quality_forecast"}:
         kind = str(payload.get("kind"))
         summary["kind"] = kind
         hourly = payload.get("hourlyForecast")
-        # A current-conditions request needs the sampled values above. Offering
+        # A current-conditions request needs only the sampled values. Offering
         # later hours alongside them lets synthesis answer with a future value.
-        current_weather = (
-            kind == "weather_forecast"
-            and request is not None
+        current_only = (
+            request is not None
             and request.temporal_mode == "current"
             and not is_json_object(window_summary)
         )
-        if is_json_array(hourly) and not current_weather:
-            requested = _requested_attributes(request)
-            base_fields = (
-                (
-                    "time",
-                    "temperature_2m",
-                    "relative_humidity_2m",
-                    "precipitation",
-                    "weather_code",
-                    "surface_pressure",
-                    "wind_speed_10m",
-                    "wind_direction_10m",
-                    "wind_gusts_10m",
-                )
-                if payload.get("kind") == "weather_forecast"
-                else (
-                    "time",
-                    "pm10",
-                    "pm2_5",
-                    "carbon_monoxide",
-                    "nitrogen_dioxide",
-                    "ozone",
-                    "sulphur_dioxide",
-                )
+        variables = (
+            (
+                "temperature_2m",
+                "relative_humidity_2m",
+                "precipitation",
+                "weather_code",
+                "surface_pressure",
+                "wind_speed_10m",
+                "wind_direction_10m",
+                "wind_gusts_10m",
             )
+            if kind == "weather_forecast"
+            else (
+                "pm10",
+                "pm2_5",
+                "carbon_monoxide",
+                "nitrogen_dioxide",
+                "ozone",
+                "sulphur_dioxide",
+            )
+        )
+        current = payload.get("current")
+        if is_json_object(current) and payload.get("current_in_window") is not False:
+            observations = {key: current[key] for key in variables if key in current}
+            if observations:
+                summary["observations"] = observations
+        if is_json_array(hourly) and not current_only:
+            requested = _requested_attributes(request)
+            base_fields = ("time", *variables)
             fields = (
                 *base_fields,
                 *(name for name in requested if name not in base_fields),
