@@ -780,6 +780,84 @@ def test_overpass_cache_is_bounded_and_drops_expired_entries(monkeypatch) -> Non
 
 
 ###############################################################################
+class _OverpassResponse:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self) -> _OverpassResponse:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.body
+
+
+###############################################################################
+def test_overpass_fails_over_to_a_mirror_and_prefers_it_next(monkeypatch) -> None:
+    from urllib.error import URLError
+
+    from server.services.geospatial import overpass as overpass_module
+
+    service = OverpassService(
+        base_url="https://main.example/api/interpreter",
+        fallback_urls=("https://mirror.example/api/interpreter",),
+    )
+    called: list[str] = []
+
+    def urlopen(request: Any, timeout: float) -> _OverpassResponse:
+        called.append(request.full_url)
+        if request.full_url.startswith("https://main."):
+            raise URLError(TimeoutError("timed out"))
+        return _OverpassResponse(b'{"elements": []}')
+
+    monkeypatch.setattr(overpass_module, "urlopen", urlopen)
+    with provider_http.request_timeout_scope(30.0):
+        assert service._post("q") == {"elements": []}  # noqa: SLF001
+        assert service._post("q") == {"elements": []}  # noqa: SLF001
+
+    assert called == [
+        "https://main.example/api/interpreter",
+        "https://mirror.example/api/interpreter",
+        "https://mirror.example/api/interpreter",
+    ]
+    assert service.active_url == "https://mirror.example/api/interpreter"
+
+
+###############################################################################
+def test_overpass_raises_when_every_instance_fails_and_not_for_bad_queries(
+    monkeypatch,
+) -> None:
+    from email.message import Message
+    from urllib.error import HTTPError
+
+    from server.services.geospatial import overpass as overpass_module
+
+    service = OverpassService(
+        base_url="https://main.example/api/interpreter",
+        fallback_urls=("https://mirror.example/api/interpreter",),
+    )
+    status = {"code": 504}
+    called: list[str] = []
+
+    def urlopen(request: Any, timeout: float) -> _OverpassResponse:
+        called.append(request.full_url)
+        raise HTTPError(request.full_url, status["code"], "error", Message(), None)
+
+    monkeypatch.setattr(overpass_module, "urlopen", urlopen)
+    with pytest.raises(overpass_module.OverpassRequestError):
+        service._post("q")  # noqa: SLF001
+    assert len(called) == 2
+
+    called.clear()
+    status["code"] = 400
+    with pytest.raises(overpass_module.OverpassInvalidQueryError):
+        service._post("q")  # noqa: SLF001
+    assert len(called) == 1
+
+
+###############################################################################
 def test_overpass_keeps_results_of_non_amenity_categories() -> None:
     service = OverpassService(base_url="https://overpass.example/api/interpreter")
     queried: list[list[tuple[str, str]]] = []

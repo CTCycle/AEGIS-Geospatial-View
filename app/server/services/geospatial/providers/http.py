@@ -117,6 +117,13 @@ def request_timeout_scope(timeout_seconds: float | None) -> Generator[None, None
 
 
 ###############################################################################
+def request_timeout_seconds() -> float | None:
+    """The current provider request's remaining timeout, if one is in scope."""
+
+    return _REQUEST_TIMEOUT_SECONDS.get()
+
+
+###############################################################################
 async def fetch_json_url(url: str, headers: dict[str, str] | None = None) -> Any:
     body = await fetch_bytes_url(url, headers)
     try:

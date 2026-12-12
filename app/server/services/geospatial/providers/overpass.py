@@ -85,7 +85,7 @@ class OverpassProvider(GeospatialProvider):
                     "radius_m": radius_m,
                 },
                 spatial_resolution="building footprints",
-                source_url=getattr(self.service, "base_url", None),
+                source_url=getattr(self.service, "active_url", None),
                 result_type="features",
                 result_status=(
                     "valid_empty" if not json_array(payload.get("features")) else "ok"
@@ -176,7 +176,7 @@ class OverpassProvider(GeospatialProvider):
             },
             spatial_resolution="point features",
             units={"distance_m": "m", "radius_m": "m"},
-            source_url=getattr(self.service, "base_url", None),
+            source_url=getattr(self.service, "active_url", None),
             result_type="features",
             result_status=(
                 "partial"

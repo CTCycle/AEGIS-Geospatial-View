@@ -112,6 +112,7 @@ class OpenMeteoSettings:
 @dataclass(frozen=True)
 class OverpassSettings:
     base_url: str
+    fallback_urls: tuple[str, ...]
     user_agent: str
     timeout: float
     cache_ttl_s: float
@@ -279,6 +280,13 @@ class JsonOpenMeteoSettings(StrictJsonSettings):
 ###############################################################################
 class JsonOverpassSettings(StrictJsonSettings):
     base_url: str = "https://overpass-api.de/api/interpreter"
+    # Public instances tried in order when the main one is down or saturated.
+    fallback_urls: list[str] = Field(
+        default_factory=lambda: [
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter",
+        ]
+    )
     user_agent: str = "AEGIS-Overpass/1.0"
     timeout: float = Field(default=20.0, ge=1.0)
     cache_ttl_s: float = Field(default=600.0, ge=30.0)
@@ -486,6 +494,7 @@ class AppSettings(BaseSettings):
             ),
             overpass=OverpassSettings(
                 base_url=self.overpass.base_url,
+                fallback_urls=tuple(self.overpass.fallback_urls),
                 user_agent=self.overpass.user_agent,
                 timeout=self.overpass.timeout,
                 cache_ttl_s=self.overpass.cache_ttl_s,

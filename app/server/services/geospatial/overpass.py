@@ -21,6 +21,7 @@ from server.services.geospatial.providers.base import (
     ProviderRateLimitError,
 )
 from server.common.time import parse_retry_after
+from server.services.geospatial.providers.http import request_timeout_seconds
 
 # Overpass payloads can be megabytes each, so the response cache stays small.
 OVERPASS_CACHE_MAX_ENTRIES = 64
@@ -163,6 +164,7 @@ class OverpassService:
         *,
         settings: OverpassSettings | None = None,
         base_url: str | None = None,
+        fallback_urls: tuple[str, ...] | None = None,
         user_agent: str | None = None,
         timeout_s: float | None = None,
         cache_ttl_s: float | None = None,
@@ -172,6 +174,16 @@ class OverpassService:
     ) -> None:
         configured = settings or OverpassSettings(**JsonOverpassSettings().model_dump())
         self.base_url = base_url or configured.base_url
+        # An explicit endpoint means that endpoint only, unless mirrors are named.
+        mirrors = (
+            fallback_urls
+            if fallback_urls is not None
+            else (() if base_url else tuple(configured.fallback_urls))
+        )
+        self.endpoints = tuple(
+            dict.fromkeys([self.base_url, *(url for url in mirrors if url)])
+        )
+        self._preferred_endpoint = 0
         self.user_agent = user_agent or configured.user_agent
         self.timeout_s = timeout_s if timeout_s is not None else configured.timeout
         self.cache_ttl_s = max(
@@ -316,7 +328,7 @@ class OverpassService:
         return {
             "provider": "overpass",
             "kind": "poi_amenities",
-            "source_url": self.base_url,
+            "source_url": self.active_url,
             "fetched_at": fetched_at,
             "result_status": (
                 "partial" if truncated else "valid_empty" if not trimmed else "ok"
@@ -482,28 +494,7 @@ class OverpassService:
             ]
         )
         query = f"[out:json][timeout:25];\n(\n{filters}\n);\nout center {limit};"
-        payload = urlencode({"data": query}).encode("utf-8")
-        request = Request(
-            self.base_url,
-            data=payload,
-            headers={
-                "User-Agent": self.user_agent,
-                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-            },
-        )
-        try:
-            with urlopen(request, timeout=self.timeout_s) as response:
-                body = response.read().decode("utf-8")
-        except HTTPError as exc:
-            raise _overpass_http_error(exc) from exc
-        except (URLError, TimeoutError) as exc:
-            raise OverpassRequestError(f"Overpass request failed: {exc}") from exc
-        try:
-            data = json.loads(body)
-        except json.JSONDecodeError as exc:
-            raise OverpassRequestError("Overpass response was not valid JSON.") from exc
-        if not is_json_object(data):
-            raise OverpassRequestError("Overpass response payload is malformed.")
+        data = self._post(query)
         self._cache_set(cache_key, data)
         return data
 
@@ -526,30 +517,75 @@ class OverpassService:
             for tag in self.RESIDENTIAL_BUILDING_TAGS
         )
         query = f"[out:json][timeout:25];\n(\n{filters}\n);\nout tags geom {limit};"
-        payload = urlencode({"data": query}).encode("utf-8")
-        request = Request(
-            self.base_url,
-            data=payload,
-            headers={
-                "User-Agent": self.user_agent,
-                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-            },
-        )
-        try:
-            with urlopen(request, timeout=self.timeout_s) as response:
-                body = response.read().decode("utf-8")
-        except HTTPError as exc:
-            raise _overpass_http_error(exc) from exc
-        except (URLError, TimeoutError) as exc:
-            raise OverpassRequestError(f"Overpass request failed: {exc}") from exc
-        try:
-            data = json.loads(body)
-        except json.JSONDecodeError as exc:
-            raise OverpassRequestError("Overpass response was not valid JSON.") from exc
-        if not is_json_object(data):
-            raise OverpassRequestError("Overpass response payload is malformed.")
+        data = self._post(query)
         self._cache_set(cache_key, data)
         return data
+
+    # -------------------------------------------------------------------------
+    @property
+    def active_url(self) -> str:
+        """The instance that answered last, which later queries try first."""
+
+        return self.endpoints[self._preferred_endpoint]
+
+    # -------------------------------------------------------------------------
+    def _post(self, query: str) -> dict[str, Any]:
+        """Run a query, failing over to the next instance when one is down.
+
+        Instances are tried from the one that last answered. A rejected query
+        is the query's fault and is raised at once; an unreachable, timed-out,
+        overloaded or malformed instance moves on to the next. Each instance
+        gets an equal share of the remaining provider timeout so a hung first
+        instance cannot use up the budget the others need.
+        """
+
+        payload = urlencode({"data": query}).encode("utf-8")
+        budget = request_timeout_seconds()
+        deadline = None if budget is None else time.monotonic() + budget
+        count = len(self.endpoints)
+        start = self._preferred_endpoint
+        last_error: OverpassServiceError | None = None
+        for offset in range(count):
+            index = (start + offset) % count
+            timeout = self.timeout_s
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                timeout = min(timeout, remaining / (count - offset))
+            request = Request(
+                self.endpoints[index],
+                data=payload,
+                headers={
+                    "User-Agent": self.user_agent,
+                    "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                },
+            )
+            try:
+                with urlopen(request, timeout=timeout) as response:
+                    body = response.read().decode("utf-8")
+                data = json.loads(body)
+            except HTTPError as exc:
+                last_error = _overpass_http_error(exc)
+                if isinstance(last_error, OverpassInvalidQueryError):
+                    raise last_error from exc
+                continue
+            except (URLError, TimeoutError, OSError) as exc:
+                last_error = OverpassRequestError(f"Overpass request failed: {exc}")
+                continue
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                last_error = OverpassRequestError(
+                    "Overpass response was not valid JSON."
+                )
+                continue
+            if not is_json_object(data):
+                last_error = OverpassRequestError(
+                    "Overpass response payload is malformed."
+                )
+                continue
+            self._preferred_endpoint = index
+            return data
+        raise last_error or OverpassRequestError("Overpass request timed out.")
 
     # -------------------------------------------------------------------------
     def _cache_get(self, cache_key: str) -> dict[str, Any] | None:
