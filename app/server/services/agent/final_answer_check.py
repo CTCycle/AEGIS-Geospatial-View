@@ -16,7 +16,8 @@ _NUMBER_WORDS = {
     "ten": 10,
 }
 _COUNT_CLAIM = re.compile(
-    r"\b(?P<n>\d+|" + "|".join(_NUMBER_WORDS) + r"|both)\s+"
+    # A digit inside a name ("PM2.5 layer", "NO2 markers") is not a count.
+    r"(?<![\w.])(?P<n>\d+|" + "|".join(_NUMBER_WORDS) + r"|both)\s+"
     # "one point per city" counts points, not cities.
     r"(?:(?!per\b|each\b|every\b)[a-z-]+\s+){0,2}?"
     r"(?P<noun>layers?|markers?|overlays?|pins?|places?|locations?|cities|city)\b",

@@ -492,3 +492,11 @@ def test_a_figure_from_the_providers_completeness_note_is_supported() -> None:
 
     assert not violations("The catalog is complete from about magnitude 2.5.")
     assert violations("The catalog is complete from about magnitude 7000.5.")
+
+
+###############################################################################
+def test_a_pollutant_name_before_layer_is_not_a_layer_count() -> None:
+    # Live 2026-12-12: "a graduated PM2.5 layer" was read as "5 layer".
+    text = "Both points are mapped with a graduated PM2.5 layer."
+    assert not check_final_answer(text, target_names=[], layer_count=2)
+    assert check_final_answer("The map shows 5 layers.", target_names=[], layer_count=2)
