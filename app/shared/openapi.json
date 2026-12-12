@@ -5556,6 +5556,13 @@
             "title": "Base Url",
             "default": "https://overpass-api.de/api/interpreter"
           },
+          "fallback_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fallback Urls"
+          },
           "user_agent": {
             "type": "string",
             "title": "User Agent",
