@@ -230,7 +230,16 @@ class PolicyEngine:
         capability = self.capability_registry.get_capability(capability_id)
         if capability is None:
             return None
-        return self._covering_alternative(capability, location, state, automatic=True)
+        alternative = self._covering_alternative(
+            capability, location, state, automatic=True
+        )
+        # The route only carries literal capability IDs. A provider name in
+        # plain language can still constrain the requested source.
+        if alternative and self.capability_registry.names_over(
+            state.user_message, capability_id, str(alternative["id"])
+        ):
+            return None
+        return alternative
 
     # -------------------------------------------------------------------------
     def _covering_alternative(

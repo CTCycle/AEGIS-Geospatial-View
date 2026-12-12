@@ -1959,6 +1959,10 @@ class _Catalog:
         return self.capabilities.get(capability_id)
 
     # -------------------------------------------------------------------------
+    def names_over(self, text: str, capability_id: str, other_id: str) -> bool:
+        return capability_id in text and other_id not in text
+
+    # -------------------------------------------------------------------------
     def shortlist(self, **_kwargs: Any) -> list[dict[str, object]]:
         self.shortlist_calls += 1
         if self.empty_first and self.shortlist_calls == 1:
@@ -4302,6 +4306,8 @@ def test_automatic_substitute_requires_more_than_shared_hazard_hints() -> None:
     assert policy.substitute_for("gdacs_disaster_events", place, state) is None
     alternative = policy.substitute_for("usgs_earthquakes", place, state)
     assert alternative and alternative["id"] == "emsc_earthquakes"
+    state.user_message = "Use only USGS to count earthquakes in Sicily."
+    assert policy.substitute_for("usgs_earthquakes", place, state) is None
 
 
 ###############################################################################
