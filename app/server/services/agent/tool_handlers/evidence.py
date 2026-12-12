@@ -20,6 +20,7 @@ from server.common.typing import (
 from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.decision import ResolvedLocation
 from server.domain.agent.evidence import AgentEvidenceSummary
+from server.domain.agent.map_plan import PLACE_BUFFER_CAPABILITY_ID
 from server.domain.agent.tool_result import (
     INSPECT_PAGE_LIMIT,
     ToolExecutionError,
@@ -493,6 +494,8 @@ class EvidenceToolHandler:
         )
         unlocated = sum(geometry_ops.record_geometry(item) is None for item in records)
         capability_id, coverage = _inherited_assessment(parents)
+        if place_inputs and not refs:
+            capability_id = PLACE_BUFFER_CAPABILITY_ID
         provenance: dict[str, Any] = {
             "operation_count": len(request.operations),
             "parents": parents,
@@ -561,6 +564,11 @@ class EvidenceToolHandler:
             data={
                 "record_count": len(transformed),
                 "parent_refs": refs,
+                **(
+                    {"capability_id": capability_id}
+                    if place_inputs and not refs
+                    else {}
+                ),
                 "truncated_from": truncated_from,
                 "preview": [_preview(item) for item in transformed[:5]],
                 "located_record_count": len(shapes),

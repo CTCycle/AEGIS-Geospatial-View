@@ -4615,6 +4615,9 @@ async def test_buffer_around_a_resolved_place_joins_retrieved_records() -> None:
     zone = place_only.data["preview"][0]["properties"]
     assert zone["area_km2"] == pytest.approx(78.54, rel=0.001)
     assert zone["perimeter_km"] == pytest.approx(31.416, rel=0.001)
+    assert place_only.data["capability_id"] == "place-buffer"
+    stored = repo.get_summary(place_only.evidence_refs[0])
+    assert stored and stored.provenance["capability_id"] == "place-buffer"
     assert unknown.status == "failed" and unknown.error is not None
     assert "colosseum" in unknown.error.message
 

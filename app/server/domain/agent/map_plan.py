@@ -19,6 +19,7 @@ MARK_LOCATIONS_OPERATION = "mark_locations"
 PLACE_MARKERS_RENDERING_MODE = "place-markers"
 # One marker layer per map: marking places again replaces the earlier markers.
 PLACE_MARKERS_INSTANCE_ID = "place-markers"
+PLACE_BUFFER_CAPABILITY_ID = "place-buffer"
 
 
 # Model spellings of "put a marker on this place". Only place nouns qualify:

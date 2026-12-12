@@ -22,6 +22,7 @@ from server.contracts.geospatial import (
 from server.domain.agent.evidence import AgentEvidenceEnvelope
 from server.domain.agent.map_plan import (
     AddEvidenceLayerAction,
+    PLACE_BUFFER_CAPABILITY_ID,
     PLACE_MARKERS_INSTANCE_ID,
     PLACE_MARKERS_RENDERING_MODE,
     KeepOnlyLayersAction,
@@ -236,12 +237,26 @@ class MapSessionBuilder:
                     "failed_evidence",
                     f"Evidence '{action.evidence_ref}' failed and cannot be rendered.",
                 )
-            descriptor = self._capability_descriptor(action.capability_id)
+            # Resolved-place buffers have no upstream data layer. Never
+            # borrow a model-selected provider's style or attribution.
+            if evidence.provenance.get("capability_id") == PLACE_BUFFER_CAPABILITY_ID:
+                capability_id = PLACE_BUFFER_CAPABILITY_ID
+                descriptor: dict[str, Any] = {
+                    "label": "Place buffer",
+                    "provider": "aegis",
+                    "type": "geojson",
+                    "rendering_mode": "geojson",
+                    "geometry_type": "Polygon",
+                }
+            else:
+                capability_id = action.capability_id
+                descriptor = self._capability_descriptor(capability_id)
+            instance_id = f"evidence:{action.evidence_ref}:{capability_id}"
             descriptor.update(
                 {
-                    "id": f"evidence:{action.evidence_ref}:{action.capability_id}",
-                    "instance_id": f"evidence:{action.evidence_ref}:{action.capability_id}",
-                    "capability_id": action.capability_id,
+                    "id": instance_id,
+                    "instance_id": instance_id,
+                    "capability_id": capability_id,
                     "evidence_ref": action.evidence_ref,
                     "evidence_status": evidence.status,
                     "visible": action.visible,
