@@ -61,6 +61,20 @@ class PVGISService:
         except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise PVGISError("PVGIS data unavailable") from exc
 
+        inputs = json_object(json_object(payload).get("inputs"))
+        mounting = json_object(inputs.get("mounting_system"))
+        slope = json_object(json_object(mounting.get("fixed")).get("slope"))
+        assumptions: dict[str, Any] = {"system_loss_percent": int(params["loss"])}
+        tilt = slope.get("value")
+        if (
+            isinstance(tilt, (int, float))
+            and not isinstance(tilt, bool)
+            and 0 <= tilt <= 90
+        ):
+            assumptions["fixed_tilt_degrees"] = tilt
+            if isinstance(slope.get("optimal"), bool):
+                assumptions["tilt_optimized"] = slope["optimal"]
+
         outputs = json_object(json_object(payload).get("outputs"))
         totals = json_object(outputs.get("totals"))
         # PVcalc reports annual production directly for the requested 1 kWp.
@@ -71,12 +85,15 @@ class PVGISService:
             or not math.isfinite(yearly_kwh)
             or yearly_kwh < 0
         ):
-            raise ProviderMalformedPayloadError("PVGIS annual production is missing or invalid.")
+            raise ProviderMalformedPayloadError(
+                "PVGIS annual production is missing or invalid."
+            )
         return {
             "provider": "pvgis",
             "latitude": latitude,
             "longitude": longitude,
             "yearly_kwh_per_kwp_estimate": yearly_kwh,
+            "assumptions": assumptions,
             "raw": outputs,
             "attribution": "PVGIS (European Commission JRC)",
         }

@@ -34,6 +34,7 @@ class PVGISProvider(GeospatialProvider):
                 "latitude": payload.get("latitude", latitude),
                 "longitude": payload.get("longitude", longitude),
                 "yearlyKwhPerKwpEstimate": payload.get("yearly_kwh_per_kwp_estimate"),
+                "assumptions": payload.get("assumptions"),
                 "raw": payload.get("raw") or {},
             },
             attribution=[

@@ -1293,10 +1293,13 @@ def _response_summary(
     if isinstance(yearly_kwh_per_kwp, (int, float)) and not isinstance(
         yearly_kwh_per_kwp, bool
     ):
-        summary["solar_potential"] = {
+        solar: dict[str, Any] = {
             "yearly_kwh_per_kwp": float(yearly_kwh_per_kwp),
             "unit": "kWh/kWp/year",
         }
+        if assumptions := json_object(payload.get("assumptions")):
+            solar["assumptions"] = assumptions
+        summary["solar_potential"] = solar
     facts = payload.get("facts")
     if payload.get("kind") == "place_facts" and is_json_object(facts):
         summary["facts"] = dict(list(facts.items())[:16])

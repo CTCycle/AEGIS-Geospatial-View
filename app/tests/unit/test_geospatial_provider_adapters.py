@@ -618,8 +618,9 @@ def test_pvgis_requires_valid_annual_production(
         if annual is None:
             raise TimeoutError
         payload = (
-            '{"outputs":{"monthly":{"fixed":[{"E_m":42}]},'
-            '"totals":{"fixed":{"E_y":' + annual + '}}}}'
+            '{"inputs":{"mounting_system":{"fixed":{"slope":{"value":0,"optimal":false}}}},'
+            '"outputs":{"monthly":{"fixed":[{"E_m":42}]},'
+            '"totals":{"fixed":{"E_y":' + annual + "}}}}"
         )
         return BytesIO(payload.encode())
 
@@ -635,6 +636,11 @@ def test_pvgis_requires_valid_annual_production(
         response = run_async_in_thread(provider.fetch(request))
         assert annual is not None
         assert response.payload["yearlyKwhPerKwpEstimate"] == float(annual)
+        assert _response_summary(response)["solar_potential"]["assumptions"] == {
+            "system_loss_percent": 14,
+            "fixed_tilt_degrees": 0,
+            "tilt_optimized": False,
+        }
 
 
 ###############################################################################
