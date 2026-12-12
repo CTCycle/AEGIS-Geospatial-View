@@ -1342,6 +1342,10 @@ def _leading_values(
             )
         records = json_array(inspected.get("records"))
         source = json_object(records[0]) if records else {}
+    elif json_object(data.get("observations")) and not data.get("hourly_forecast"):
+        # Current samples carry query bounds and preview limits alongside
+        # measurements. Only the latter belong in the fallback answer.
+        source = json_object(data["observations"])
     else:
         preview = json_array(data.get("preview"))
         source = json_object(preview[0]) if preview else data
@@ -1352,10 +1356,13 @@ def _leading_values(
             seen.add(name)
             named.append((name, value))
     named.sort(key=lambda item: not key_names_variable(item[0], variable))
-    return [
+    values = [
         f"{name.replace('_', ' ')} {value:g}{(' ' + unit) if (unit := result.metadata.units.get(name, '')) else ''}"
         for name, value in named[:limit]
     ]
+    if values and source is data.get("observations") and data.get("observation_time"):
+        values.append(str(data["observation_time"]))
+    return values
 
 
 ###############################################################################

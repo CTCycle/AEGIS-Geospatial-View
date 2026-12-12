@@ -781,6 +781,26 @@ def test_comparison_requires_each_targets_figure_and_fallback_is_not_top_results
 
 
 ###############################################################################
+def test_current_summary_uses_timed_observations_without_query_metadata() -> None:
+    from server.services.agent.completion import _leading_values  # pyright: ignore[reportPrivateUsage]
+
+    result = ToolResult(
+        call_id="sample",
+        tool_name="execute_geospatial_capability",
+        status="success",
+        summary="ok",
+        data={
+            "bbox": [8, 45, 9, 46],
+            "feature_preview_limit": 10,
+            "observations": {"temperature": 0},
+            "observation_time": "2026-12-12T09:00:00+01:00",
+        },
+        metadata=ToolExecutionMetadata(duration_ms=0, units={"temperature": "°C"}),
+    )
+    assert _leading_values(result) == ["temperature 0 °C", "2026-12-12T09:00:00+01:00"]
+
+
+###############################################################################
 def test_statistics_inspection_supplies_the_ranked_record_to_the_summary() -> None:
     state = _comparison_state(with_transform=False)
     state.tool_results.append(
