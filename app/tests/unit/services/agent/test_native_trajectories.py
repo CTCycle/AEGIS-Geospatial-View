@@ -4294,6 +4294,17 @@ def _empty_seismic_state(*, explicit: list[str] | None = None) -> AgentRunState:
 
 
 ###############################################################################
+def test_automatic_substitute_requires_more_than_shared_hazard_hints() -> None:
+    policy = PolicyEngine(capability_registry=CapabilityRegistry())
+    state = _empty_seismic_state()
+    state.capability_ids = ["gdacs_disaster_events", "emsc_earthquakes"]
+    place = state.location_refs["sicily"]
+    assert policy.substitute_for("gdacs_disaster_events", place, state) is None
+    alternative = policy.substitute_for("usgs_earthquakes", place, state)
+    assert alternative and alternative["id"] == "emsc_earthquakes"
+
+
+###############################################################################
 def _empty_usgs_result() -> ToolResult:
     return ToolResult(
         call_id="usgs",
@@ -4318,7 +4329,12 @@ async def test_empty_result_queries_one_same_kind_source_for_the_place() -> None
         calls.append((arguments.capability_id, arguments.location_ref))
         return _success("handler-call", arguments.capability_id)
 
-    loop = _loop(_Provider([]), catalog=_seismic_catalog(), execute_handler=execute)
+    catalog = _seismic_catalog()
+    catalog.capabilities["other_quakes"] = {
+        **catalog.capabilities["usgs_earthquakes"],
+        "id": "other_quakes",
+    }
+    loop = _loop(_Provider([]), catalog=catalog, execute_handler=execute)
     state = _empty_seismic_state()
     request = AgentLoopRequest(
         provider="fake",
@@ -4327,13 +4343,18 @@ async def test_empty_result_queries_one_same_kind_source_for_the_place() -> None
         budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
     )
     empty = _empty_usgs_result()
-    state.tool_results.append(empty)
+    second = _empty_usgs_result()
+    second.metadata.capability_id = "other_quakes"
+    previous = _empty_usgs_result()
+    previous.metadata.capability_id = "emsc_earthquakes"
+    previous.data = {"query": {"location_ref": "rome"}}
+    state.tool_results.extend([previous, empty, second])
 
     first = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
         request,
         state.route,
         state,
-        [empty],  # type: ignore[arg-type]
+        [empty, second],  # type: ignore[arg-type]
     )
     again = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
         request,

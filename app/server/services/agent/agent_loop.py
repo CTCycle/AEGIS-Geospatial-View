@@ -4983,9 +4983,14 @@ class AgentLoop:
             or self.tool_registry.get(name) is None
         ):
             return []
+
+        def query_location(result: ToolResult) -> str:
+            query = json_object(json_object(result.data).get("query"))
+            return str(query.get("location_ref") or "")
+
         executed = {
-            result.metadata.capability_id
-            for result in state.tool_results
+            (result.metadata.capability_id, query_location(result).casefold())
+            for result in [*state.tool_results, *step_results]
             if result.tool_name == name
         }
         calls: list[LLMToolCall] = []
@@ -4997,10 +5002,7 @@ class AgentLoop:
                 or not capability_id
             ):
                 continue
-            location_ref = str(
-                json_object(json_object(result.data).get("query")).get("location_ref")
-                or ""
-            )
+            location_ref = query_location(result)
             location = next(
                 (
                     item
@@ -5018,8 +5020,14 @@ class AgentLoop:
             ]
             alternative = substitute_for(capability_id, location, state)
             alternative_id = str(json_object(alternative).get("id") or "")
-            if not alternative_id or alternative_id in executed:
+            target = (alternative_id, location_ref.casefold())
+            if (
+                not alternative_id
+                or target in executed
+                or (alternative_id, "") in executed
+            ):
                 continue
+            executed.add(target)
             state.capability_ids = list(
                 dict.fromkeys([*state.capability_ids, alternative_id])
             )

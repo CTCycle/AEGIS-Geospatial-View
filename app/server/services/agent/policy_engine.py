@@ -230,7 +230,7 @@ class PolicyEngine:
         capability = self.capability_registry.get_capability(capability_id)
         if capability is None:
             return None
-        return self._covering_alternative(capability, location, state)
+        return self._covering_alternative(capability, location, state, automatic=True)
 
     # -------------------------------------------------------------------------
     def _covering_alternative(
@@ -238,6 +238,8 @@ class PolicyEngine:
         capability: dict[str, Any],
         location: ResolvedLocation,
         state: AgentRunState,
+        *,
+        automatic: bool = False,
     ) -> dict[str, Any] | None:
         """Return the next eligible source for the same phenomenon at ``location``.
 
@@ -254,19 +256,31 @@ class PolicyEngine:
         phenomena = _routing_hints(capability)
         contract = json_object(capability.get("executionContract"))
         fallback_ids = [str(item) for item in json_array(contract.get("fallback_ids"))]
+        required = set(json_array(capability.get("capabilities")))
+
+        def compatible(candidate: dict[str, Any], *, shortlisted: bool = False) -> bool:
+            # Discovery hints like "current" or "hazard" do not make two
+            # sources interchangeable for an automatic empty-result retry.
+            if shortlisted and not automatic:
+                return bool(phenomena & _routing_hints(candidate))
+            return _is_substitute(candidate, capability) and (
+                not automatic
+                or candidate.get("id") in fallback_ids
+                or required.issubset(json_array(candidate.get("capabilities")))
+            )
+
         for candidate_id in dict.fromkeys([*fallback_ids, *state.capability_ids]):
             candidate = self.capability_registry.get_capability(candidate_id)
             if (
                 candidate is not None
-                and phenomena & _routing_hints(candidate)
+                and compatible(candidate, shortlisted=True)
                 and self._covers_place(candidate, rejected_id, location, state)
             ):
                 return candidate
         substitutes = [
             item
             for item in self.capability_registry.list_capabilities()
-            if json_object(item.get("executionContract"))
-            and _is_substitute(item, capability)
+            if json_object(item.get("executionContract")) and compatible(item)
         ]
         substitutes.sort(
             key=lambda item: (
