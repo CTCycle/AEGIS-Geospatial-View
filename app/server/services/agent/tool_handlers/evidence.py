@@ -42,11 +42,14 @@ from server.services.geospatial.api_service import (
     GeospatialSampleUnavailableError,
     GeospatialUnsupportedTileError,
 )
-from shapely.geometry import mapping
+from shapely.geometry import mapping, shape
 
 from server.services.geospatial import geometry_ops
 from server.services.geospatial.land_mask import country_at
 from server.services.geospatial.spatial_constraints import geodesic_distance_m
+
+# An input this many times a resolved place's extent is a parent unit of it.
+_ENCLOSING_AREA_RATIO = 4.0
 
 # Coordinate-only result points that receive a reverse-geocoded nearest place
 # name, in result order. Nominatim allows one request per second.
@@ -456,6 +459,15 @@ class EvidenceToolHandler:
                     started=started,
                 )
             operation["center"] = [location.longitude, location.latitude]
+        enclosing = _enclosing_area_buffer_error(records, operations, state)
+        if enclosing is not None:
+            return _failure(
+                tool_name="transform_evidence",
+                code="invalid_transform",
+                message=enclosing,
+                recovery="correct_arguments",
+                started=started,
+            )
         transformed, error = _apply_operations(records, operations)
         if error is not None:
             return _failure(
@@ -826,6 +838,54 @@ def _resolved_location(state: AgentRunState, reference: str) -> ResolvedLocation
         ),
         None,
     )
+
+
+###############################################################################
+def _enclosing_area_buffer_error(
+    records: list[dict[str, Any]],
+    operations: list[dict[str, Any]],
+    state: AgentRunState,
+) -> str | None:
+    """Refuse buffering an area that encloses a resolved place many times over.
+
+    "5 km around Lausanne" buffered from the Vaud canton polygon draws the
+    canton, not Lausanne. An input area that contains a resolved place and is
+    far larger than that place is a parent unit; the place itself is meant.
+    """
+
+    for operation in operations:
+        if operation.get("op") != "buffer" or operation.get("location_ref"):
+            continue
+        scope = str(operation.get("ref") or "")
+        for record in records:
+            if scope and _properties(record).get("source_ref") != scope:
+                continue
+            geometry = json_object(record.get("geometry"))
+            if geometry.get("type") not in {"Polygon", "MultiPolygon"}:
+                continue
+            try:
+                west, south, east, north = shape(geometry).bounds
+            except (ValueError, TypeError, AttributeError):
+                continue
+            area = (east - west) * (north - south)
+            for key, location in state.location_refs.items():
+                bbox = location.bbox
+                if not bbox or len(bbox) != 4:
+                    continue
+                place_area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
+                if (
+                    place_area > 0
+                    and west <= location.longitude <= east
+                    and south <= location.latitude <= north
+                    and area > _ENCLOSING_AREA_RATIO * place_area
+                ):
+                    name = _properties(record).get("name") or "the input area"
+                    return (
+                        f"The buffer input '{name}' encloses {location.label} and is "
+                        "far larger than it, so its buffer would not be around that "
+                        f"place. Buffer the place itself with location_ref='{key}'."
+                    )
+    return None
 
 
 ###############################################################################
