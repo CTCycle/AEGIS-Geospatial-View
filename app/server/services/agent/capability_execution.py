@@ -734,6 +734,16 @@ class CapabilityExecutionService:
         error_type, code, message, recovery, retryable, timeout_origin = _failure_shape(
             error
         )
+        if error_type == "internal_error":
+            # Not a provider failure: keep the cause, which the result hides.
+            log_unexpected_failure(
+                LOGGER,
+                error,
+                stage="capability_execution",
+                run_id=context.run_id,
+                capability=capability_id,
+                call_id=context.call_id,
+            )
         failure_class = classify_provider_error(error)
         attempts = error.attempts if isinstance(error, ProviderError) else 1
         data: dict[str, Any] | None = None
