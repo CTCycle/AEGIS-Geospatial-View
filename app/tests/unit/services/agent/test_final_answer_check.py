@@ -423,6 +423,37 @@ def test_swapped_or_wrong_hemisphere_coordinates_are_rejected() -> None:
 
 
 ###############################################################################
+def test_a_result_extent_with_latitudes_labelled_east_is_rejected() -> None:
+    # Live 2026-12-12: "6.87–18.66°E, 37.25–46.94°E" described Italy's quakes.
+    state = AgentRunState(
+        phase=AgentPhase.RECEIVE_REQUEST,
+        request_id="r",
+        conversation_id="c",
+        user_message="Map earthquakes in Italy this week.",
+    )
+    state.tool_results.append(
+        ToolResult(
+            call_id="1",
+            tool_name="execute_geospatial_capability",
+            status="success",
+            summary="69 events.",
+            data={"feature_count": 69, "bbox": [6.87, 37.25, 18.66, 46.94]},
+            metadata=ToolExecutionMetadata(duration_ms=1),
+        )
+    )
+    latitudes, longitudes = evidence_coordinates(state)
+
+    def violations(text: str) -> list[str]:
+        return check_final_answer(
+            text, target_names=[], latitudes=latitudes, longitudes=longitudes
+        )
+
+    assert violations("The extent spans roughly 6.87–18.66°E, 37.25–46.94°E.")
+    assert violations("The extent spans 37.25–40.1°E.")
+    assert not violations("The extent spans roughly 6.87–18.66°E, 37.25–46.94°N.")
+
+
+###############################################################################
 def test_coordinate_axes_are_unchecked_without_known_positions() -> None:
     assert not check_final_answer("Somewhere near 4.83° N, 45.76° E.", target_names=[])
 

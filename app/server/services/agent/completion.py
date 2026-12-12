@@ -1184,6 +1184,16 @@ def _position_leaves(
         if key not in _POSITION_KEYS:
             return []
         return [("lat" if key.startswith("lat") else "lon", float(value))]
+    if key == "bbox" and isinstance(value, list):
+        # A result's [west, south, east, north] extent: an answer may cite it.
+        bounds = json_array(value)
+        if len(bounds) == 4 and all(
+            isinstance(item, (int, float)) and not isinstance(item, bool)
+            for item in bounds
+        ):
+            west, south, east, north = (float(item) for item in bounds)
+            return [("lon", west), ("lat", south), ("lon", east), ("lat", north)]
+        return []
     leaves: list[tuple[str, float]] = []
     if isinstance(value, dict):
         for name, item in json_object(value).items():

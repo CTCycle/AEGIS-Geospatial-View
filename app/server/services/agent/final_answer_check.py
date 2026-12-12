@@ -70,6 +70,12 @@ _LAYER_WORD = re.compile(r"\b(?:layers?|overlays?)\b", re.IGNORECASE)
 _HEMISPHERE_COORDINATE = re.compile(
     r"(?<![\w.])(?:(?P<deg>\d+(?:\.\d+)?)\s?°|(?P<dec>\d+\.\d+))\s?(?P<h>[NSEW])(?![A-Za-z])"
 )
+# The first value of a range whose hemisphere follows the second
+# ("37.25–46.94°E" cites both values as longitudes).
+_HEMISPHERE_RANGE_START = re.compile(
+    r"(?<![\w.])(?P<n>\d+(?:\.\d+)?)\s?°?\s?(?:–|—|-|to)\s?"
+    r"(?=\d+(?:\.\d+)?\s?°?\s?(?P<h>[NSEW])(?![A-Za-z]))"
+)
 _LABELLED_COORDINATE = re.compile(
     r"\b(?P<axis>lat(?:itude)?|lon(?:gitude)?|lng)\b\s*(?:of|is|=|:)?\s*"
     r"(?P<n>-?\d+(?:\.\d+)?)(?!\d)",
@@ -181,6 +187,11 @@ def _coordinate_violation(
     cited: list[tuple[str, float, str]] = []
     for match in _HEMISPHERE_COORDINATE.finditer(text):
         raw = match.group("deg") or match.group("dec")
+        hemisphere = match.group("h").upper()
+        sign = -1.0 if hemisphere in {"S", "W"} else 1.0
+        cited.append((raw, sign * float(raw), "lat" if hemisphere in "NS" else "lon"))
+    for match in _HEMISPHERE_RANGE_START.finditer(text):
+        raw = match.group("n")
         hemisphere = match.group("h").upper()
         sign = -1.0 if hemisphere in {"S", "W"} else 1.0
         cited.append((raw, sign * float(raw), "lat" if hemisphere in "NS" else "lon"))
