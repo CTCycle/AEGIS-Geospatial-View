@@ -41,7 +41,7 @@ from server.services.geospatial.api_service import (
     GeospatialSampleUnavailableError,
     GeospatialUnsupportedTileError,
 )
-from shapely.geometry import box, mapping
+from shapely.geometry import mapping
 
 from server.services.geospatial import geometry_ops
 from server.services.geospatial.land_mask import country_at
@@ -822,20 +822,14 @@ def _resolved_location(state: AgentRunState, reference: str) -> ResolvedLocation
 
 ###############################################################################
 def _place_record(location: ResolvedLocation, reference: str) -> dict[str, Any]:
-    """A resolved place as one record: its extent when known, else its point."""
+    """A place buffer starts at its resolved point. Geocoder bounds frame a view."""
 
-    bbox = location.bbox
-    geometry = (
-        mapping(box(bbox[0], bbox[1], bbox[2], bbox[3]))
-        if bbox is not None
-        and len(bbox) == 4
-        and bbox[0] < bbox[2]
-        and bbox[1] < bbox[3]
-        else {"type": "Point", "coordinates": [location.longitude, location.latitude]}
-    )
     return {
         "type": "Feature",
-        "geometry": geometry,
+        "geometry": {
+            "type": "Point",
+            "coordinates": [location.longitude, location.latitude],
+        },
         "properties": {"name": location.label, "source_ref": reference},
     }
 

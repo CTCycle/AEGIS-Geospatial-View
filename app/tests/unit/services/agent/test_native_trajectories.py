@@ -4571,7 +4571,10 @@ async def test_clip_without_the_requested_buffer_does_not_meet_the_request() -> 
 async def test_buffer_around_a_resolved_place_joins_retrieved_records() -> None:
     value, repo, _regions, quakes = _geometry_fixture(["buffer", "spatial_join"])
     value.location_refs["colosseum"] = ResolvedLocation(
-        label="Colosseum, Rome", latitude=41.4900, longitude=12.4922
+        label="Colosseum, Rome",
+        latitude=41.4900,
+        longitude=12.4922,
+        bbox=[12.40, 41.40, 12.60, 41.60],
     )
     handler = EvidenceToolHandler(repository=repo)
 
@@ -4603,6 +4606,9 @@ async def test_buffer_around_a_resolved_place_joins_retrieved_records() -> None:
     assert joined.status == "success"
     assert joined.data["preview"][0]["properties"]["joined_count"] == 1
     assert place_only.status == "success" and place_only.data["record_count"] == 1
+    zone = place_only.data["preview"][0]["properties"]
+    assert zone["area_km2"] == pytest.approx(78.54, rel=0.001)
+    assert zone["perimeter_km"] == pytest.approx(31.416, rel=0.001)
     assert unknown.status == "failed" and unknown.error is not None
     assert "colosseum" in unknown.error.message
 

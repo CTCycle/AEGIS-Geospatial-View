@@ -366,7 +366,7 @@ class BufferOperation(StrictToolInput):
         default=None,
         max_length=200,
         description=(
-            "Buffer a resolved place (its target_id) instead of records. The zone "
+            "Buffer the resolved point (target_id). For a boundary use polygon ref. The zone "
             "becomes an input named by this target_id for spatial_join or overlay."
         ),
     )
