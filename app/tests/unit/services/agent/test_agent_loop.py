@@ -4198,3 +4198,44 @@ async def test_answer_cut_off_twice_is_kept_with_a_disclosure() -> None:
 
     assert outcome.final_text.startswith("Hospitals found: fir")
     assert "output-token limit" in outcome.final_text
+
+
+###############################################################################
+def test_limitation_disclosure_replaces_the_models_own_note(monkeypatch) -> None:
+    monkeypatch.setattr(
+        AgentLoop,
+        "_pending_native_requirements",
+        staticmethod(lambda _state: ["required_data_retrieved"]),
+    )
+    text = (
+        "Lugano is resolved, but the hospital retrieval failed again.\n\n"
+        "Not completed: required data not retrieved, no map prepared."
+    )
+
+    disclosed = AgentLoop._limitation_disclosure(_state(), text)  # pyright: ignore[reportPrivateUsage]
+
+    assert disclosed.count("Not completed:") == 1
+    assert disclosed.startswith("Lugano is resolved")
+    assert "required data not retrieved, no map prepared" not in disclosed
+
+
+###############################################################################
+def test_provider_failure_sentence_names_the_source_without_diagnostics() -> None:
+    metadata = ToolExecutionMetadata(
+        duration_ms=0,
+        provider_id="overpass",
+        capability_label="Overpass POI Amenities",
+    )
+    message = (
+        "The provider is temporarily unavailable. "
+        "(failure class: transient; 3 attempt(s))"
+    )
+
+    sentence = (
+        f"{AgentLoop._provider_failure_subject(metadata)} "  # pyright: ignore[reportPrivateUsage]
+        f"{AgentLoop._provider_failure_clause(message)}"  # pyright: ignore[reportPrivateUsage]
+    )
+
+    assert sentence == (
+        "The Overpass POI Amenities source is temporarily unavailable after 3 attempts"
+    )

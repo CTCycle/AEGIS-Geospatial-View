@@ -211,6 +211,12 @@ _TERMINAL_CAUSES: dict[str, tuple[str, str | None]] = {
 }
 
 # DeepSeek tool-call markup; models emit single or doubled full-width or ASCII bars.
+# The diagnostic suffix capability execution adds to provider failures.
+_FAILURE_DIAGNOSTIC = re.compile(
+    r"\s*\(failure class: [^;)]*; (?P<attempts>\d+) attempt\(s\)\)"
+)
+# A paragraph in which the model wrote its own "Not completed:" note.
+_MODEL_LIMITATION_NOTE = re.compile(r"^\W*not completed\b", re.IGNORECASE)
 _DSML_MARKUP = re.compile(r"<\s*/?\s*[｜|]{1,2}\s*dsml\s*[｜|]{1,2}", re.IGNORECASE)
 
 _OUTPUT_LIMIT_DISCLOSURE = (
@@ -4696,7 +4702,7 @@ class AgentLoop:
                 if failure is not None and failure.error is not None:
                     return (
                         "insufficient_evidence",
-                        f"The {failure.metadata.provider_id} provider "
+                        f"{AgentLoop._provider_failure_subject(failure.metadata)} "
                         f"{AgentLoop._provider_failure_clause(failure.error.message)}, "
                         "and no alternative capability matched the request after discovery.",
                     )
@@ -4804,9 +4810,21 @@ class AgentLoop:
 
     # -------------------------------------------------------------------------
     @staticmethod
+    def _provider_failure_subject(metadata: ToolExecutionMetadata) -> str:
+        if metadata.capability_label:
+            return f"The {metadata.capability_label} source"
+        return f"The {metadata.provider_id} provider"
+
+    # -------------------------------------------------------------------------
+    @staticmethod
     def _provider_failure_clause(message: str) -> str:
-        # "The provider did not respond ..." -> "did not respond ..."
-        clause = message.strip().rstrip(".")
+        # "The provider did not respond ... (failure class: x; 3 attempt(s))"
+        # -> "did not respond ... after 3 attempts"; the class is for the model.
+        diagnostic = _FAILURE_DIAGNOSTIC.search(message)
+        clause = _FAILURE_DIAGNOSTIC.sub("", message).strip().rstrip(".").strip()
+        attempts = int(diagnostic.group("attempts")) if diagnostic else 1
+        if attempts > 1:
+            clause = f"{clause} after {attempts} attempts"
         prefix = "The provider "
         if clause.startswith(prefix):
             return clause[len(prefix) :]
@@ -6135,7 +6153,16 @@ class AgentLoop:
         gap = imagery_only_note(state)
         if gap:
             note = f"{note} {gap}"
-        return f"{text.rstrip()}\n\n{note}" if note not in text else text
+        if note in text:
+            return text
+        # The verified note replaces the model's own, so it is said once.
+        paragraphs = [
+            part
+            for part in re.split(r"\n\s*\n", text.strip())
+            if not _MODEL_LIMITATION_NOTE.match(part.strip())
+        ]
+        kept = "\n\n".join(paragraphs).rstrip()
+        return f"{kept}\n\n{note}" if kept else note
 
     # -------------------------------------------------------------------------
     @classmethod
