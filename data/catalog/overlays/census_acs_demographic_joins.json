@@ -13,7 +13,7 @@
   "coverage": "United States",
   "metadata": {
     "label": "ACS demographic joins",
-    "requires_key": false,
+    "requires_key": true,
     "attribution": "US Census Bureau ACS",
     "keywords": [
       "acs",
@@ -41,7 +41,7 @@
     "queryable": true,
     "vectorizable": true,
     "endpoint_health": "partial",
-    "auth_mode": "none",
+    "auth_mode": "api_key",
     "official_docs_url": "https://www.census.gov/data/developers/data-sets/acs-5year.html",
     "last_validated": "2026-05-11",
     "rate_limit_notes": "Use bounded requests and cache responses according to the manifest cache policy."
@@ -62,8 +62,10 @@
     "embeddingAllowed": "yes"
   },
   "auth": {
-    "type": "none",
-    "required": false
+    "type": "api-key",
+    "required": true,
+    "providerKey": "census",
+    "accessPageProviderId": "census"
   },
   "agenticUse": {
     "defaultEnabled": false,

@@ -754,7 +754,7 @@
     {
       "capability_id": "census_tigerweb_demographics",
       "enabled_by_default": true,
-      "credential_provider": null,
+      "credential_provider": "census",
       "supports_map": true,
       "supports_direct_text": true,
       "coverage_policy": "us",
@@ -776,7 +776,7 @@
         "geojson"
       ],
       "manual_toggle": true,
-      "auth_required": false
+      "auth_required": true
     },
     {
       "capability_id": "census_tigerweb_hydrography",
@@ -1449,7 +1449,7 @@
     {
       "capability_id": "census_acs_demographic_joins",
       "enabled_by_default": true,
-      "credential_provider": null,
+      "credential_provider": "census",
       "supports_map": true,
       "supports_direct_text": true,
       "coverage_policy": "united-states",
@@ -1466,7 +1466,7 @@
         "choropleth"
       ],
       "manual_toggle": true,
-      "auth_required": false
+      "auth_required": true
     },
     {
       "capability_id": "census_cartographic_boundaries",

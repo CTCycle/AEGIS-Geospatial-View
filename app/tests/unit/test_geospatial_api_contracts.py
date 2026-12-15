@@ -805,6 +805,7 @@ def test_account_setup_lists_all_credential_gated_manifest_providers() -> None:
     provider_ids = {item["provider_id"] for item in response.json()["providers"]}
     assert provider_ids == {
         "arcgis",
+        "census",
         "google_maps",
         "nasa_firms",
         "openaq",

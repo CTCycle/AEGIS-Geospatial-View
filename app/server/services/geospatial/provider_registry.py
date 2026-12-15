@@ -72,7 +72,7 @@ ProviderFactory = Callable[[str | None], Any]
 
 PROVIDER_FACTORIES: dict[str, ProviderFactory] = {
     "arcgis": lambda _credential: ArcGISRestProvider(),
-    "census": lambda _credential: CensusProvider(),
+    "census": lambda credential: CensusProvider(api_key=credential),
     "gibs": lambda _credential: NASAGIBSProvider(),
     "eea": lambda _credential: EEAProvider(),
     "esa": lambda _credential: ESAProvider(),

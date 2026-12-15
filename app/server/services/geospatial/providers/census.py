@@ -8,6 +8,7 @@ from server.common.typing import is_json_array, is_json_object, json_array, json
 
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
+    ProviderAuthError,
     ProviderInvalidQueryError,
     ProviderMalformedPayloadError,
     ProviderRequest,
@@ -47,7 +48,10 @@ class CensusProvider(GeospatialProvider):
     DEFAULT_ACS_VINTAGE = "2023"
 
     # -------------------------------------------------------------------------
-    def __init__(self, *, fetcher: JsonFetcher | None = None) -> None:
+    def __init__(
+        self, *, fetcher: JsonFetcher | None = None, api_key: str | None = None
+    ) -> None:
+        self.api_key = api_key
         self.fetcher = fetcher or fetch_json_url
 
     # -------------------------------------------------------------------------
@@ -131,6 +135,8 @@ class CensusProvider(GeospatialProvider):
                 result_type="metadata",
             )
 
+        if not self.api_key:
+            raise ProviderAuthError("Census ACS demographics require a Census API key.")
         boundary_layer_id, boundary_service_url = await self._discover_boundary_layer(
             geography=geography,
             vintage=vintage,
@@ -208,16 +214,23 @@ class CensusProvider(GeospatialProvider):
         async def collect(items: object, context: str) -> None:
             if not is_json_array(items):
                 return
+            # TIGERweb can list group members alongside their parent.
+            names = {
+                str(item["id"]): str(item.get("name") or "")
+                for item in json_array(items)
+                if is_json_object(item) and isinstance(item.get("id"), int)
+            }
             for raw_item in json_array(items):
                 item = json_object(raw_item)
                 layer_id = item.get("id")
                 name = str(item.get("name") or "")
                 if layer_id is None or not name:
                     continue
-                item_context = f"{context} {name}".strip()
-                lowered = item_context.casefold()
+                parent = names.get(str(item.get("parentLayerId")), context)
+                item_context = f"{parent} {name}".strip()
+                lowered = name.casefold()
                 geography_match = (
-                    "county" in lowered
+                    "county" in lowered or "counties" in lowered
                     if geography == "county"
                     else "block group" in lowered
                     if geography == "block_group"
@@ -240,6 +253,8 @@ class CensusProvider(GeospatialProvider):
                 child_layers = item.get("layers")
                 await collect(child_layers, item_context)
                 child_ids = json_array(item.get("subLayerIds"))
+                if child_ids and all(str(child) in names for child in child_ids):
+                    continue
                 if child_ids and str(layer_id) not in visited_groups:
                     visited_groups.add(str(layer_id))
                     child_payload = await self._fetch_json(f"{root}/{layer_id}?f=json")
@@ -286,10 +301,11 @@ class CensusProvider(GeospatialProvider):
                 ("for", f"{_acs_geography(geography)}:*"),
                 ("in", f"state:{state}"),
             ]
-            if geography in {"county", "tract", "block_group"}:
-                params.append(("in", "county:*"))
             if geography in {"tract", "block_group"}:
+                params.append(("in", "county:*"))
+            if geography == "block_group":
                 params.append(("in", "tract:*"))
+            params.append(("key", self.api_key or ""))
             url = f"{self.ACS_API_ROOT}/{vintage}/acs/acs5?{urlencode(params)}"
             payload = await self._fetch_json(url)
             if (

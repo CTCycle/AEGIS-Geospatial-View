@@ -730,7 +730,7 @@ class GeospatialApiService:
             or not access_provider_id
         ):
             return None
-        if provider_key in {"census", "openaip", "sentinel_hub"}:
+        if provider_key in {"openaip", "sentinel_hub"}:
             return None
 
         docs_url = self._extract_docs_url(payload)

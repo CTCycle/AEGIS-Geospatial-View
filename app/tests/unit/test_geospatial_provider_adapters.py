@@ -1693,6 +1693,7 @@ def test_census_demographics_discovers_boundary_layer_and_joins_acs() -> None:
         if url.endswith("Tracts_Blocks/MapServer/3?f=json"):
             return {"layers": [{"id": 4, "name": "Census Tracts"}]}
         if "/MapServer/4/query" in url:
+            assert "key=" not in url
             return {
                 "type": "FeatureCollection",
                 "exceededTransferLimit": True,
@@ -1706,6 +1707,8 @@ def test_census_demographics_discovers_boundary_layer_and_joins_acs() -> None:
                 ],
             }
         if "api.census.gov/data/2024/acs/acs5" in url:
+            assert "in=tract" not in url
+            assert "key=test-key" in url
             return [
                 ["NAME", "B01003_001E", "state", "county", "tract"],
                 ["Test tract", "1234", "06", "001", "400100"],
@@ -1713,7 +1716,7 @@ def test_census_demographics_discovers_boundary_layer_and_joins_acs() -> None:
         raise AssertionError(f"Unexpected Census URL: {url}")
 
     response = run_async_in_thread(
-        CensusProvider(fetcher=fetcher).fetch(
+        CensusProvider(fetcher=fetcher, api_key="test-key").fetch(
             ProviderRequest(
                 capability_id="census_tigerweb_demographics",
                 bbox=(-123.0, 37.0, -122.0, 38.0),
@@ -1731,6 +1734,41 @@ def test_census_demographics_discovers_boundary_layer_and_joins_acs() -> None:
     assert response.coverage == {"truncated": True}
     assert response.warnings
     assert any("api.census.gov/data/2024" in url for url in calls)
+
+
+###############################################################################
+def test_census_counties_use_flat_tigerweb_groups_and_state_scope() -> None:
+    async def fetcher(url: str, headers=None):  # noqa: ANN001
+        if url.endswith("State_County/MapServer?f=json"):
+            return {
+                "layers": [
+                    {"id": 1, "name": "Counties"},
+                    {"id": 17, "name": "ACS 2024", "subLayerIds": [19]},
+                    {"id": 19, "name": "Counties", "parentLayerId": 17},
+                ]
+            }
+        if "/MapServer/19/query" in url:
+            return {
+                "type": "FeatureCollection",
+                "features": [{"type": "Feature", "properties": {"GEOID": "36061"}}],
+            }
+        assert "for=county%3A%2A" in url and "in=state%3A36" in url
+        assert "in=county" not in url
+        return [
+            ["NAME", "B01003_001E", "state", "county"],
+            ["New York", "5", "36", "061"],
+        ]
+
+    response = run_async_in_thread(
+        CensusProvider(fetcher=fetcher, api_key="test-key").fetch(
+            ProviderRequest(
+                capability_id="census_acs_demographic_joins",
+                bbox=(-74.02, 40.70, -74.01, 40.71),
+                params={"live": True, "vintage": "2024"},
+            )
+        )
+    )
+    assert response.payload["joinCount"] == 1
 
 
 ###############################################################################
