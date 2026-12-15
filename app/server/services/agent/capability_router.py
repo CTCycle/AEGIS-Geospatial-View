@@ -2646,7 +2646,15 @@ def _ground_marker_request(
     }
     # A category word outside the place's own name ("museum markers") asks for
     # records; inside it ("the British Museum") it is the place.
-    if (
+    # A coordinate can have a descriptive name ("Tokyo Station") outside
+    # its numeric target ref. A single explicit pin needs no category lookup.
+    coordinate_pin = (
+        len(route.target_refs) == 1
+        and parse_coordinate_pair(route.target_refs[0]) is not None
+        and not route.capability_queries
+        and not route.explicit_capability_ids
+    )
+    if not coordinate_pin and (
         _affirmative_terms(user_message)
         & (_PLACE_SEARCH_DATA_TERMS | _LOCATION_MAP_DATA_TERMS)
     ) - target_words:

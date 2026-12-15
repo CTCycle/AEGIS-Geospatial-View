@@ -2986,6 +2986,22 @@ def test_commercial_map_style_query_is_a_location_map() -> None:
 
 
 ###############################################################################
+def test_coordinate_marker_can_include_a_station_name() -> None:
+    decision = _catalog_router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.MAP_RENDERING,
+            secondary_domains=[],
+            presentation="map",
+            capability_queries=[],
+            target_refs=["35.6812, 139.7671"],
+        ),
+        user_message="Place a marker at latitude 35.6812, longitude 139.7671, Tokyo Station, Japan.",
+        active_state=_state(),
+    )
+    assert decision.route.operation == "mark_locations"
+
+
+###############################################################################
 def test_marking_a_named_amenity_keeps_the_data_route() -> None:
     decision = _catalog_router().validate_route(
         _route(capability_queries=["airports"], target_refs=["Zurich Airport"]),
