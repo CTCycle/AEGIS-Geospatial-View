@@ -369,3 +369,15 @@ def test_overlay_merge_does_not_drop_unrelated_existing_layers() -> None:
         "old_search",
         "new_search",
     ]
+
+
+###############################################################################
+def test_overlay_instance_ignores_inspections_from_stored_sessions() -> None:
+    stored = _instance(
+        "a", "cap", label="A", scope_key="a", latitude=1.0, longitude=2.0
+    ).model_dump(mode="json")
+    stored["inspections"] = [{"inspection_id": "old", "title": "Old", "fields": []}]
+
+    restored = OverlayInstance.model_validate(stored)
+
+    assert "inspections" not in restored.model_dump()

@@ -10,14 +10,6 @@ from server.common.time import utc_now
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.decision import ResolvedLocation
 
-InspectionAssociation = Literal[
-    "feature",
-    "location",
-    "overlay",
-    "non_spatial",
-]
-
-
 GeospatialProviderAutomationSupport = Literal[
     "manual_only", "guided_playwright", "agent_assisted", "unsupported"
 ]
@@ -560,40 +552,6 @@ class ViewportPolicy(BaseModel):
 
 
 ###############################################################################
-class InspectionField(BaseModel):
-    """A bounded, allowlisted scalar exposed by the map inspection UI."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    key: str
-    label: str
-    value: str | int | float | bool | None
-    unit: str | None = None
-    category: str = "general"
-    source_url: str | None = None
-    order: int = 0
-
-
-###############################################################################
-class MapInspection(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    inspection_id: str
-    title: str
-    association: InspectionAssociation
-    provider: str | None = None
-    feature_id: str | None = None
-    fields: list[InspectionField] = Field(
-        default_factory=lambda: list[InspectionField]()
-    )
-    source_url: str | None = None
-    freshness: str | None = None
-    stale: bool = False
-    warnings: list[str] = Field(default_factory=lambda: list[str]())
-    geometry: dict[str, Any] | None = None
-
-
-###############################################################################
 class OverlayInstance(BaseModel):
     """Stable capability instance rendered on a map at one scoped location."""
 
@@ -615,9 +573,16 @@ class OverlayInstance(BaseModel):
         default_factory=lambda: dict[str, str | None]()
     )
     descriptor: dict[str, Any] = Field(default_factory=lambda: dict[str, Any]())
-    inspections: list[MapInspection] = Field(
-        default_factory=lambda: list[MapInspection]()
-    )
+
+    # -------------------------------------------------------------------------
+    @model_validator(mode="before")
+    @classmethod
+    def drop_retired_inspections(cls, data: Any) -> Any:
+        # Stored sessions written before the details panel read feature
+        # properties in the browser still carry an ``inspections`` list.
+        if isinstance(data, dict) and "inspections" in data:
+            data = {k: v for k, v in data.items() if k != "inspections"}  # pyright: ignore[reportUnknownVariableType]
+        return data  # pyright: ignore[reportUnknownVariableType]
 
 
 ###############################################################################

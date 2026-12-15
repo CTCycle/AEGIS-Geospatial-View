@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from hashlib import sha256
-from typing import Any, Iterable, cast
+from typing import Iterable
 import unicodedata
 
 from server.common.typing import json_object
 from server.contracts.geospatial import (
     MapSession,
-    MapInspection,
     OverlayCollectionState,
     OverlayInstance,
     ViewportPolicy,
@@ -101,16 +100,6 @@ class OverlayCollectionService:
                 or overlay_type
                 or "metadata-only"
             )
-            raw_inspections = descriptor.get("inspections")
-            inspections: list[MapInspection] = []
-            if isinstance(raw_inspections, list):
-                for raw_inspection in cast(list[Any], raw_inspections):
-                    if not isinstance(raw_inspection, dict):
-                        continue
-                    try:
-                        inspections.append(MapInspection.model_validate(raw_inspection))
-                    except Exception:  # noqa: BLE001
-                        continue
             raw_opacity = descriptor.get("default_opacity")
             opacity = (
                 float(raw_opacity) if isinstance(raw_opacity, (int, float)) else 1.0
@@ -131,7 +120,6 @@ class OverlayCollectionService:
                     opacity=opacity,
                     render_variant=variant,
                     descriptor=descriptor,
-                    inspections=inspections,
                 )
             )
         return OverlayCollectionState(revision=revision, instances=instances)

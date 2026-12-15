@@ -3688,79 +3688,6 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "InspectionField": {
-        "properties": {
-          "key": {
-            "type": "string",
-            "title": "Key"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value"
-          },
-          "unit": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit"
-          },
-          "category": {
-            "type": "string",
-            "title": "Category",
-            "default": "general"
-          },
-          "source_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Url"
-          },
-          "order": {
-            "type": "integer",
-            "title": "Order",
-            "default": 0
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "key",
-          "label",
-          "value"
-        ],
-        "title": "InspectionField",
-        "description": "A bounded, allowlisted scalar exposed by the map inspection UI."
-      },
       "LocationHierarchy": {
         "properties": {
           "target": {
@@ -3876,111 +3803,6 @@
         ],
         "title": "LocationResolutionProvenance",
         "description": "Provider evidence for a location resolved outside the tool registry."
-      },
-      "MapInspection": {
-        "properties": {
-          "inspection_id": {
-            "type": "string",
-            "title": "Inspection Id"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "association": {
-            "type": "string",
-            "enum": [
-              "feature",
-              "location",
-              "overlay",
-              "non_spatial"
-            ],
-            "title": "Association"
-          },
-          "provider": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Provider"
-          },
-          "feature_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Feature Id"
-          },
-          "fields": {
-            "items": {
-              "$ref": "#/components/schemas/InspectionField"
-            },
-            "type": "array",
-            "title": "Fields"
-          },
-          "source_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Url"
-          },
-          "freshness": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Freshness"
-          },
-          "stale": {
-            "type": "boolean",
-            "title": "Stale",
-            "default": false
-          },
-          "warnings": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Warnings"
-          },
-          "geometry": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Geometry"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "inspection_id",
-          "title",
-          "association"
-        ],
-        "title": "MapInspection"
       },
       "MapSession": {
         "properties": {
@@ -4786,13 +4608,6 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Descriptor"
-          },
-          "inspections": {
-            "items": {
-              "$ref": "#/components/schemas/MapInspection"
-            },
-            "type": "array",
-            "title": "Inspections"
           }
         },
         "additionalProperties": false,

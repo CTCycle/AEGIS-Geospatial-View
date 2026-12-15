@@ -32,7 +32,6 @@ def map_overlay_instance(
         "opacity": opacity,
         "render_variant": {},
         "descriptor": descriptor,
-        "inspections": [],
     }
 
 
