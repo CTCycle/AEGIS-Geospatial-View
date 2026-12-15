@@ -1,0 +1,129 @@
+{
+  "method": "2026-12-15, after 1d4e0597. Production runtime bundle and fresh isolated SQLite. Direct typed handler calls and normalizers, plus route validation. No model or browser here. Calls include intentional negatives. Every input model rejected an extra unknown field. Public services tested without API keys. Times cover handler calls in ms. Paris and London centers (lat,lon) 48.8566,2.3522 and 51.5074,-0.1278.",
+  "tools": {
+    "route_request": {
+      "purpose": "Select one bounded high-level AEGIS capability route.",
+      "inputs": {"primary_domain": "required", "secondary_domains": "optional", "task_mode": "required", "presentation": "required", "location_mode": "required", "analysis": "optional", "derived_geometry": "optional", "geometry_operations": "optional", "capability_queries": "required", "explicit_capability_ids": "optional", "clarification_question": "optional", "clarification_options": "optional", "operation": "optional", "target_refs": "optional", "temporal_scope": "optional", "spatial_scope": "optional", "target_area_km2": "optional", "target_requirements": "optional", "filters": "optional", "obligations": "optional"},
+      "router": ["accepted", ["openmeteo_weather_forecast", "noaa_radar", "noaa_weather_alerts", "openmeteo_pressure_humidity_wind"]],
+      "dependencies": "Local router, catalog and runtime eligibility",
+      "expected": "Bootstrap route decision and capability IDs. The registered handler must reject normal dispatch.",
+      "result": "pass",
+      "calls": [
+        {"args": {"primary_domain": "data_retrieval", "task_mode": "execute", "presentation": "both", "location_mode": "target", "capability_queries": ["weather"]}, "status": "failed", "summary": "Route selection is handled by the loop bootstrap.", "ms": 56.6, "error": "route_bootstrap_only"}
+      ]
+    },
+    "measure_geospatial": {
+      "purpose": "Measure resolved locations deterministically: geodesic distance and bearing between them, their extent and area, or the country containing each. Use it instead of estimating.",
+      "inputs": {"operation": "required", "location_refs": "required"},
+      "dependencies": "Resolved targets, PROJ WGS84 and local Natural Earth polygons",
+      "expected": "Distance in km and mi, bearing or country ISO2, methodology",
+      "result": "pass",
+      "calls": [
+        {"args": {"operation": "distance", "location_refs": ["paris", "london"]}, "status": "success", "summary": "Geodesic distance from Paris to London: 343.9 km (213.7 mi).", "ms": 0.49, "fields": ["operation", "measurements", "method"], "observed": [{"from": "paris", "from_label": "Paris", "to": "london", "to_label": "London", "distance_km": 343.9, "distance_mi": 213.7, "initial_bearing_deg": 330.0, "bearing_compass": "NW", "between": "resolved centre points"}]},
+        {"args": {"operation": "country_of", "location_refs": ["paris", "london"]}, "status": "success", "summary": "Paris: FR; London: GB", "ms": 493.22, "fields": ["operation", "measurements", "method"], "observed": [{"location_ref": "paris", "label": "Paris", "country_iso2": "FR"}, {"location_ref": "london", "label": "London", "country_iso2": "GB"}]},
+        {"args": {"operation": "distance", "location_refs": ["paris", "missing"]}, "status": "failed", "summary": "'missing' is not a resolved location; resolve it first and pass its target_id.", "ms": 0.5, "error": "invalid_measurement"}
+      ]
+    },
+    "search_conversation_history": {
+      "purpose": "Search bounded original user and assistant messages in the active conversation. Results are paged and never cross conversation boundaries.",
+      "inputs": {"query": "required", "before_turn_index": "optional", "cursor": "optional", "limit": "optional"},
+      "dependencies": "Conversation-scoped SQLite. Seeded two conversations mentioning Paris",
+      "expected": "Matching excerpts and pagination, confined to one conversation",
+      "result": "pass",
+      "calls": [
+        {"args": {"query": "Paris"}, "status": "success", "summary": "Found 1 matching historical message.", "ms": 6.09, "fields": ["messages", "pagination"], "excerpt": "Our observation site is Paris."},
+        {"args": {"query": "Lisbon"}, "status": "valid_empty", "summary": "No matching historical messages were found.", "ms": 1.99, "fields": ["messages", "pagination"]},
+        {"args": {"query": "Paris", "cursor": "invalid"}, "status": "failed", "summary": "Invalid history cursor.", "ms": 0.15, "error": "invalid_history_cursor"}
+      ]
+    },
+    "discover_geospatial_capabilities": {
+      "purpose": "Discover eligible geospatial capabilities from the validated route and catalog. Use describe_geospatial_capability for the full execution contract. For an inventory request, follow each next_cursor until it is null before presenting the list as complete.",
+      "inputs": {"query": "optional", "capability_ids": "optional", "provider_id": "optional", "cursor": "optional", "limit": "optional"},
+      "dependencies": "Catalog and enabled runtime profiles",
+      "expected": "Eligible capabilities, operations and coverage",
+      "result": "pass",
+      "calls": [
+        {"args": {"query": "weather"}, "status": "success", "summary": "Found 4 eligible capabilities.", "ms": 21.64, "fields": ["capabilities", "provider_id", "next_cursor", "total"], "ids": ["openmeteo_weather_forecast", "noaa_radar", "noaa_weather_alerts", "openmeteo_pressure_humidity_wind"]},
+        {"args": {"query": "zzqxnonexistent"}, "status": "valid_empty", "summary": "No enabled catalog capability covers this subject.", "ms": 59.56, "fields": ["capabilities", "diagnostics", "provider_id", "next_cursor", "total"]}
+      ]
+    },
+    "describe_geospatial_capability": {
+      "purpose": "Describe one shortlisted capability, including its execution contract and bounded argument schema.",
+      "inputs": {"capability_id": "required"},
+      "dependencies": "Validated shortlist and catalog",
+      "expected": "Manifest contract, schema and provider metadata",
+      "result": "pass",
+      "calls": [
+        {"args": {"capability_id": "openmeteo_weather_forecast"}, "status": "success", "summary": "Described geospatial capability openmeteo_weather_forecast.", "ms": 0.22, "fields": ["capability_id", "manifest", "argument_schema", "execution_contract"]},
+        {"args": {"capability_id": "not_real"}, "status": "failed", "summary": "The capability was not returned by the validated route.", "ms": 0.23, "error": "capability_not_shortlisted"}
+      ]
+    },
+    "apply_map_plan": {
+      "purpose": "Prepare a typed map candidate from resolved location and valid evidence. Use only the enumerated canonical basemap IDs and exact evidence references from successful tool results.",
+      "inputs": {"actions": "required"},
+      "dependencies": "Resolved locations and local OpenStreetMap basemap descriptor. Tiles require network in browser",
+      "expected": "Pending map session, viewport and overlay",
+      "result": "pass",
+      "calls": [
+        {"args": {"actions": [{"action": "mark_locations", "location_refs": ["paris", "london"]}]}, "status": "success", "summary": "A map candidate was prepared and is awaiting render acknowledgment.", "ms": 3.25, "fields": ["map_candidate_id", "collection_revision", "basemap_id", "overlay_count", "layer_edits", "render_status"], "verified": "Both marker coordinate pairs present in prepared session", "viewport_bbox": [-0.52542, 48.45898, 2.74982, 51.90502]},
+        {"args": {"actions": [{"action": "mark_locations", "location_refs": ["missing"]}]}, "status": "failed", "summary": "Resolve 'missing' with resolve_geospatial_location before marking it, then pass the returned location ref.", "ms": 0.4, "error": "missing_location"}
+      ]
+    },
+    "transform_evidence": {
+      "purpose": "Run operations in order on stored evidence: attribute_filter (eq, neq, in, contains, gt, gte, lt, lte), temporal_filter, spatial_filter, sort (largest first), limit, field_projection, aggregate, grid_aggregate, distance_from, country_tag, area, buffer, spatial_join, overlay. ref scopes area/buffer to one input; buffer location_ref buffers a resolved place, an input named by its target_id.",
+      "inputs": {"evidence_refs": "optional", "operations": "required"},
+      "dependencies": "Local geospatial stack, scoped evidence database, optional network for place labels",
+      "expected": "Derived evidence ID, record count and preview",
+      "result": "pass",
+      "calls": [
+        {"args": {"operations": [{"op": "buffer", "location_ref": "paris", "distance_km": 2}]}, "status": "success", "summary": "Created derived evidence with 1 records.", "ms": 25.2, "fields": ["record_count", "parent_refs", "capability_id", "truncated_from", "preview", "located_record_count", "unlocated_record_count", "place_labelled_count", "excluded_outside_scope_count", "parent_coverage", "parent_capability_ids"], "properties": {"name": "Paris", "source_ref": "paris", "buffer_km": 2.0, "area_km2": 12.561, "perimeter_km": 12.565}},
+        {"args": {"operations": [{"op": "area", "ref": "evidence_1"}], "evidence_refs": ["evidence_1"]}, "status": "success", "summary": "Created derived evidence with 1 records.", "ms": 6.63, "fields": ["record_count", "parent_refs", "truncated_from", "preview", "located_record_count", "unlocated_record_count", "place_labelled_count", "excluded_outside_scope_count", "parent_coverage", "parent_capability_ids"], "properties": {"area_km2": 12.561, "buffer_km": 2.0, "name": "Paris", "perimeter_km": 12.565, "source_ref": "evidence_1"}},
+        {"args": {"operations": [{"op": "buffer", "location_ref": "missing", "distance_km": 2}]}, "status": "failed", "summary": "buffer location_ref needs the exact target_id of a resolved location (paris, london).", "ms": 0.32, "error": "invalid_transform"}
+      ]
+    },
+    "inspect_evidence": {
+      "purpose": "Inspect bounded metadata, statistics (min, max and the record at each extreme) or record pages from stored evidence. Set sort_by on a page to read the top records by one field without creating derived evidence. values_at reads raster imagery values at points.",
+      "inputs": {"evidence_ref": "required", "view": "required", "fields": "optional", "cursor": "optional", "limit": "optional", "sort_by": "optional", "descending": "optional", "points": "optional"},
+      "dependencies": "Scoped evidence database. Raster point queries depend on their layer provider",
+      "expected": "Requested evidence view including geometry for a sample",
+      "result": "pass",
+      "calls": [
+        {"args": {"evidence_ref": "evidence_1", "view": "sample"}, "status": "success", "summary": "Inspected evidence using the sample view.", "ms": 4.09, "fields": ["evidence_ref", "view", "result", "source_summary"], "bounds_lonlat": [2.3249452217193687, 48.83861548574335, 2.3794547782806306, 48.874584457869545]},
+        {"args": {"evidence_ref": "missing", "view": "sample"}, "status": "failed", "summary": "The evidence reference is not part of the current state. Valid references: evidence_1, evidence_2", "ms": 0.13, "error": "unknown_evidence"}
+      ]
+    },
+    "resolve_geospatial_location": {
+      "purpose": "Resolve a user-requested geographic target. Use this before capability discovery or execution whenever the route requires a location; it returns the server-owned concrete point/bbox.",
+      "inputs": {"query": "optional", "target_id": "optional", "expected_location_type": "optional", "candidate_id": "optional"},
+      "dependencies": "Local coordinate parsing or public Nominatim",
+      "expected": "Target ID, coordinates and optional bbox",
+      "result": "pass",
+      "calls": [
+        {"args": {"query": "48.8566, 2.3522"}, "status": "success", "summary": "Resolved 48.8566, 2.3522.", "ms": 0.46, "fields": ["target_id", "label", "latitude", "longitude", "location_type", "bbox", "confidence"], "observed": {"target_id": "48.8566, 2.3522", "label": "48.8566, 2.3522", "latitude": 48.8566, "longitude": 2.3522, "location_type": "coordinates", "bbox": null, "confidence": 1.0}},
+        {"args": {"query": "Florence, Italy"}, "status": "success", "summary": "Resolved Florence, Tuscany, Italy.", "ms": 182.62, "fields": ["target_id", "label", "latitude", "longitude", "location_type", "bbox", "confidence"], "observed": {"target_id": "florence, italy", "label": "Florence, Tuscany, Italy", "latitude": 43.7697955, "longitude": 11.2556404, "location_type": "city", "bbox": [11.1497598, 43.7258716, 11.3389044, 43.8354631], "confidence": 0.8413}}
+      ]
+    },
+    "execute_geospatial_capability": {
+      "purpose": "Execute one shortlisted geospatial capability using the resolved server-owned extent. Use only after location and shortlist prerequisites are satisfied; success or valid_empty satisfies the matching provider-data obligation.",
+      "inputs": {"capability_id": "required", "operation": "optional", "location_ref": "optional", "evidence_refs": "optional", "filters": "optional", "arguments": "optional"},
+      "dependencies": "Live public Open-Meteo in this case. Provider and credentials vary by capability",
+      "expected": "Bounded feature preview, provenance and persisted source data",
+      "result": "pass",
+      "calls": [
+        {"args": {"capability_id": "openmeteo_weather_forecast", "location_ref": "paris", "operation": "show"}, "status": "success", "summary": "Capability 'openmeteo_weather_forecast' returned 1 feature(s) from provider 'openmeteo'.", "ms": 179.7, "fields": ["capability_id", "provider_id", "result_status", "result_type", "feature_count", "map_eligibility", "stale", "fetched_at", "bbox", "feature_preview", "feature_preview_limit", "feature_preview_truncated", "record_fields", "attribution", "observation_time", "spatial_resolution", "units", "coverage", "source_url", "kind", "observations", "requested_fields", "forecast_hours_requested", "forecast_hours", "forecast_truncated", "forecast_window_status", "hourly_forecast", "forecast_window_start", "forecast_window_end", "timezone", "query", "value_kind"], "observed": {"bbox": [2.3522, 48.8566, 2.3522, 48.8566], "fetched_at": "2026-12-15T14:15:21.013448+00:00", "feature_count": 1, "provider_id": "openmeteo", "stale": false, "observation_time": "2026-12-15T15:15:00+01:00", "timezone": "Europe/Paris", "temperature_2m": 12.7, "relative_humidity_2m": 72, "wind_speed_10m": 10.2}},
+        {"args": {"capability_id": "invalid", "operation": "show"}, "status": "failed", "summary": "The requested capability is not in the validated catalog.", "ms": 0.6, "error": "unknown_capability"}
+      ]
+    },
+    "discover_geospatial_provider_layers": {
+      "purpose": "Discover bounded provider-native layer metadata for an explicitly routed provider when the manifest catalog is insufficient.",
+      "inputs": {"provider_id": "required", "query": "optional", "cursor": "optional", "limit": "optional", "refresh": "optional"},
+      "dependencies": "Public NASA GIBS layer service in this case. Other services vary",
+      "expected": "Provider-native layer identifiers, rendering and CRS metadata",
+      "result": "pass",
+      "calls": [
+        {"args": {"provider_id": "gibs", "query": "Terra", "limit": 3}, "status": "success", "summary": "Found 3 provider-native layers for gibs.", "ms": 2283.55, "fields": ["provider", "layers", "next_cursor", "total", "warnings", "evidence_ref"], "layers": [["ASTER_GDEM_Color_Index", ["EPSG:3857", "EPSG:4326"]], ["ASTER_GDEM_Color_Shaded_Relief", ["EPSG:3857", "EPSG:4326"]], ["ASTER_GDEM_Greyscale_Shaded_Relief", ["EPSG:3857", "EPSG:4326"]]]},
+        {"args": {"provider_id": "zzqx", "limit": 3}, "status": "failed", "summary": "Provider 'zzqx' is not registered.", "ms": 0.2, "error": "provider_not_found"}
+      ]
+    }
+  }
+}
