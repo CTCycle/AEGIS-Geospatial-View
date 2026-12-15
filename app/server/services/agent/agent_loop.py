@@ -1804,6 +1804,16 @@ class AgentLoop:
                 and not isinstance(value, bool)
                 and key not in {"latitude", "longitude", "id", "time", "elevation"}
             ][:2]
+            # USGS event time is Unix milliseconds, not a ranked measure.
+            event_time = values.get("time")
+            if (
+                values.get("category") == "earthquake"
+                and isinstance(event_time, int)
+                and not isinstance(event_time, bool)
+                and 0 <= event_time < 253402300800000
+            ):
+                instant = datetime.fromtimestamp(event_time / 1000, UTC)
+                measures.append(instant.strftime("%Y-%m-%d %H:%M:%S UTC"))
             if label or measures:
                 lines.append(
                     f"- {label or 'record'}: {', '.join(measures)}".rstrip(": ")

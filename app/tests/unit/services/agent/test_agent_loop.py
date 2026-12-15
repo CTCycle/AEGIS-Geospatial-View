@@ -4086,6 +4086,28 @@ async def test_map_route_target_is_resolved_only_after_text_survives_a_correctio
 
 
 ###############################################################################
+def test_ranked_earthquake_findings_include_utc_event_time() -> None:
+    state = _state()
+    state.tool_results.append(
+        ToolResult(
+            call_id="rank",
+            tool_name="transform_evidence",
+            status="success",
+            summary="Strongest earthquake",
+            data={
+                "preview": [
+                    {"category": "earthquake", "magnitude": 5.9, "time": 1796827745132}
+                ]
+            },
+            metadata=ToolExecutionMetadata(duration_ms=1),
+        )
+    )
+    findings = AgentLoop._evidence_findings(state)  # pyright: ignore[reportPrivateUsage]
+    assert "magnitude 5.9" in findings
+    assert "2026-12-09 14:49:05 UTC" in findings
+
+
+###############################################################################
 def test_run_deadline_keeps_findings_already_retrieved() -> None:
     provider = FakeProvider([])
     request = _exhausted_weather_request(provider)
