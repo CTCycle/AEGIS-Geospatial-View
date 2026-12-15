@@ -14,7 +14,6 @@ Last updated: 2026-11-10
 - `execution-status.component.*`
 - `capability-status-list.component.*`
 - `source-health-badge.component.*`
-- `camera-popup.component.*`
 - `overlay-controls.component.*`
 
 ## Interaction States

@@ -40,15 +40,10 @@ const globalApiBase = typeof window !== 'undefined'
 
 export const API_BASE_URL = normalizeApiBaseUrl(globalApiBase || computeDefaultApiBaseUrl());
 export const API_GEOSPATIAL_CAPABILITIES_PATH = '/geospatial/capabilities';
-export const API_GEOSPATIAL_LAYERS_PATH = '/geospatial/layers';
-export const API_GEOSPATIAL_CAMERAS_PATH = '/geospatial/cameras';
-export const API_GEOSPATIAL_SOURCE_CREDENTIAL_STATUS_PATH = (providerId: string): string =>
-  `/geospatial/sources/${encodeURIComponent(providerId)}/credential-status`;
 export const API_GEOSPATIAL_PROVIDER_ACCOUNT_SETUP_PATH = '/geospatial/providers/account-setup';
 export const API_GEOSPATIAL_RENDER_CAPTURES_PATH = '/geospatial/render-captures';
 export const API_GEOSPATIAL_SAMPLE_PATH = (capabilityId: string): string =>
   `/geospatial/sample/${encodeURIComponent(capabilityId)}`;
-export const API_CHAT_TURN_PATH = '/chat/turn';
 export const API_CHAT_ATTACHMENTS_PATH = '/chat/attachments';
 export const API_CHAT_MODELS_PATH = '/chat/models';
 export const API_CHAT_SETTINGS_PATH = '/chat/settings';
@@ -61,8 +56,6 @@ export const API_OLLAMA_HEALTH_PATH = '/chat/models/ollama/health';
 export const API_CONVERSATIONS_PATH = '/conversations';
 export const API_CONVERSATION_PATH = (conversationId: string): string =>
   `${API_CONVERSATIONS_PATH}/${encodeURIComponent(conversationId)}`;
-export const API_CONVERSATION_RUN_STATUS_PATH = (conversationId: string, runId: string): string =>
-  `${API_CONVERSATION_PATH(conversationId)}/runs/${encodeURIComponent(runId)}`;
 export const API_CONVERSATION_REALTIME_PATH = (conversationId: string): string =>
   `/conversations/${encodeURIComponent(conversationId)}/realtime`;
 

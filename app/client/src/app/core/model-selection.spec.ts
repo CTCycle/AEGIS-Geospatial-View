@@ -2,7 +2,6 @@ import {
   agentSelectionDisabledReason,
   buildAgentModelSelectionPayload,
   buildSelectedAgentModelSummary,
-  canSelectAgentModel,
   ensureSelectedModelVisible,
   enrichInstalledOllamaModel,
   mergeModelCard,
@@ -95,9 +94,7 @@ describe('model-selection', () => {
   });
 
   it('blocks selected agent models without tools or structured output', () => {
-    expect(canSelectAgentModel(model({ supports_tools: false }))).toBeFalse();
     expect(agentSelectionDisabledReason(model({ supports_tools: false }))).toBe('Agent model requires native tool calling.');
-    expect(canSelectAgentModel(model({ supports_structured_output: false }))).toBeFalse();
     expect(agentSelectionDisabledReason(model({ supports_structured_output: false }))).toBe('Agent model requires structured output.');
     expect(agentSelectionDisabledReason(model({
       protocol: 'anthropic-messages',
@@ -156,7 +153,6 @@ describe('model-selection', () => {
     expect(saved).toBeDefined();
     expect(saved?.name).toBe('deepseek-chat');
     expect(saved?.metadata['invalid_configuration']).toBeTrue();
-    expect(canSelectAgentModel(saved!)).toBeFalse();
     expect(agentSelectionDisabledReason(saved!)).toContain('not present in the live provider catalog');
   });
 

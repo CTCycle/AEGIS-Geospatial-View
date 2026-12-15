@@ -1,6 +1,5 @@
 :root {
     --font-family-sans: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    --font-family-monospace: 'Cascadia Mono', Consolas, 'Courier New', monospace;
 
     --line-height-tight: 1.2;
     --line-height-base: 1.5;
@@ -11,9 +10,7 @@
     --font-size-caption: 0.8rem;
     --font-size-label: 0.9rem;
     --font-size-body: 1rem;
-    --font-size-title-sm: 1.05rem;
     --font-size-title-md: 1.2rem;
-    --font-size-title-lg: clamp(1.65rem, 2.8vw, 2.2rem);
 
     --space-1: 0.25rem;
     --space-2: 0.5rem;
@@ -22,37 +19,20 @@
     --space-5: 1.5rem;
     --space-6: 2rem;
 
-    --radius-sm: 0.5rem;
     --radius-md: 0.625rem;
-    --radius-lg: 0.875rem;
 
     --color-text-primary: #0f172a;
     --color-text-secondary: #3c4c63;
     --color-text-muted: #54667f;
-    --color-text-danger: #b91c1c;
-    --color-text-brand: #1d4ed8;
-    --color-text-on-brand: #f8fafc;
 
     --color-brand: #3368b5;
-    --color-accent: #5ca4da;
-    --color-accent-soft: #d2e9fb;
-    --color-accent-muted: #e7f2fb;
-    --color-accent-border: #7fb4dd;
 
     --color-focus-ring: rgb(37 99 235 / 50%);
 
-    --color-surface-app: #e3eaf4;
     --color-surface-panel: #f8fbff;
-    --color-surface-subtle: #f1f5fb;
-    --color-surface-canvas: #e7edf6;
 
     --color-border-subtle: #cfdae9;
     --color-border-strong: #bcc8d8;
-
-    --shadow-1: 0 8px 24px rgb(15 23 42 / 5%);
-    --shadow-2: 0 10px 20px rgb(37 99 235 / 15%);
-
-    --layout-navbar-height: 4rem;
 }
 
 * {
@@ -125,20 +105,6 @@ textarea:disabled {
     background-color: #f1f5f9;
     cursor: not-allowed;
     opacity: 0.75;
-}
-
-.panel-title {
-    margin: 0;
-    font-size: var(--font-size-title-md);
-    line-height: var(--line-height-tight);
-    font-weight: var(--font-weight-bold);
-    color: var(--color-text-primary);
-}
-
-.panel-description {
-    margin-top: var(--space-1);
-    color: var(--color-text-muted);
-    font-size: var(--font-size-label);
 }
 
 a:focus-visible {

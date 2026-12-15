@@ -18,7 +18,7 @@ describe('pages/geospatial-page.component', () => {
   let apiClient: jasmine.SpyObj<ApiClientService>;
   let realtime: FakeRealtimeService;
   let agentReadiness: jasmine.SpyObj<AgentReadinessService>;
-  let sendChatTurnMock: jasmine.Spy;
+  let respondToTurn: jasmine.Spy;
 
   const makeTurnResponse = (overrides: Record<string, unknown> = {}): ChatTurnResponse => ({
     conversation_id: 'conv-1',
@@ -76,7 +76,6 @@ describe('pages/geospatial-page.component', () => {
     apiClient = jasmine.createSpyObj<ApiClientService>('ApiClientService', [
       'createConversation',
       'fetchConversationSnapshot',
-      'sendChatTurn',
       'fetchCatalog',
       'fetchChatSettings',
       'fetchConversationRunTrace',
@@ -84,8 +83,7 @@ describe('pages/geospatial-page.component', () => {
       'uploadChatAttachment',
     ]);
     apiClient.createConversation.and.resolveTo({ conversation_id: 'conv-1', title: 'test' });
-    sendChatTurnMock = jasmine.createSpy('sendChatTurn').and.resolveTo(makeTurnResponse());
-    apiClient.sendChatTurn.and.callFake((payload) => sendChatTurnMock(payload));
+    respondToTurn = jasmine.createSpy('respondToTurn').and.resolveTo(makeTurnResponse());
     apiClient.fetchCatalog.and.resolveTo({ capabilities: [], basemaps: [], overlays: [], tools: [] });
     apiClient.fetchConversationRunTrace.and.resolveTo({
       conversation_id: 'conv-1',
@@ -108,7 +106,7 @@ describe('pages/geospatial-page.component', () => {
         context_profile_source: 'openai_model_catalog',
       },
     });
-    realtime = new FakeRealtimeService((payload) => apiClient.sendChatTurn(payload));
+    realtime = new FakeRealtimeService(respondToTurn);
     agentReadiness = jasmine.createSpyObj<AgentReadinessService>('AgentReadinessService', ['loadReadiness']);
     agentReadiness.loadReadiness.and.resolveTo({
       status: 'active',
@@ -227,8 +225,8 @@ describe('pages/geospatial-page.component', () => {
       fixture.detectChanges();
       await fixture.whenStable();
 
-      expect(sendChatTurnMock).toHaveBeenCalledTimes(1);
-      expect(sendChatTurnMock.calls.mostRecent().args[0].message).toBe('Springfield, Illinois');
+      expect(respondToTurn).toHaveBeenCalledTimes(1);
+      expect(respondToTurn.calls.mostRecent().args[0].message).toBe('Springfield, Illinois');
       expect(component.messages.filter((message) => message.content === 'Springfield, Illinois').length).toBe(1);
       expect(chipLabels(fixture)).toEqual([]);
     });
@@ -240,7 +238,7 @@ describe('pages/geospatial-page.component', () => {
       await component.sendMessage();
       fixture.detectChanges();
 
-      expect(sendChatTurnMock.calls.mostRecent().args[0].message).toBe('The one near Chicago');
+      expect(respondToTurn.calls.mostRecent().args[0].message).toBe('The one near Chicago');
       expect(chipLabels(fixture)).toEqual([]);
     });
 
@@ -291,7 +289,7 @@ describe('pages/geospatial-page.component', () => {
   });
 
   it('sendMessage happy path updates status and appends assistant', async () => {
-    sendChatTurnMock.and.resolveTo(makeTurnResponse({
+    respondToTurn.and.resolveTo(makeTurnResponse({
       assistant_message: 'Search executed successfully.',
       operation: { kind: 'direct_answer', status: 'success', message: 'Search executed successfully.', warnings: [] },
       map_session: null,
@@ -348,7 +346,7 @@ describe('pages/geospatial-page.component', () => {
   });
 
   it('clarification responses return the persistent agent status to ready', async () => {
-    sendChatTurnMock.and.resolveTo(makeTurnResponse({
+    respondToTurn.and.resolveTo(makeTurnResponse({
       assistant_message: 'Which location should I use?',
       operation: { kind: 'clarification', status: 'partial', message: 'Which location should I use?', warnings: [] },
       map_session: null,
@@ -364,7 +362,7 @@ describe('pages/geospatial-page.component', () => {
   });
 
   it('direct tool payload responses render as assistant message without map session', async () => {
-    sendChatTurnMock.and.resolveTo(makeTurnResponse({
+    respondToTurn.and.resolveTo(makeTurnResponse({
       assistant_message: 'Coordinates: 41.8902, 12.4922',
       operation: {
         kind: 'direct_answer',
@@ -386,7 +384,7 @@ describe('pages/geospatial-page.component', () => {
     expect(component.messages.at(-1)?.content).toContain('Coordinates: 41.8902, 12.4922');
   });
 
-  it('uses the top-level response map_session as the single map result', async () => {
+  it('uses the top-level response map_session as the single map result', () => {
     const mapResponse = makeTurnResponse({
       assistant_message: 'Map ready.',
       operation: {
@@ -432,17 +430,11 @@ describe('pages/geospatial-page.component', () => {
         },
       },
     });
-    sendChatTurnMock.and.resolveTo(mapResponse);
     const fixture = TestBed.createComponent(GeospatialPageComponent);
     fixture.detectChanges();
     const component = fixture.componentInstance;
-    component.composerDraft = 'show Rome';
 
-    await component.sendMessage();
-    await Promise.resolve();
-    // The component's eager change detection starts MapLibre in a real
-    // browser; this unit spec focuses on the single map result path.
-    component['applyTurnResponse'](mapResponse, component.conversationNonce);
+    component['applyRunCompletionPayload']({ map_session: mapResponse.map_session });
 
     expect(component['pendingMapSession']?.session_id).toBe('canonical-map');
     component.onMapRenderStateChange({ sessionId: 'canonical-map', state: 'ready' });
@@ -891,7 +883,7 @@ describe('pages/geospatial-page.component', () => {
   });
 
   it('operation-driven failures preserve the response and flag the agent model', async () => {
-    sendChatTurnMock.and.resolveTo(makeTurnResponse({
+    respondToTurn.and.resolveTo(makeTurnResponse({
       assistant_message: 'Tool timed out.',
       operation: { kind: 'error', status: 'failed', message: 'Tool timed out.', warnings: [] },
       map_session: null,
@@ -909,7 +901,7 @@ describe('pages/geospatial-page.component', () => {
   it('request nonce blocks stale response overwrite', async () => {
     let resolveTurn: (value: ChatTurnResponse) => void;
     const pending = new Promise<ChatTurnResponse>((resolve) => { resolveTurn = resolve; });
-    sendChatTurnMock.and.returnValue(pending);
+    respondToTurn.and.returnValue(pending);
     const fixture = TestBed.createComponent(GeospatialPageComponent);
     fixture.detectChanges();
     const component = fixture.componentInstance;
@@ -922,7 +914,7 @@ describe('pages/geospatial-page.component', () => {
   });
 
   it('error path keeps transport failures out of chat and exposes execution status', async () => {
-    sendChatTurnMock.and.rejectWith(new Error('boom'));
+    respondToTurn.and.rejectWith(new Error('boom'));
     const fixture = TestBed.createComponent(GeospatialPageComponent);
     fixture.detectChanges();
     const component = fixture.componentInstance;
@@ -1237,7 +1229,7 @@ describe('pages/geospatial-page.component', () => {
 
   it('starts each request at understanding and returns the persistent agent to ready', async () => {
     let resolveTurn: (value: ChatTurnResponse) => void;
-    sendChatTurnMock.and.returnValue(
+    respondToTurn.and.returnValue(
       new Promise<ChatTurnResponse>((resolve) => {
         resolveTurn = resolve;
       }),
@@ -1366,12 +1358,12 @@ describe('pages/geospatial-page.component', () => {
 
     await component.sendMessage();
 
-    expect(sendChatTurnMock).not.toHaveBeenCalled();
+    expect(respondToTurn).not.toHaveBeenCalled();
     expect(component.messages.at(-1)?.content).toBe('Map zoomed in.');
   });
 
   it('routes capability questions to the agent instead of a prebuilt local response', async () => {
-    sendChatTurnMock.and.resolveTo(makeTurnResponse({
+    respondToTurn.and.resolveTo(makeTurnResponse({
       assistant_message: '**Capabilities**\n\n- Maps\n- Weather',
       operation: {
         kind: 'capability_catalog',
@@ -1387,7 +1379,7 @@ describe('pages/geospatial-page.component', () => {
 
     await component.sendMessage();
 
-    expect(sendChatTurnMock).toHaveBeenCalled();
+    expect(respondToTurn).toHaveBeenCalled();
     expect(component.messages.at(-1)?.content).toContain('**Capabilities**');
   });
 
@@ -1989,47 +1981,38 @@ describe('pages/geospatial-page.component', () => {
     };
     component.contextUsage = previous;
 
-    component['applyTurnResponse'](makeTurnResponse({
-      operation: { kind: 'error', status: 'failed', message: 'Provider failed.', warnings: [] },
-      context_usage: {
-        estimated_input_tokens: 900,
-        selected_context_window: null,
-        model_context_limit: null,
-        usage_percent: null,
-        provider: 'test',
-        model: 'runtime-model',
-        usage_source: 'not_measured',
-      },
-    }), component.conversationNonce);
+    component['applyContextUsage']({
+      estimated_input_tokens: 900,
+      selected_context_window: null,
+      model_context_limit: null,
+      usage_percent: null,
+      provider: 'test',
+      model: 'runtime-model',
+      usage_source: 'not_measured',
+    });
     expect(component.contextUsage).toEqual(previous);
 
-    component['applyTurnResponse'](makeTurnResponse({
-      operation: { kind: 'clarification', status: 'partial', message: 'Need clarification.', warnings: [] },
-      context_usage: {
-        estimated_input_tokens: 901,
-        selected_context_window: null,
-        model_context_limit: null,
-        usage_percent: null,
-        provider: 'test',
-        model: 'runtime-model',
-        usage_source: 'not_measured',
-      },
-    }), component.conversationNonce);
+    component['applyContextUsage']({
+      estimated_input_tokens: 901,
+      selected_context_window: null,
+      model_context_limit: null,
+      usage_percent: null,
+      provider: 'test',
+      model: 'runtime-model',
+      usage_source: 'not_measured',
+    });
     expect(component.contextUsage).toEqual(previous);
 
-    component['applyTurnResponse'](makeTurnResponse({
-      operation: { kind: 'error', status: 'failed', message: 'Measured failure.', warnings: [] },
-      context_usage: {
-        estimated_input_tokens: 900,
-        peak_request_tokens: 640,
-        selected_context_window: 4096,
-        model_context_limit: 4096,
-        usage_percent: 15.6,
-        provider: 'test',
-        model: 'runtime-model',
-        usage_source: 'provider_reported',
-      },
-    }), component.conversationNonce);
+    component['applyContextUsage']({
+      estimated_input_tokens: 900,
+      peak_request_tokens: 640,
+      selected_context_window: 4096,
+      model_context_limit: 4096,
+      usage_percent: 15.6,
+      provider: 'test',
+      model: 'runtime-model',
+      usage_source: 'provider_reported',
+    });
     expect(component.contextUsage?.peak_request_tokens).toBe(640);
   });
 

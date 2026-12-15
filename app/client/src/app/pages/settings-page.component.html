@@ -749,7 +749,7 @@
               [attr.aria-label]="'Generated API key for ' + setup.name"
               [placeholder]="setup.keyFormatHint || 'Paste generated API key'"
               [ngModel]="signupKeyInput"
-              (ngModelChange)="onSignupCredentialChanged($event, setup)"
+              (ngModelChange)="onSignupCredentialChanged($event)"
               (keydown.enter)="commitSignupCredential(setup)"
               name="guided_signup_api_key"
             />

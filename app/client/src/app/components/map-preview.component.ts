@@ -159,7 +159,7 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
   @Output() basemapChange = new EventEmitter<string>();
 
   @ViewChild('mapContainer', { static: false })
-  private set mapContainer(value: ElementRef<HTMLDivElement> | undefined) {
+  set mapContainer(value: ElementRef<HTMLDivElement> | undefined) {
     this.mapContainerRef = value;
     if (value && this.viewInitialized && !this.destroyed) {
       queueMicrotask(() => {

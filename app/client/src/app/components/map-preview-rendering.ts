@@ -879,7 +879,6 @@ const MAX_TARGET_ANCHORS = 500;
 export const computeFrameInsets = (
   container: FrameRect,
   obstructions: FrameRect[],
-  markerPx: number = MARKER_FIT_PADDING_PX,
 ): FrameInsets => {
   const insets: FrameInsets = { top: 0, right: 0, bottom: 0, left: 0 };
   for (const rect of obstructions) {
@@ -918,14 +917,13 @@ const capInsets = (insets: FrameInsets, container: FrameRect): FrameInsets => {
 export const computeFitPadding = (
   container: FrameRect,
   obstructions: FrameRect[],
-  markerPx: number = MARKER_FIT_PADDING_PX,
 ): FrameInsets => {
-  const insets = computeFrameInsets(container, obstructions, markerPx);
+  const insets = computeFrameInsets(container, obstructions);
   return {
-    top: insets.top + markerPx,
-    right: insets.right + markerPx,
-    bottom: insets.bottom + markerPx,
-    left: insets.left + markerPx,
+    top: insets.top + MARKER_FIT_PADDING_PX,
+    right: insets.right + MARKER_FIT_PADDING_PX,
+    bottom: insets.bottom + MARKER_FIT_PADDING_PX,
+    left: insets.left + MARKER_FIT_PADDING_PX,
   };
 };
 

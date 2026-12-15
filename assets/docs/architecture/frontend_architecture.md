@@ -26,7 +26,7 @@ Last updated: 2026-11-10
 - Model selection and model list utilities: `core/model-selection.ts`
 - Dynamic-provider narrowing and model-library merging: `core/model-library.ts`
 - Selected agent readiness checks: `core/agent-readiness.service.ts`
-- Credential settings update orchestration: `core/credential-settings.service.ts` and `core/chat-settings-update.ts`
+- Credential provider types: `core/chat-settings-update.ts`
 - Runtime settings API and typed response parsing: `core/api.ts`,
   `core/api-parsers.ts`, and `core/types.ts`
 - Map rendering surface: `components/map-preview.component.*` and `components/map-preview-rendering.ts`

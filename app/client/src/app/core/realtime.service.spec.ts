@@ -1,4 +1,5 @@
 import { RealtimeService } from './realtime.service';
+import { RealtimeConnectionState } from './types';
 
 class FakeWebSocket {
   static readonly CONNECTING = 0;
@@ -214,11 +215,13 @@ describe('RealtimeService', () => {
   });
 
   it('closes the socket when a server envelope cannot be validated', () => {
+    let state: RealtimeConnectionState | undefined;
+    service.onStateChange((next) => { state = next; });
     service.connect('conv-1');
     sockets[0].open();
     sockets[0].receive('{not-json');
     expect(sockets[0].closeCode).toBe(4002);
-    expect(service.connectionState).toBe('closed');
+    expect(state).toBe('closed');
   });
 
   it('detects a stale connection without incoming heartbeats', () => {

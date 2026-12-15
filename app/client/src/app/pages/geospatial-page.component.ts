@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 
 import {
   CapabilityStatusItem,
@@ -18,7 +18,6 @@ import {
 import { ExecutionStatusComponent } from '../components/execution-status.component';
 import {
   AgentReadinessService,
-  AgentReadinessState,
   INITIAL_AGENT_READINESS_STATE,
 } from '../core/agent-readiness.service';
 import { ApiClientService } from '../core/api-client.service';
@@ -189,7 +188,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
   private lastHandledRunId?: string;
   private cancelledRunId?: string;
   private assistantResponseStartedVersion?: number;
-  private pendingRun?: { clientRequestId: string; message: string };
   private removeRealtimeMessageListener?: () => void;
   private removeRealtimeStateListener?: () => void;
   private cancelRequested = false;
@@ -201,7 +199,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
   }
 
   constructor(
-    private readonly router: Router,
     private readonly apiClient: ApiClientService,
     private readonly realtimeService: RealtimeService,
     private readonly appStateStore: AppStateStoreService,
@@ -353,10 +350,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
       return 'No active alerts';
     }
     return `${count} alert${count === 1 ? '' : 's'} active`;
-  }
-
-  get showProgressIndicator(): boolean {
-    return this.isLoading;
   }
 
   get inspectedRunId(): string | undefined {
@@ -534,7 +527,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
     this.cancelledRunId = undefined;
     this.latestAcceptedRunId = undefined;
     this.latestAcceptedRunVersion = undefined;
-    this.pendingRun = undefined;
     this.lastRunSequence = 0;
     this.streamState = 'idle';
     this.progressStage = undefined;
@@ -716,11 +708,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
     this.changeDetectorRef.detectChanges();
   }
 
-  navigateToSettings(): void {
-    this.syncState();
-    this.router.navigateByUrl('/settings');
-  }
-
   startResize(event: PointerEvent): void {
     if (event.button !== 0 || !event.isPrimary || this.activePointerId !== undefined) {
       return;
@@ -838,7 +825,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
       this.runTraceLoading = false;
       this.runTraceError = '';
       this.runFailureSummary = '';
-      this.pendingRun = undefined;
       this.cancelRequested = false;
       this.seenEventIds.clear();
       this.activeRunId = snapshot.active_run?.run_id;
@@ -945,7 +931,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
     this.latestAcceptedRunId = undefined;
     this.latestAcceptedRunVersion = undefined;
     this.pendingSupersession = undefined;
-    this.pendingRun = undefined;
     this.lastRunSequence = 0;
     this.streamState = 'idle';
     this.progressStage = undefined;
@@ -1133,11 +1118,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
           expectedVersion: supersededRunVersion + 1,
         }
         : undefined;
-      const pendingRun = {
-        clientRequestId: this.newClientRequestId(),
-        message,
-      };
-      this.pendingRun = pendingRun;
       this.lastRunSequence = 0;
       this.syncState();
       // Images travel over HTTP: they exceed the realtime frame bound.
@@ -1156,7 +1136,7 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
       this.realtimeService.connect(conversation.conversation_id);
       this.realtimeService.sendRunStart(
         message,
-        pendingRun.clientRequestId,
+        this.newClientRequestId(),
         Intl.DateTimeFormat().resolvedOptions().timeZone,
         attachmentId,
         this.mapPreview?.currentView(),
@@ -1287,7 +1267,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
         this.progressLabel = undefined;
         this.isLoading = false;
         this.activeRunId = undefined;
-        this.pendingRun = undefined;
         this.cancelRequested = false;
       }
       if (message.payload['command'] === 'map.render_ack') {
@@ -1301,7 +1280,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
           this.restoreCommittedMap('Map update failed; previous map retained');
           this.isLoading = false;
           this.activeRunId = undefined;
-          this.pendingRun = undefined;
           this.pendingRenderContext = undefined;
           this.renderAckQueued = false;
           this.pendingRenderAckMessageId = undefined;
@@ -1345,7 +1323,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
         this.activeRunId = undefined;
         this.status = 'Agent ready';
         this.progressLabel = undefined;
-        this.pendingRun = undefined;
         this.cancelRequested = false;
         this.syncState();
         this.changeDetectorRef.detectChanges();
@@ -1365,7 +1342,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
       if (command === 'run.start' || code === 'run_not_found' || code === 'access_denied') {
         this.isLoading = false;
         this.activeRunId = undefined;
-        this.pendingRun = undefined;
       }
       if (command === 'map.render_ack'
         || code === 'render_ack_rejected'
@@ -1398,7 +1374,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
         this.pendingRenderAckMessageId = undefined;
         this.isLoading = false;
         this.activeRunId = undefined;
-        this.pendingRun = undefined;
       }
       this.status = 'Agent ready';
       this.progressLabel = undefined;
@@ -1542,7 +1517,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
         }
         this.isLoading = false;
         this.activeRunId = undefined;
-        this.pendingRun = undefined;
         this.cancelRequested = false;
         this.streamState = 'closed';
         this.pendingRenderAckMessageId = undefined;
@@ -1636,7 +1610,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
         this.progressLabel = undefined;
         this.progressPercent = 100;
         this.activeRunId = undefined;
-        this.pendingRun = undefined;
         this.cancelRequested = false;
         this.streamState = 'closed';
         this.pendingRenderAckMessageId = undefined;
@@ -1660,7 +1633,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
         this.status = 'Agent ready';
         this.progressLabel = undefined;
         this.activeRunId = undefined;
-        this.pendingRun = undefined;
         this.cancelRequested = false;
         this.streamState = 'closed';
         this.runFailureSummary = '';
@@ -1671,7 +1643,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
         this.progressStage = 'waiting_for_clarification';
         this.progressLabel = undefined;
         this.activeRunId = undefined;
-        this.pendingRun = undefined;
         this.cancelRequested = false;
         this.streamState = 'closed';
         this.applyRunCompletionPayload(event.payload);
@@ -2026,46 +1997,6 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
       ? crypto.randomUUID()
       : `${Date.now()}_${Math.random().toString(16).slice(2)}`;
     return `client_req_${random}`;
-  }
-
-  private applyTurnResponse(result: ChatTurnResponse, requestNonce: number): void {
-    if (requestNonce !== this.conversationNonce) {
-      return;
-    }
-    this.contextRevision = result.context_revision;
-    this.conversationState = result.conversation_state ?? this.conversationState;
-    this.messages = [...this.messages, { role: 'assistant', content: result.assistant_message }];
-
-    const operation = result.operation;
-    const mapSession = normalizeMapSession(result.map_session);
-    if (mapSession) {
-      this.handleMapSession(mapSession);
-    }
-    this.lastRoute = result.route;
-    this.lastGoal = result.goal;
-    this.completionContract = result.completion_contract;
-    this.lastOperation = operation;
-    this.presentationStatus = result.presentation_status;
-    this.memorySnapshot = result.memory_snapshot ?? {};
-    this.taskState = result.task_state;
-    result.tool_results.forEach((tool) => {
-      this.upsertToolProgress({
-        call_id: tool.call_id,
-        tool_name: tool.tool_name,
-        status: tool.status,
-        summary: tool.summary,
-        evidence_refs: tool.evidence_refs,
-        error: tool.error && typeof tool.error['message'] === 'string'
-          ? tool.error['message']
-          : null,
-      });
-    });
-    this.applyContextUsage(result.context_usage);
-    this.assistantDraft = '';
-    this.status = 'Agent ready';
-    this.progressPercent = 100;
-    this.syncState();
-    this.queueTranscriptScroll();
   }
 
   private async tryHandleLocalCommand(message: string): Promise<boolean> {

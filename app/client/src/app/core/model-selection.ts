@@ -82,9 +82,6 @@ export const agentSelectionDisabledReason = (model: ModelCardDescriptor): string
   return null;
 };
 
-export const canSelectAgentModel = (model: ModelCardDescriptor): boolean =>
-  agentSelectionDisabledReason(model) === null;
-
 export const buildAgentModelSelectionPayload = (
   settings: ModelSettingsResponse,
   model: ModelCardDescriptor,

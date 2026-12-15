@@ -182,10 +182,6 @@ export class RealtimeService {
     });
   }
 
-  get connectionState(): RealtimeConnectionState {
-    return this.state;
-  }
-
   private queueCommand(type: string, payload: JsonObject): string {
     const messageId = this.newMessageId(type.replace('.', '_'));
     if (this.pendingCommands.size >= MAX_PENDING_COMMANDS) {

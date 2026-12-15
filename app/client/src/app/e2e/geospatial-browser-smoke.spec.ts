@@ -2,15 +2,13 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import maplibregl from 'maplibre-gl';
 
-import { CameraPopupComponent } from '../components/camera-popup.component';
-import { MapPreviewComponent } from '../components/map-preview.component';
 import { ApiClientService } from '../core/api-client.service';
 import { defaultAppState } from '../core/app-state';
 import { AppStateStoreService } from '../core/app-state-store.service';
 import { DEFAULT_BASE_TILE_PROXY_URL } from '../core/constants';
 import { FakeRealtimeService } from '../core/realtime.test-support';
 import { RealtimeService } from '../core/realtime.service';
-import { CameraFeature, ChatTurnResponse, JsonValue, MapSession } from '../core/types';
+import { ChatTurnResponse, JsonValue, MapSession } from '../core/types';
 import { UserFacingErrorService } from '../core/user-facing-error.service';
 import { GeospatialPageComponent } from '../pages/geospatial-page.component';
 
@@ -34,6 +32,7 @@ describe('e2e/geospatial browser smoke', () => {
   let fixture: ComponentFixture<GeospatialPageComponent>;
   let apiClient: jasmine.SpyObj<ApiClientService>;
   let realtime: FakeRealtimeService;
+  let respondToTurn: jasmine.Spy;
   let store: jasmine.SpyObj<AppStateStoreService>;
   let fakeMap: {
     addSource: jasmine.Spy;
@@ -284,13 +283,12 @@ describe('e2e/geospatial browser smoke', () => {
     apiClient = jasmine.createSpyObj<ApiClientService>('ApiClientService', [
       'createConversation',
       'fetchConversationSnapshot',
-      'sendChatTurn',
       'fetchCatalog',
     ]);
     apiClient.createConversation.and.resolveTo({ conversation_id: 'conv-browser-smoke', title: 'show mocked map' });
-    apiClient.sendChatTurn.and.resolveTo(mockedMapResponse);
+    respondToTurn = jasmine.createSpy('respondToTurn').and.resolveTo(mockedMapResponse);
     apiClient.fetchCatalog.and.resolveTo({ capabilities: [], basemaps: [], overlays: [], tools: [] });
-    realtime = new FakeRealtimeService((payload) => apiClient.sendChatTurn(payload));
+    realtime = new FakeRealtimeService(respondToTurn);
 
     store = jasmine.createSpyObj<AppStateStoreService>('AppStateStoreService', [
       'getChatPage',
@@ -300,7 +298,7 @@ describe('e2e/geospatial browser smoke', () => {
     store.getChatPage.and.returnValue(defaultAppState().chatPage);
 
     await TestBed.configureTestingModule({
-      imports: [GeospatialPageComponent, CameraPopupComponent],
+      imports: [GeospatialPageComponent],
       providers: [
         provideRouter([]),
         { provide: ApiClientService, useValue: apiClient },
@@ -334,7 +332,7 @@ describe('e2e/geospatial browser smoke', () => {
     const mapPreview = pageElement.querySelector('app-map-preview');
     expect(mapPreview).withContext('map preview should render in the real browser DOM').not.toBeNull();
 
-    expect(apiClient.sendChatTurn).toHaveBeenCalledWith({
+    expect(respondToTurn).toHaveBeenCalledWith({
       conversation_id: 'conv-browser-smoke',
       message: 'show mocked map',
     });
@@ -442,7 +440,7 @@ describe('e2e/geospatial browser smoke', () => {
         }],
       },
     };
-    apiClient.sendChatTurn.and.resolveTo({
+    respondToTurn.and.resolveTo({
       ...mockedMapResponse,
       assistant_message: 'Map ready. No results for the Flood Zones overlay.',
       map_session: emptyMapSession,
@@ -515,52 +513,5 @@ describe('e2e/geospatial browser smoke', () => {
     expect(documentedBrowserCoverageIds).toContain('esri_world_imagery');
     expect(documentedBrowserCoverageIds).toContain('census_cartographic_boundaries');
     expect(documentedBrowserCoverageIds).toContain('tourism_webcams');
-  });
-
-  it('renders Windy popup states without embedding unless provider permission is explicit', async () => {
-    const activeCamera: CameraFeature = {
-      id: 'windy_webcams/active',
-      name: 'Windy Active Harbor',
-      provider: 'windy_webcams',
-      camera_type: 'webcam',
-      latitude: 41.9028,
-      longitude: 12.4964,
-      last_update_time: '2026-05-12T09:00:00Z',
-      preview_image_url: 'https://images.windy.example/preview.jpg',
-      official_url: 'https://www.windy.com/webcams/active',
-      embed_url: 'https://embed.windy.example/active',
-      embedding_allowed: true,
-      stale: false,
-      metadata: { attribution: 'Windy Webcams' },
-    };
-    const staleCamera: CameraFeature = {
-      ...activeCamera,
-      id: 'windy_webcams/stale',
-      name: 'Windy Stale Mountain',
-      preview_image_url: null,
-      embed_url: 'https://embed.windy.example/stale',
-      embedding_allowed: false,
-      stale: true,
-    };
-
-    const activeFixture = TestBed.createComponent(CameraPopupComponent);
-    activeFixture.componentInstance.camera = activeCamera;
-    activeFixture.detectChanges();
-    expect(activeFixture.nativeElement.textContent).toContain('Windy Active Harbor');
-    expect(activeFixture.nativeElement.textContent).toContain('41.90280, 12.49640');
-    expect(activeFixture.nativeElement.querySelector('img')?.getAttribute('src')).toBe(activeCamera.preview_image_url);
-    expect(activeFixture.nativeElement.querySelector('iframe')).not.toBeNull();
-
-    const staleFixture = TestBed.createComponent(CameraPopupComponent);
-    staleFixture.componentInstance.camera = staleCamera;
-    staleFixture.detectChanges();
-    expect(staleFixture.nativeElement.textContent).toContain('Stale');
-    expect(staleFixture.nativeElement.querySelector('img')).toBeNull();
-    expect(staleFixture.nativeElement.querySelector('iframe')).toBeNull();
-    expect(staleFixture.nativeElement.textContent).toContain('Official link');
-    expect(staleFixture.nativeElement.outerHTML).not.toContain(forbiddenSecret);
-
-    activeFixture.destroy();
-    staleFixture.destroy();
   });
 });

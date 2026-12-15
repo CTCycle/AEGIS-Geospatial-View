@@ -1,6 +1,4 @@
 import {
-  AgentRunAcceptedResponse,
-  AgentRunSnapshot,
   ActiveConversationRunSnapshot,
   AgentTask,
   AgentTaskState,
@@ -15,7 +13,6 @@ import {
   ChatMessage,
   ChatRole,
   ChatTurnResponse,
-  ChatTurnApiResponse,
   ConversationCreateResponse,
   ConversationListResponse,
   ConversationRunSummary,
@@ -25,12 +22,9 @@ import {
   ConversationSnapshotResponse,
   CompletionContract,
   GenericObjectResponse,
-  GeospatialCredentialStatus,
   GeospatialLayerRenderDescriptor,
-  GeospatialProviderPayload,
   GeospatialProviderAccountSetup,
   GeospatialProviderAccountSetupListResponse,
-  GeospatialProviderLayerDescriptor,
   GeoJsonFeatureCollection,
   JsonObject,
   JsonValue,
@@ -184,20 +178,6 @@ const optionalApiNumber = (
   return record[field] as number | null;
 };
 
-const optionalApiRecord = (
-  record: Record<string, unknown>,
-  field: string,
-  endpoint: string,
-): Record<string, unknown> | null | undefined => {
-  if (!(field in record)) {
-    return undefined;
-  }
-  if (record[field] === null) {
-    return null;
-  }
-  return requireApiRecord(record[field], endpoint, field);
-};
-
 const safeStringRecord = (value: unknown): Record<string, string> | undefined => {
   if (!isRecord(value) || Array.isArray(value)) {
     return undefined;
@@ -233,27 +213,6 @@ export const parseBooleanCredentialMap = (
     parsed[provider] = nextProvider;
   });
   return parsed;
-};
-
-export const requireRecord = (value: unknown, fieldName: string): Record<string, unknown> => {
-  if (!isRecord(value)) {
-    throw new Error(`Chat response field ${fieldName} must be an object`);
-  }
-  return value;
-};
-
-export const requireString = (value: unknown, fieldName: string): string => {
-  if (typeof value !== 'string') {
-    throw new Error(`Chat response field ${fieldName} must be a string`);
-  }
-  return value;
-};
-
-export const requireNumber = (value: unknown, fieldName: string): number => {
-  if (typeof value !== 'number' || Number.isNaN(value)) {
-    throw new Error(`Chat response field ${fieldName} must be a number`);
-  }
-  return value;
 };
 
 export const normalizeCapabilities = (
@@ -396,98 +355,6 @@ export const parseGeospatialProviderAccountSetups = (
       endpoint,
     ));
   return { providers };
-};
-
-export const parseGeospatialProviderPayload = (
-  value: unknown,
-  endpoint = 'geospatial provider',
-): GeospatialProviderPayload => {
-  const record = requireApiRecord(value, endpoint);
-  const parsed: GeospatialProviderPayload = {
-    status: requireApiString(record, 'status', endpoint),
-    provider: requireApiString(record, 'provider', endpoint),
-  };
-  if ('payload' in record) {
-    if (record.payload !== null) {
-      parsed.payload = requireApiJsonObject(record.payload, endpoint, 'payload');
-    }
-  }
-  if ('attribution' in record) {
-    parsed.attribution = requireApiStringArray(record, 'attribution', endpoint);
-  }
-  if ('warnings' in record) {
-    parsed.warnings = requireApiStringArray(record, 'warnings', endpoint);
-  }
-  if ('stale' in record) {
-    parsed.stale = requireApiBoolean(record, 'stale', endpoint);
-  }
-  if ('result_status' in record) {
-    parsed.result_status = requireApiStringOrNull(record, 'result_status', endpoint);
-  }
-  if ('result_type' in record) {
-    parsed.result_type = requireApiStringOrNull(record, 'result_type', endpoint);
-  }
-  if ('fetched_at' in record) {
-    parsed.fetched_at = requireApiStringOrNull(record, 'fetched_at', endpoint);
-  }
-  if ('observation_time' in record) {
-    parsed.observation_time = requireApiStringOrNull(record, 'observation_time', endpoint);
-  }
-  if ('coverage' in record) {
-    parsed.coverage = record.coverage === null
-      ? null
-      : requireApiJsonObject(record.coverage, endpoint, 'coverage');
-  }
-  if ('spatial_resolution' in record) {
-    parsed.spatial_resolution = requireApiStringOrNull(record, 'spatial_resolution', endpoint);
-  }
-  if ('units' in record) {
-    const units = requireApiJsonObject(record.units, endpoint, 'units');
-    if (!Object.values(units).every((unit) => typeof unit === 'string')) {
-      return apiContract(endpoint, 'units values must be strings', record.units);
-    }
-    parsed.units = Object.fromEntries(
-      Object.entries(units).map(([key, unit]) => [key, String(unit)]),
-    );
-  }
-  if ('source_url' in record) {
-    parsed.source_url = safeHttpUrl(record.source_url);
-  }
-  if ('partial' in record) {
-    parsed.partial = requireApiBoolean(record, 'partial', endpoint);
-  }
-  if ('message' in record) {
-    const message = requireApiStringOrNull(record, 'message', endpoint);
-    if (message !== null) {
-      parsed.message = message;
-    }
-  }
-  return parsed;
-};
-
-export const parseGeospatialLayersResponse = (
-  value: unknown,
-): Pick<CatalogResponse, 'basemaps' | 'overlays' | 'cameras' | 'transit'> => {
-  const endpoint = 'geospatial layers';
-  const record = requireApiRecord(value, endpoint);
-  return {
-    basemaps: normalizeCapabilities(record.basemaps, endpoint, 'basemaps'),
-    overlays: normalizeCapabilities(record.overlays, endpoint, 'overlays'),
-    cameras: normalizeCapabilities(record.cameras, endpoint, 'cameras'),
-    transit: normalizeCapabilities(record.transit, endpoint, 'transit'),
-  };
-};
-
-export const parseGeospatialCredentialStatus = (
-  value: unknown,
-): GeospatialCredentialStatus => {
-  const endpoint = 'geospatial credential status';
-  const record = requireApiRecord(value, endpoint);
-  return {
-    provider: requireApiString(record, 'provider', endpoint),
-    required: requireApiBoolean(record, 'required', endpoint),
-    configured: requireApiBoolean(record, 'configured', endpoint),
-  };
 };
 
 export const parseChatAttachmentResponse = (value: unknown): string => {
@@ -1295,32 +1162,6 @@ export const parseConversationState = (
   };
 };
 
-const parseProviderLayerDescriptor = (value: unknown): GeospatialProviderLayerDescriptor | null => {
-  if (!isRecord(value) || typeof value.layer_id !== 'string') {
-    return null;
-  }
-  return {
-    provider: String(value.provider ?? ''),
-    layer_id: String(value.layer_id),
-    title: String(value.title ?? value.layer_id),
-    abstract: stringOrNull(value.abstract),
-    rendering_mode: String(value.rendering_mode ?? 'metadata-only'),
-    source_protocol: String(value.source_protocol ?? 'provider-api'),
-    data_format: String(value.data_format ?? ''),
-    geometry_type: String(value.geometry_type ?? ''),
-    queryable: Boolean(value.queryable),
-    crs: isStringArray(value.crs) ? value.crs : [],
-    formats: isStringArray(value.formats) ? value.formats : [],
-    styles: isStringArray(value.styles) ? value.styles : [],
-    time_extent: stringOrNull(value.time_extent),
-    default_time: stringOrNull(value.default_time),
-    tile_matrix_sets: isStringArray(value.tile_matrix_sets) ? value.tile_matrix_sets : [],
-    render: normalizeLayerRenderDescriptor(value.render),
-    attribution: isStringArray(value.attribution) ? value.attribution : [],
-    warnings: isStringArray(value.warnings) ? value.warnings : [],
-  };
-};
-
 export const parseContextUsage = (input: unknown): ChatTurnResponse['context_usage'] => {
   if (!isRecord(input)) {
     return undefined;
@@ -1469,7 +1310,7 @@ export const parseModelSettingsResponse = (value: unknown): ModelSettingsRespons
   Object.entries(credentialHealthRecord).forEach(([provider, providerValue]) => {
     const providerRecord = requireApiRecord(providerValue, endpoint, `credential_health.${provider}`);
     const statuses: Record<string, string> = {};
-    Object.entries(providerRecord).forEach(([key, status]) => {
+    Object.keys(providerRecord).forEach((key) => {
       statuses[key] = requireApiString(providerRecord, key, endpoint);
     });
     credentialHealth[provider] = statuses;
@@ -1807,131 +1648,6 @@ export const parseChatOperation = (value: unknown, endpoint: string): ChatOperat
     provider_error: providerError as Record<string, JsonValue> | null,
     failure_category: failureCategory as ChatOperationResult['failure_category'],
   };
-};
-
-export const parseChatTurnResponse = (value: unknown): ChatTurnResponse => {
-  const endpoint = 'chat turn';
-  const record = requireApiRecord(value, endpoint);
-  const operation = parseChatOperation(record.operation, endpoint);
-  const toolPayload = record.tool_payload === undefined || record.tool_payload === null
-    ? record.tool_payload ?? null
-    : requireApiRecord(record.tool_payload, endpoint, 'tool_payload');
-  if (toolPayload && 'map_session' in toolPayload) {
-    if (toolPayload.map_session === null) {
-      toolPayload.map_session = null;
-    } else {
-      const normalizedToolMap = normalizeMapSession(toolPayload.map_session);
-      if (!normalizedToolMap) {
-        return apiContract(endpoint, 'tool_payload.map_session is malformed', toolPayload.map_session);
-      }
-      toolPayload.map_session = normalizedToolMap;
-    }
-  }
-
-  let mapSession: MapSession | null | undefined;
-  if (!('map_session' in record) || record.map_session === undefined) {
-    mapSession = undefined;
-  } else if (record.map_session === null) {
-    mapSession = null;
-  } else {
-    mapSession = normalizeMapSession(record.map_session);
-    if (!mapSession) {
-      return apiContract(endpoint, 'map_session is malformed', record.map_session);
-    }
-  }
-
-  const contextUsage = record.context_usage === undefined
-    ? undefined
-    : record.context_usage === null
-      ? null
-      : parseContextUsage(record.context_usage);
-  if (record.context_usage !== undefined && record.context_usage !== null && !contextUsage) {
-    return apiContract(endpoint, 'context_usage is malformed', record.context_usage);
-  }
-
-  const contextRevision = requireApiNumber(record, 'context_revision', endpoint);
-  const route = record.route === undefined || record.route === null
-    ? record.route ?? undefined
-    : parseNativeRoute(record.route, endpoint);
-  const goal = record.goal === undefined || record.goal === null
-    ? record.goal ?? undefined
-    : parseNativeGoal(record.goal, endpoint);
-  const completionContract = record.completion_contract === undefined || record.completion_contract === null
-    ? record.completion_contract ?? undefined
-    : parseCompletionContract(record.completion_contract, endpoint);
-  const conversationState = record.conversation_state === undefined || record.conversation_state === null
-    ? record.conversation_state ?? undefined
-    : parseConversationState(record.conversation_state, endpoint);
-  const executionTrace = record.execution_trace === undefined || record.execution_trace === null
-    ? record.execution_trace ?? undefined
-    : requireApiJsonObject(record.execution_trace, endpoint, 'execution_trace');
-  const taskState = record.task_state === undefined
-    ? undefined
-    : record.task_state === null
-      ? null
-      : parseAgentTaskState(record.task_state, endpoint);
-  const presentationStatus = requireApiString(record, 'presentation_status', endpoint);
-  if (!NATIVE_PRESENTATION_STATUSES.includes(presentationStatus as PresentationStatus)) {
-    return apiContract(endpoint, 'presentation_status is unsupported', presentationStatus);
-  }
-  const toolResults = requireApiArray(record.tool_results, endpoint, 'tool_results')
-    .map((item, index) => parseNativeToolResult(item, endpoint, index));
-
-  return {
-    conversation_id: requireString(record.conversation_id, 'conversation_id'),
-    request_id: requireString(record.request_id, 'request_id'),
-    assistant_message: requireString(record.assistant_message, 'assistant_message'),
-    operation,
-    tool_payload: toolPayload as ChatTurnResponse['tool_payload'],
-    map_session: mapSession,
-    memory_snapshot: requireApiJsonObject(record.memory_snapshot, endpoint, 'memory_snapshot'),
-    context_usage: contextUsage,
-    context_revision: contextRevision,
-    execution_trace: executionTrace as ChatTurnResponse['execution_trace'],
-    route: route as ChatTurnResponse['route'],
-    goal: goal as ChatTurnResponse['goal'],
-    completion_contract: completionContract as ChatTurnResponse['completion_contract'],
-    presentation_status: presentationStatus as PresentationStatus,
-    tool_results: toolResults,
-    conversation_state: conversationState as ChatTurnResponse['conversation_state'],
-    task_state: taskState,
-  };
-};
-
-export const parseAgentRunAcceptedResponse = (
-  value: unknown,
-): AgentRunAcceptedResponse => {
-  const endpoint = 'accepted chat turn';
-  const record = requireApiRecord(value, endpoint);
-  const state = requireApiString(record, 'state', endpoint);
-  if (!RUN_STATES.includes(state as AgentRunState)) {
-    return apiContract(endpoint, 'state is unsupported', state);
-  }
-  const presentationStatus = requireApiString(record, 'presentation_status', endpoint);
-  if (!NATIVE_PRESENTATION_STATUSES.includes(presentationStatus as PresentationStatus)) {
-    return apiContract(endpoint, 'presentation_status is unsupported', presentationStatus);
-  }
-  const runVersion = requireApiNumber(record, 'run_version', endpoint);
-  if (!Number.isInteger(runVersion) || runVersion < 1) {
-    return apiContract(endpoint, 'run_version must be a positive integer', runVersion);
-  }
-  return {
-    conversation_id: requireApiString(record, 'conversation_id', endpoint),
-    run_id: requireApiString(record, 'run_id', endpoint),
-    run_version: runVersion,
-    state: state as AgentRunState,
-    presentation_status: presentationStatus as PresentationStatus,
-    status_url: requireApiString(record, 'status_url', endpoint),
-    realtime_url: optionalApiString(record, 'realtime_url', endpoint),
-    terminal: requireApiBoolean(record, 'terminal', endpoint),
-  };
-};
-
-export const parseChatTurnApiResponse = (value: unknown): ChatTurnApiResponse => {
-  if (isRecord(value) && typeof value.assistant_message === 'string') {
-    return parseChatTurnResponse(value);
-  }
-  return parseAgentRunAcceptedResponse(value);
 };
 
 const normalizeConversationMessage = (value: unknown): ChatMessage | undefined => {
@@ -2285,57 +2001,6 @@ export const parseConversationSnapshotResponse = (
     map_session: mapSession,
     active_run: activeRun,
     recent_runs: recentRuns,
-  };
-};
-
-export const parseAgentRunSnapshot = (value: unknown): AgentRunSnapshot => {
-  const endpoint = 'conversation run status';
-  const record = requireApiRecord(value, endpoint);
-  const state = requireApiString(record, 'state', endpoint);
-  if (!RUN_STATES.includes(state as AgentRunState)) {
-    return apiContract(endpoint, 'state is unsupported', state);
-  }
-  const presentationStatus = requireApiString(record, 'presentation_status', endpoint);
-  if (!NATIVE_PRESENTATION_STATUSES.includes(presentationStatus as PresentationStatus)) {
-    return apiContract(endpoint, 'presentation_status is unsupported', presentationStatus);
-  }
-  const presentation = record.presentation === undefined || record.presentation === null
-    ? record.presentation ?? null
-    : requireApiJsonObject(record.presentation, endpoint, 'presentation');
-  const response = record.response === undefined || record.response === null
-    ? record.response ?? null
-    : parseChatTurnResponse(record.response);
-  const taskState = record.task_state === undefined || record.task_state === null
-    ? record.task_state ?? null
-    : parseAgentTaskState(record.task_state, endpoint);
-  const currentIteration = optionalApiNumber(record, 'current_iteration', endpoint);
-  if (currentIteration !== undefined && currentIteration !== null
-    && (!Number.isInteger(currentIteration) || currentIteration < 0)) {
-    return apiContract(endpoint, 'current_iteration must be a non-negative integer or null', currentIteration);
-  }
-  const activeRunVersion = requireApiNumber(record, 'active_run_version', endpoint);
-  if (!Number.isInteger(activeRunVersion) || activeRunVersion < 1) {
-    return apiContract(endpoint, 'active_run_version must be a positive integer', activeRunVersion);
-  }
-  return {
-    conversation_id: requireApiString(record, 'conversation_id', endpoint),
-    run_id: requireApiString(record, 'run_id', endpoint),
-    original_request: requireApiString(record, 'original_request', endpoint),
-    aggregated_request: requireApiString(record, 'aggregated_request', endpoint),
-    active_run_version: activeRunVersion,
-    state: state as AgentRunState,
-    created_at: requireApiString(record, 'created_at', endpoint),
-    request_timezone: optionalApiString(record, 'request_timezone', endpoint),
-    started_at: optionalApiString(record, 'started_at', endpoint),
-    completed_at: optionalApiString(record, 'completed_at', endpoint),
-    cancel_requested_at: optionalApiString(record, 'cancel_requested_at', endpoint),
-    error_code: optionalApiString(record, 'error_code', endpoint),
-    error_message: optionalApiString(record, 'error_message', endpoint),
-    presentation_status: presentationStatus as PresentationStatus,
-    presentation: presentation as Record<string, JsonValue> | null,
-    response: response as ChatTurnResponse | null,
-    current_iteration: currentIteration,
-    task_state: taskState,
   };
 };
 

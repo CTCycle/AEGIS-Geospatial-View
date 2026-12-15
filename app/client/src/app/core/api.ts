@@ -3,17 +3,12 @@ import {
   API_CHAT_ATTACHMENTS_PATH,
   API_CHAT_MODELS_PATH,
   API_CHAT_SETTINGS_PATH,
-  API_CHAT_TURN_PATH,
   API_CONVERSATION_PATH,
-  API_CONVERSATION_RUN_STATUS_PATH,
   API_CONVERSATIONS_PATH,
-  API_GEOSPATIAL_CAMERAS_PATH,
   API_GEOSPATIAL_CAPABILITIES_PATH,
-  API_GEOSPATIAL_LAYERS_PATH,
   API_GEOSPATIAL_PROVIDER_ACCOUNT_SETUP_PATH,
   API_GEOSPATIAL_RENDER_CAPTURES_PATH,
   API_GEOSPATIAL_SAMPLE_PATH,
-  API_GEOSPATIAL_SOURCE_CREDENTIAL_STATUS_PATH,
   API_OLLAMA_HEALTH_PATH,
   API_OLLAMA_PULL_PATH,
   API_OLLAMA_REFRESH_PATH,
@@ -24,14 +19,10 @@ import {
 import {
   parseCatalogResponse,
   parseChatAttachmentResponse,
-  parseChatTurnApiResponse,
   parseConversationCreateResponse,
   parseConversationListResponse,
   parseConversationSnapshotResponse,
   parseGenericObjectResponse,
-  parseGeospatialCredentialStatus,
-  parseGeospatialLayersResponse,
-  parseGeospatialProviderPayload,
   parseGeospatialProviderAccountSetups,
   parseOverlaySampleResponse,
   parseModelLibraryResponse,
@@ -42,20 +33,15 @@ import {
   parseOllamaHealthResponse,
   parseOllamaRefreshResponse,
   parseRunTraceResponse,
-  parseAgentRunSnapshot,
 } from './api-parsers';
 import {
   CatalogResponse,
-  ChatTurnRequest,
-  ChatTurnApiResponse,
   ConversationCreateRequest,
   ConversationCreateResponse,
   ConversationListResponse,
   ConversationSnapshotResponse,
   GenericObjectResponse,
-  GeospatialCredentialStatus,
   GeospatialProviderAccountSetupListResponse,
-  GeospatialProviderPayload,
   ModelLibraryResponse,
   ModelSettingsResponse,
   ModelSettingsUpdateRequest,
@@ -65,7 +51,6 @@ import {
   DatabaseSettingsResponse,
   DatabaseConnectionTestResponse,
   RunTraceResponse,
-  AgentRunSnapshot,
   OllamaHealthResponse,
   OverlaySampleResponse,
 } from './types';
@@ -82,9 +67,7 @@ const API_REQUEST_TIMEOUTS = {
 const requestTimeoutMs = (url: string, init: RequestInit): number => {
   const normalizedUrl = url.toLowerCase();
   if (
-    normalizedUrl.includes('/chat/turn')
-    || normalizedUrl.includes('/ollama/pull')
-    || normalizedUrl.includes('/geospatial/layers/') && normalizedUrl.includes('/features')
+    normalizedUrl.includes('/ollama/pull')
   ) {
     return API_REQUEST_TIMEOUTS.long_operation;
   }
@@ -167,25 +150,6 @@ export const fetchCatalog = async (): Promise<CatalogResponse> => {
   return parseCatalogResponse(data);
 };
 
-export const fetchGeospatialLayers = async (): Promise<Pick<CatalogResponse, 'basemaps' | 'overlays' | 'cameras' | 'transit'>> => {
-  const data = await executeApiRequest(`${API_BASE_URL}${API_GEOSPATIAL_LAYERS_PATH}`, {
-    method: 'GET',
-  });
-  return parseGeospatialLayersResponse(data);
-};
-
-export const fetchGeospatialLayerFeatures = async (
-  layerId: string,
-  params: { bbox?: string; zoom?: number; time?: string; live?: boolean; incidents?: boolean } = {},
-): Promise<GeospatialProviderPayload> => {
-  const suffix = buildQuerySuffix(params);
-  const data = await executeApiRequest(
-    `${API_BASE_URL}${API_GEOSPATIAL_LAYERS_PATH}/${encodeURIComponent(layerId)}/features${suffix}`,
-    { method: 'GET' },
-  );
-  return parseGeospatialProviderPayload(data, 'geospatial layer features');
-};
-
 export const fetchOverlaySample = async (
   capabilityId: string,
   params: { lon: number; lat: number; z: number; time?: string },
@@ -199,35 +163,9 @@ export const fetchOverlaySample = async (
   return parseOverlaySampleResponse(data);
 };
 
-export const fetchGeospatialCameras = async (
-  params: { bbox?: string; provider?: string; camera_type?: string } = {},
-): Promise<GeospatialProviderPayload> => {
-  const suffix = buildQuerySuffix(params);
-  const data = await executeApiRequest(`${API_BASE_URL}${API_GEOSPATIAL_CAMERAS_PATH}${suffix}`, {
-    method: 'GET',
-  });
-  return parseGeospatialProviderPayload(data, 'geospatial cameras');
-};
-
-export const fetchGeospatialCredentialStatus = async (providerId: string): Promise<GeospatialCredentialStatus> => {
-  const data = await executeApiRequest(`${API_BASE_URL}${API_GEOSPATIAL_SOURCE_CREDENTIAL_STATUS_PATH(providerId)}`, {
-    method: 'GET',
-  });
-  return parseGeospatialCredentialStatus(data);
-};
-
 export const fetchGeospatialProviderAccountSetups = async (): Promise<GeospatialProviderAccountSetupListResponse> => {
   const data = await executeApiRequest(`${API_BASE_URL}${API_GEOSPATIAL_PROVIDER_ACCOUNT_SETUP_PATH}`, { method: 'GET' });
   return parseGeospatialProviderAccountSetups(data);
-};
-
-export const sendChatTurn = async (payload: ChatTurnRequest): Promise<ChatTurnApiResponse> => {
-  const data = await executeApiRequest(`${API_BASE_URL}${API_CHAT_TURN_PATH}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return parseChatTurnApiResponse(data);
 };
 
 export const createConversation = async (
@@ -278,17 +216,6 @@ export const fetchConversationRunTrace = async (
     cache: 'no-store',
   });
   return parseRunTraceResponse(data);
-};
-
-export const fetchConversationRunStatus = async (
-  conversationId: string,
-  runId: string,
-): Promise<AgentRunSnapshot> => {
-  const data = await executeApiRequest(
-    `${API_BASE_URL}${API_CONVERSATION_RUN_STATUS_PATH(conversationId, runId)}`,
-    { method: 'GET', cache: 'no-store' },
-  );
-  return parseAgentRunSnapshot(data);
 };
 
 export const fetchChatModels = async (

@@ -273,7 +273,6 @@ describe('pages/settings-page.component', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.deepSeekLoadFailed).toBeTrue();
     expect(fixture.componentInstance.statusText).toContain('Could not load DeepSeek models right now.');
     expect(fixture.nativeElement.textContent).toContain('DeepSeek models could not be loaded.');
   });
@@ -1201,16 +1200,6 @@ describe('pages/settings-page.component', () => {
     expect(disclosures.every((item) => !item.open)).toBeTrue();
     expect(fixture.nativeElement.textContent).toContain('Execution budgets');
     expect(fixture.nativeElement.textContent).toContain('Failure recovery');
-  });
-
-  it('navigateBack preserves state before routing', async () => {
-    const navigateSpy = spyOn(router, 'navigateByUrl').and.resolveTo(true);
-    const fixture = TestBed.createComponent(SettingsPageComponent);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.componentInstance.navigateBack();
-    expect(store.updateSettingsPage).toHaveBeenCalled();
-    expect(navigateSpy).toHaveBeenCalledWith('/');
   });
   it('saves only changed execution fields and restores defaults in the draft', async () => {
     const fixture = TestBed.createComponent(SettingsPageComponent);

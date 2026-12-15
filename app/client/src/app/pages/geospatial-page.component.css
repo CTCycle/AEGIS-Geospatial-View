@@ -139,14 +139,6 @@
     background: transparent;
 }
 
-.chat-welcome-message {
-    margin: 0;
-    padding: 0.1rem 0.1rem 0.4rem;
-    font-size: 0.82rem;
-    line-height: 1.35;
-    color: #9dadb5;
-}
-
 .chat-message {
     width: fit-content;
     max-width: 90%;
@@ -172,8 +164,6 @@
     color: #91a5ae;
     font-weight: 700;
 }
-
-.chat-message--user .chat-message__role { color: #d7e5ff; }
 
 .chat-message__content {
     margin: 0;

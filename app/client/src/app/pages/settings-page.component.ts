@@ -17,7 +17,6 @@ import {
   CloudCredentialProvider,
   ModelProviderFilter,
 } from '../core/chat-settings-update';
-import { CredentialSettingsService } from '../core/credential-settings.service';
 import {
   agentSelectionDisabledReason,
   buildAgentModelSelectionPayload,
@@ -49,7 +48,6 @@ import {
   DatabaseConnectionTestResponse,
   DatabaseSettingsRequest,
   DatabaseSettingsResponse,
-  VISION_POLICY_VALUES,
   type VisionPolicy,
 } from '../core/types';
 import { UserFacingErrorService } from '../core/user-facing-error.service';
@@ -423,7 +421,6 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     private readonly appStateStore: AppStateStoreService,
     private readonly userFacingErrorService: UserFacingErrorService,
     private readonly viewStateSync: ViewStateSyncService,
-    private readonly credentialSettingsService: CredentialSettingsService,
     private readonly router: Router,
     private readonly changeDetectorRef: ChangeDetectorRef,
   ) {
@@ -615,20 +612,9 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     );
   }
 
-  get deepSeekLoadFailed(): boolean {
-    return this.providerFilter === 'deepseek' && this.deepseekStatus !== null && !this.deepseekStatus.ok;
-  }
-
   get unavailableAssignedOllamaModelsMessage(): string {
     const models = this.unavailableAssignedOllamaModels;
     return `${models.join(', ')} ${models.length === 1 ? 'is' : 'are'} selected but not installed in Ollama. Pull the model or select an installed local model before using the workspace.`;
-  }
-
-  get deepSeekFailureMessage(): string {
-    if (!this.deepSeekLoadFailed) {
-      return '';
-    }
-    return this.deepseekStatus?.message || 'Could not load DeepSeek models right now.';
   }
 
   get dynamicProvider(): DynamicCloudProvider | null {
@@ -964,7 +950,7 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     this.geoCredentialDrafts[provider] = value;
   }
 
-  onSignupCredentialChanged(value: string, setup: GeospatialProviderAccountSetup): void {
+  onSignupCredentialChanged(value: string): void {
     this.signupKeyInput = value;
     this.signupModalError = '';
     this.signupModalMessage = '';
@@ -1019,11 +1005,6 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     this.syncState();
   }
 
-  navigateBack(): void {
-    this.syncState();
-    void this.router.navigateByUrl('/');
-  }
-
   cloudCredentialValue(provider: CloudCredentialProvider): string {
     return {
       openai: this.openaiKey,
@@ -1072,6 +1053,10 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  private saveProviderCredential(provider: string, apiKey: string): Promise<ModelSettingsResponse> {
+    return this.apiClient.updateChatSettings({ credentials: { [provider]: { api_key: apiKey } } });
+  }
+
   async saveCloudProvider(provider: CloudCredentialProvider): Promise<void> {
     if (!this.settings) {
       return;
@@ -1093,7 +1078,7 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     this.isSavingCredential = true;
     try {
       const updated = await this.enqueueModelSettingsWrite(
-        () => this.credentialSettingsService.saveProviderCredential(this.settings, provider, value),
+        () => this.saveProviderCredential(provider, value),
       );
       if (this.isDestroyed) return;
       this.settings = updated;
@@ -1131,7 +1116,7 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     this.isSavingCredential = true;
     try {
       const updated = await this.enqueueModelSettingsWrite(
-        () => this.credentialSettingsService.saveProviderCredential(this.settings, provider, ''),
+        () => this.saveProviderCredential(provider, ''),
       );
       if (this.isDestroyed) return;
       this.settings = updated;
@@ -1240,7 +1225,7 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     this.isSavingGeospatialCredential = true;
     try {
       const updated = await this.enqueueModelSettingsWrite(
-        () => this.credentialSettingsService.saveProviderCredential(this.settings, provider, apiKey),
+        () => this.saveProviderCredential(provider, apiKey),
       );
       if (this.isDestroyed) return true;
       this.settings = updated;

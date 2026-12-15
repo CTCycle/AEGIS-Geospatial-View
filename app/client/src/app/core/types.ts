@@ -24,12 +24,6 @@ export interface ViewportPolicy {
   bbox?: number[] | null;
 }
 
-export interface PresentationPolicy {
-  emphasize_overlays: boolean;
-  high_contrast: boolean;
-  show_legend: boolean;
-}
-
 export interface CapabilityDescriptor {
   id: string;
   name: string;
@@ -124,27 +118,6 @@ export interface GeospatialLayerRenderDescriptor {
   warnings?: string[];
 }
 
-export interface GeospatialProviderLayerDescriptor {
-  provider: string;
-  layer_id: string;
-  title: string;
-  abstract?: string | null;
-  rendering_mode: RenderingMode | string;
-  source_protocol: string;
-  data_format: string;
-  geometry_type: string;
-  queryable: boolean;
-  crs: string[];
-  formats: string[];
-  styles: string[];
-  time_extent?: string | null;
-  default_time?: string | null;
-  tile_matrix_sets: string[];
-  render?: GeospatialLayerRenderDescriptor | null;
-  attribution: string[];
-  warnings: string[];
-}
-
 export interface ProviderAuthPolicy {
   type: ProviderAuthType | string;
   required: boolean;
@@ -156,22 +129,6 @@ export interface LayerReliability {
   status: LayerHealthStatus | string;
   lastAudited?: string;
   knownLimitations?: string[];
-}
-
-export interface CameraFeature {
-  id: string;
-  name: string;
-  provider: string;
-  camera_type: string;
-  latitude: number;
-  longitude: number;
-  last_update_time?: string | null;
-  preview_image_url?: string | null;
-  official_url: string;
-  embed_url?: string | null;
-  embedding_allowed: boolean;
-  stale: boolean;
-  metadata: Record<string, JsonValue>;
 }
 
 export interface InspectionField {
@@ -222,17 +179,6 @@ export interface OverlayCollectionState {
   instances: OverlayInstance[];
 }
 
-export interface OverlayMutationResult {
-  collection_id: string;
-  revision: number;
-  added_instance_ids: string[];
-  removed_instance_ids: string[];
-  updated_instance_ids: string[];
-  unmatched_selectors: string[];
-  ambiguous_selectors: string[];
-  clarification?: string | null;
-}
-
 
 export type GeospatialProviderAutomationSupport =
   | 'manual_only'
@@ -278,31 +224,6 @@ export interface GeospatialProviderAccountSetup {
 
 export interface GeospatialProviderAccountSetupListResponse {
   providers: GeospatialProviderAccountSetup[];
-}
-
-export interface GeospatialCredentialStatus {
-  provider: string;
-  required: boolean;
-  configured: boolean;
-}
-
-export interface GeospatialProviderPayload {
-  status: 'ok' | 'missing-credential' | 'unavailable' | string;
-  provider: string;
-  payload?: Record<string, JsonValue>;
-  attribution?: string[];
-  warnings?: string[];
-  stale?: boolean;
-  message?: string;
-  result_status?: string | null;
-  result_type?: string | null;
-  fetched_at?: string | null;
-  observation_time?: string | null;
-  coverage?: Record<string, JsonValue> | null;
-  spatial_resolution?: string | null;
-  units?: Record<string, string>;
-  source_url?: string | null;
-  partial?: boolean;
 }
 
 export interface OverlayLegendEntry {
@@ -417,15 +338,6 @@ export type PresentationStatus =
   | 'ready'
   | 'failed'
   | 'render_timeout';
-
-export interface RenderRequirement {
-  name: string;
-  required: boolean;
-  status: 'pending' | 'satisfied' | 'failed' | 'not_applicable';
-  target_id?: string | null;
-  evidence_ref?: string | null;
-  failure_code?: string | null;
-}
 
 /**
  * The map view the user sees when sending a request (client-reported). A
@@ -722,48 +634,6 @@ export interface ConversationSnapshotResponse {
   recent_runs?: ConversationRunSummary[];
 }
 
-/** Response returned when the direct chat request is accepted asynchronously. */
-export interface AgentRunAcceptedResponse {
-  conversation_id: string;
-  run_id: string;
-  run_version: number;
-  state: AgentRunState;
-  presentation_status: PresentationStatus;
-  status_url: string;
-  realtime_url?: string | null;
-  terminal: boolean;
-}
-
-export interface AgentRunSnapshot {
-  conversation_id: string;
-  run_id: string;
-  original_request: string;
-  aggregated_request: string;
-  active_run_version: number;
-  state: AgentRunState;
-  created_at: string;
-  request_timezone?: string | null;
-  started_at?: string | null;
-  completed_at?: string | null;
-  cancel_requested_at?: string | null;
-  error_code?: string | null;
-  error_message?: string | null;
-  presentation_status: PresentationStatus;
-  presentation?: Record<string, JsonValue> | null;
-  response?: ChatTurnResponse | null;
-  current_iteration?: number | null;
-  task_state?: AgentTaskState | null;
-}
-
-export interface ChatTurnRequest {
-  conversation_id: string;
-  title?: string;
-  message: string;
-  datetime?: string;
-  timezone?: string;
-  request_id?: string;
-}
-
 export interface ContextUsage {
   estimated_input_tokens: number;
   reported_input_tokens?: number | null;
@@ -830,14 +700,6 @@ export interface CompletionContract {
   spatial_scope_required: boolean;
   render_verification_required?: boolean;
   render_verified?: boolean;
-}
-
-export interface ConversationDirective {
-  directive: string;
-  value?: JsonValue;
-  source?: string;
-  active?: boolean;
-  created_at_turn?: number;
 }
 
 export interface PendingClarification {
@@ -940,8 +802,6 @@ export interface ChatTurnResponse {
   conversation_state?: ConversationState | null;
   task_state?: AgentTaskState | null;
 }
-
-export type ChatTurnApiResponse = ChatTurnResponse | AgentRunAcceptedResponse;
 
 export type ModelProviderMode = 'local' | 'cloud';
 
@@ -1099,13 +959,6 @@ export interface RuntimeAgentExecutionSettings {
 }
 
 export type VisionPolicy = 'disabled' | 'always' | 'on_failure' | 'final_check';
-
-export const VISION_POLICY_VALUES: readonly VisionPolicy[] = [
-  'disabled',
-  'always',
-  'on_failure',
-  'final_check',
-];
 
 export interface RuntimeSettingsResponse {
   schema_version: number;
