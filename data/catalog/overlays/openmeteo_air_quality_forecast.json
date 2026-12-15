@@ -11,6 +11,14 @@
   ],
   "coverage": "global",
   "metadata": {
+    "variables": [
+      "pm2.5",
+      "pm10",
+      "carbon monoxide",
+      "nitrogen dioxide",
+      "ozone",
+      "sulphur dioxide"
+    ],
     "label": "Open-Meteo Air Quality Forecast",
     "default_opacity": 0.74,
     "requires_key": false,

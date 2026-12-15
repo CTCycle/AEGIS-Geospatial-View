@@ -273,6 +273,20 @@ def test_air_quality_is_discoverable_around_a_place_whatever_the_wording(
 
 
 ###############################################################################
+@pytest.mark.parametrize("pollutant", ["pm2 5 air quality", "pm2_5", "pm10"])
+def test_current_weather_does_not_displace_air_quality(pollutant: str) -> None:
+    candidates = _shortlist(
+        ["current weather", pollutant],
+        temporal_mode="current",
+        requires_render=True,
+        scope_kind="point",
+    )
+    assert {"openmeteo_weather_forecast", "openmeteo_air_quality_forecast"} <= set(
+        candidates
+    )
+
+
+###############################################################################
 def test_a_paraphrase_no_capability_names_is_not_an_obligation() -> None:
     assert REGISTRY.servable_queries(
         ["cloud cover forecast", "sky clarity astronomical viewing conditions"]
