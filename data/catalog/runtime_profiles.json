@@ -746,7 +746,7 @@
         "imagery",
         "night-lights",
         "gibs",
-        "nighttime lights (viirs, monthly)"
+        "nighttime lights (viirs, daily)"
       ],
       "manual_toggle": true,
       "auth_required": false

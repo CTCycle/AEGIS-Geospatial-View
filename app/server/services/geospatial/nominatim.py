@@ -29,6 +29,7 @@ from server.configurations.settings import NominatimSettings
 _CITY_RESULT_TYPES = {"city", "town", "village", "municipality", "hamlet"}
 _LOCALITY_KEYS = ("city", "town", "village", "municipality")
 _PARENT_KEYS = ("county", "state_district", "state", "region", "province")
+_STATE_LEVEL_EXPECTATIONS = {"administrative_geometry", "region", "state", "province"}
 
 
 ###############################################################################
@@ -144,6 +145,18 @@ class NominatimService:
             if country_code:
                 params["countrycodes"] = country_code.lower()
             response = await asyncio.to_thread(self.perform_request, params)
+            if expected_location_type in _STATE_LEVEL_EXPECTATIONS and not any(
+                item.get("type") == "administrative"
+                or item.get("addresstype") in _STATE_LEVEL_EXPECTATIONS
+                for item in response
+            ):
+                # The many river segments called "Amazonas" crowd out the state.
+                response = (
+                    await asyncio.to_thread(
+                        self.perform_request, {**params, "featureType": "state"}
+                    )
+                    or response
+                )
             if not response:
                 continue
             candidate_address = (

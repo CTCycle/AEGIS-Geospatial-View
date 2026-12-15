@@ -81,6 +81,7 @@ from server.prompts.capability_route import build_capability_route_prompt
 from server.services.agent.basemap_intent import (
     basemap_label,
     match_requested_basemaps,
+    match_styled_basemaps,
     unsupported_basemap_styles,
 )
 from server.services.agent.capability_router import (
@@ -1621,7 +1622,12 @@ class AgentLoop:
         if session is None:
             return None
         basemaps = self.capability_router.capability_registry.list_basemaps()
-        requested = match_requested_basemaps(state.user_message, basemaps)
+        shows_data = any(
+            instance.descriptor.get("evidence_ref")
+            for instance in session.overlay_collection.instances
+        )
+        match = match_styled_basemaps if shows_data else match_requested_basemaps
+        requested = match(state.user_message, basemaps)
         labels = {str(item.get("id")): basemap_label(item) for item in basemaps}
         rendered = labels.get(session.basemap_id, session.basemap_id)
         if len(requested) > 1:

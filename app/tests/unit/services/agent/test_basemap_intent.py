@@ -6,6 +6,7 @@ from server.services.agent.basemap_intent import (
     basemap_descriptions,
     match_requested_basemap,
     match_requested_basemaps,
+    match_styled_basemaps,
     unsupported_basemap_styles,
 )
 
@@ -64,6 +65,15 @@ def test_match_requested_basemaps_reports_conflicting_styles() -> None:
     assert match_requested_basemaps("satellite but dark please", BASEMAPS) == [
         "esri_world_imagery",
         "osm_dark",
+    ]
+
+
+###############################################################################
+def test_words_about_the_data_are_not_a_map_style() -> None:
+    message = "Map night-time land surface temperature from satellite over Mongolia"
+    assert match_styled_basemaps(message, BASEMAPS) == []
+    assert match_styled_basemaps(f"{message} on a dark basemap", BASEMAPS) == [
+        "osm_dark"
     ]
 
 

@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 RouteReferenceKind = Literal["location", "layer", "capability", "evidence"]
 # "the temperature layer" or "satellite basemap" describes a layer of the shown map.
 _LAYER_PHRASE = re.compile(r"\w\s+(?:layer|overlay|base\s?map)s?\s*$", re.IGNORECASE)
+# "temperature_2m" is the identifier of a data field; no place is spelled that way.
+_DATA_IDENTIFIER = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)+$", re.IGNORECASE)
 
 
 ###############################################################################
@@ -51,6 +53,8 @@ def route_reference_kind(target: str, state: "AgentRunState") -> RouteReferenceK
     explicit = state.route.explicit_capability_ids if state.route is not None else []
     if folded in {str(ref).casefold() for ref in [*state.capability_ids, *explicit]}:
         return "capability"
+    if _DATA_IDENTIFIER.match(target.strip()):
+        return "layer"
     return "location"
 
 

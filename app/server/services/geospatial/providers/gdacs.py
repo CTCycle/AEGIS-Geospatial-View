@@ -19,6 +19,7 @@ from server.services.geospatial.providers.base import (
     ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
+    ProviderTimeoutError,
 )
 from server.services.geospatial.providers.usgs import request_scope_bbox
 from server.services.geospatial.providers.http import (
@@ -166,6 +167,10 @@ class GDACSProvider:
                     batches.append(None)
             for batch in batches:
                 if batch is None:
+                    if pending and not events:
+                        raise ProviderTimeoutError(
+                            "GDACS did not answer within the time budget."
+                        )
                     reason = (
                         "The time budget ran out"
                         if pending

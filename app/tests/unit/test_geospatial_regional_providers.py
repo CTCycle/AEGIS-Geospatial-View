@@ -11,6 +11,7 @@ import asyncio
 from server.services.geospatial.providers.base import (
     ProviderAuthError,
     ProviderInvalidQueryError,
+    ProviderTimeoutError,
     ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderUnavailableError,
@@ -1600,6 +1601,17 @@ def test_gdacs_reads_pages_in_parallel_and_discloses_an_exhausted_time_budget(
     assert (
         partial.coverage["truncated"] is True and "time budget" in partial.warnings[0]
     )
+
+    async def silent(url: str, headers=None):  # noqa: ANN001
+        await asyncio.sleep(5)
+
+    # No answer at all is an outage, never "no events".
+    with pytest.raises(ProviderTimeoutError):
+        run_async_in_thread(
+            GDACSProvider(fetcher=silent).fetch(
+                ProviderRequest(capability_id="gdacs_disaster_events")
+            )
+        )
 
 
 ###############################################################################

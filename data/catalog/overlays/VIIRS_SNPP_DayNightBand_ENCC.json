@@ -1,6 +1,6 @@
 {
   "id": "VIIRS_SNPP_DayNightBand_ENCC",
-  "name": "Nighttime Lights (VIIRS, Monthly)",
+  "name": "Nighttime Lights (VIIRS, Daily)",
   "provider": "gibs",
   "type": "wms",
   "description": "NASA GIBS Day/Night Band overlay emphasizing low-light nighttime earth observations.",
@@ -10,7 +10,7 @@
   ],
   "coverage": "global",
   "metadata": {
-    "label": "Nighttime Lights (VIIRS, Monthly)",
+    "label": "Nighttime Lights (VIIRS, Daily)",
     "default_opacity": 0.68,
     "requires_key": false,
     "attribution": "© NASA GIBS",
@@ -18,7 +18,7 @@
       "imagery",
       "night-lights",
       "gibs",
-      "nighttime lights (viirs, monthly)"
+      "nighttime lights (viirs, daily)"
     ],
     "action_tags": [
       "imagery",
@@ -32,7 +32,7 @@
       "thematic"
     ],
     "coverage_scope": "global",
-    "temporal_behavior": "static",
+    "temporal_behavior": "dynamic",
     "constraints": "verify provider availability and attribution requirements",
     "content_hash": "849fcdae718938c6c37d827aa16d10329522b037e3d8a0229d7e94f41b047a35",
     "human_summary": "Nighttime radiance-style overlay useful for lights-at-night and low-light monitoring.",
@@ -46,7 +46,8 @@
       "display night observation around Rome"
     ],
     "disambiguation_notes": [
-      "Prefer this for nighttime and low-light requests rather than daytime reflectance use cases."
+      "Prefer this for nighttime and low-light requests rather than daytime reflectance use cases.",
+      "Daily frames from 2016-11-30 to 2023-07-07; the latest frame is not current."
     ],
     "location_dependency": "Location-dependent and dynamic.",
     "integration_requirements": [
@@ -97,7 +98,7 @@
       "imagery",
       "night-lights",
       "gibs",
-      "nighttime lights (viirs, monthly)"
+      "nighttime lights (viirs, daily)"
     ],
     "requiredUserAction": [],
     "avoidWhen": [
@@ -133,10 +134,12 @@
       "viewport"
     ],
     "temporal_modes": [
-      "current"
+      "current",
+      "historical"
     ],
     "temporal_windows": [
-      "static_current_service"
+      "current_service",
+      "dated_daily_archive"
     ],
     "supported_aggregations": [],
     "required_inputs": [

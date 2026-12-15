@@ -32,7 +32,7 @@
       "thematic"
     ],
     "coverage_scope": "global",
-    "temporal_behavior": "static",
+    "temporal_behavior": "dynamic",
     "constraints": "verify provider availability and attribution requirements",
     "content_hash": "13e6f165dc3d6a6b1fdcd08d818e0e88c6be9435f3ee74c2ff2bb4a79263fe68",
     "human_summary": "Vegetation vigor layer indicating relative greenness and plant activity.",
@@ -281,10 +281,12 @@
       "viewport"
     ],
     "temporal_modes": [
-      "current"
+      "current",
+      "historical"
     ],
     "temporal_windows": [
-      "static_current_service"
+      "current_service",
+      "dated_daily_archive"
     ],
     "supported_aggregations": [],
     "required_inputs": [

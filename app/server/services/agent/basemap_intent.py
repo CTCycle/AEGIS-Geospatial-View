@@ -25,6 +25,10 @@ _GENERIC_TERMS = frozenset(
 CENTRE_TERMS = frozenset({"center", "centre", "downtown", "centro", "middle"})
 # Words that make a map-state target a layer rather than a place.
 _LAYER_TERMS = frozenset({"layer", "layers", "overlay", "overlays"})
+# Words that make the term before them a map style.
+_STYLE_NOUNS = frozenset(
+    {"map", "basemap", "background", "view", "style", "mode", "theme"}
+)
 # Commercial styles users name that no catalog basemap provides.
 _UNSUPPORTED_STYLE_TERMS = frozenset(
     {"google", "bing", "mapbox", "apple", "yandex", "hybrid"}
@@ -87,6 +91,25 @@ def match_requested_basemaps(
         if any(f" {term} " in padded for term in terms):
             matched.append(basemap_id)
     return matched
+
+
+###############################################################################
+def match_styled_basemaps(
+    user_message: str, basemaps: Iterable[Mapping[str, Any]]
+) -> list[str]:
+    """Return the basemaps named as a map style ("dark map", "satellite view").
+
+    On a data map the bare words describe the data instead: "night-time
+    temperature from satellite" asks for neither a dark nor a satellite basemap.
+    """
+
+    words = re.findall(r"\w+", user_message.casefold())
+    styled = [
+        " ".join(words[max(0, index - 2) : index])
+        for index, word in enumerate(words)
+        if word in _STYLE_NOUNS
+    ]
+    return match_requested_basemaps(" | ".join(styled), basemaps)
 
 
 ###############################################################################

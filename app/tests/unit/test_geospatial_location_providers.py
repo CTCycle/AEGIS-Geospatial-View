@@ -845,6 +845,44 @@ def test_nominatim_retries_mount_feature_when_exact_results_are_pois() -> None:
 
 
 ###############################################################################
+def test_nominatim_asks_for_the_state_when_only_a_same_name_river_answers() -> None:
+    service = NominatimService(user_agent="test-suite", timeout=0.1)
+    river = {
+        "lat": "-2.6",
+        "lon": "-56.7",
+        "display_name": "Amazon River, Parintins, Amazonas, Brazil",
+        "type": "river",
+        "addresstype": "river",
+        "importance": 0.65,
+    }
+    state = {
+        "lat": "-4.48",
+        "lon": "-63.52",
+        "display_name": "Amazonas, North Region, Brazil",
+        "type": "administrative",
+        "addresstype": "state",
+        "importance": 0.64,
+    }
+    service.perform_request = (  # type: ignore[method-assign]
+        lambda params: [state] if params.get("featureType") == "state" else [river]
+    )
+
+    result = run_async_in_thread(
+        service.extract_coordinates(
+            address="Amazonas",
+            city=None,
+            country_name="Brazil",
+            country_code=None,
+            expected_location_type="administrative_geometry",
+        )
+    )
+
+    assert result is not None
+    assert result["selected_address_type"] == "state"
+    assert result["lat"] == -4.48
+
+
+###############################################################################
 def test_nominatim_rejects_partial_acronym_child_for_named_target() -> None:
     service = NominatimService(user_agent="test-suite", timeout=0.1)
 
