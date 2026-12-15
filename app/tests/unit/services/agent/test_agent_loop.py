@@ -1016,7 +1016,7 @@ async def test_verified_render_suppresses_raw_dsml_finalization_content(
         f"<{bar}DSML{bar} calls>\n<{bar}DSML{bar} invoke "
         'name="apply_map_plan">fit_location="florence, italy"'
     )
-    provider = FakeProvider([LLMResult(content=protocol_content)])
+    provider = FakeProvider([LLMResult(content=protocol_content)] * 2)
     events = []
 
     async def trace(event) -> None:  # noqa: ANN001
@@ -1039,6 +1039,39 @@ async def test_verified_render_suppresses_raw_dsml_finalization_content(
     completed = [event for event in events if event.kind == "finalization_completed"]
     assert len(completed) == 1
     assert completed[0].payload["outcome"] == "protocol_text_suppressed"
+
+
+###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "violation",
+    [
+        LLMResult(content='<|DSML| calls>\n<|DSML| invoke name="inspect_evidence">'),
+        LLMResult(
+            content=None,
+            tool_calls=[LLMToolCall(id="late", name="inspect_evidence", arguments={})]
+        ),
+    ],
+)
+async def test_final_turn_corrects_an_attempted_tool_call_once(
+    violation: LLMResult,
+) -> None:
+    provider = FakeProvider([violation, LLMResult(content="It lies at 487 m.")])
+
+    answer = await _loop(provider)._terminal_synthesis(  # pyright: ignore[reportPrivateUsage]
+        AgentLoopRequest(
+            provider="fake",
+            model="fake-model",
+            state=_state(),
+            budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
+        ),
+        provider,
+        [],
+        reason="goal_satisfied",
+    )
+
+    assert answer == "It lies at 487 m."
+    assert len(provider.requests) == 2
 
 
 ###############################################################################

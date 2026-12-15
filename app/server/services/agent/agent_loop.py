@@ -2027,14 +2027,15 @@ class AgentLoop:
                     call_kind=TERMINAL_CALL_KIND,
                     turn_instructions=instructions,
                 )
-                if result.tool_calls:
-                    outcome = "tool_calls_suppressed"
-                    break
                 candidate, protocol_text_suppressed = (
-                    self._sanitize_finalization_candidate(result.content)
+                    ("", False)
+                    if result.tool_calls
+                    else self._sanitize_finalization_candidate(result.content)
                 )
                 outcome = (
-                    "protocol_text_suppressed"
+                    "tool_calls_suppressed"
+                    if result.tool_calls
+                    else "protocol_text_suppressed"
                     if protocol_text_suppressed
                     else "text"
                     if candidate
@@ -2043,9 +2044,10 @@ class AgentLoop:
                 if candidate and self._hit_output_limit(result):
                     outcome = "truncated_text"
                     candidate = f"{candidate}\n\n{_OUTPUT_LIMIT_DISCLOSURE}"
-                if outcome != "empty" or attempt:
+                if candidate or attempt:
                     break
-                # One bounded correction: an empty answer answers nothing.
+                # One bounded correction: an empty answer or an attempted tool
+                # call answers nothing.
                 instructions.append(
                     {
                         "role": "system",
@@ -2053,9 +2055,10 @@ class AgentLoop:
                             {
                                 "observation_type": "empty_answer_correction",
                                 "instruction": (
-                                    "Your answer was empty. Reply now in plain text, "
-                                    "answering the user's question from the evidence "
-                                    "and values already retrieved."
+                                    "Your last reply contained no answer text. No "
+                                    "tools are available any more. Reply now in plain "
+                                    "text, answering the user's question from the "
+                                    "evidence and values already retrieved."
                                 ),
                             },
                             separators=(",", ":"),
