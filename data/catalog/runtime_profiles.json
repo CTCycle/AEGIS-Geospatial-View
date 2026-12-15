@@ -1475,10 +1475,10 @@
       "supports_map": true,
       "supports_direct_text": true,
       "coverage_policy": "united-states",
-      "health_policy": "preprocessed",
+      "health_policy": "best_effort",
       "handler_name": null,
-      "capability_kind": "dataset-ingestion",
-      "rendering_mode": "vector-tile",
+      "capability_kind": "vector-overlay",
+      "rendering_mode": "geojson",
       "health_status": "functional",
       "planner_hints": [
         "census",

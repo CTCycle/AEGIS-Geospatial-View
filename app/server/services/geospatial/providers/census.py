@@ -58,11 +58,18 @@ class CensusProvider(GeospatialProvider):
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         if "demographics" in request.capability_id or "acs" in request.capability_id:
             return await self._demographics(request)
-        root = (
-            self.TIGERWEB_HYDRO_URL
-            if "hydrography" in request.capability_id
-            else f"{self.TIGERWEB_TRACTS_ROOT}/0/query"
-        )
+        if request.params.get("live") and request.bbox is None:
+            raise ProviderInvalidQueryError("TIGERweb layers require a bounded area.")
+        if "hydrography" in request.capability_id:
+            root = self.TIGERWEB_HYDRO_URL
+        else:
+            geography = _geography_for_request(request)
+            root = {
+                "state": f"{self.TIGERWEB_COUNTIES_ROOT}/0/query",
+                "county": f"{self.TIGERWEB_COUNTIES_ROOT}/1/query",
+                "tract": f"{self.TIGERWEB_TRACTS_ROOT}/0/query",
+                "block_group": f"{self.TIGERWEB_TRACTS_ROOT}/1/query",
+            }[geography]
         return await self._arcgis_layer(request, root, rendering_mode="geojson")
 
     # -------------------------------------------------------------------------
@@ -93,6 +100,11 @@ class CensusProvider(GeospatialProvider):
                     "partial" if truncated else "ok" if features else "valid_empty"
                 ),
                 result_type="features",
+                applied_filters=(
+                    ["geography"]
+                    if request.capability_id == "census_cartographic_boundaries"
+                    else []
+                ),
                 coverage={"truncated": truncated},
                 source_url=query_url,
                 partial=truncated,
@@ -388,7 +400,8 @@ def _tigerweb_truncated(payload: object, feature_count: int) -> bool:
 def _geography_for_request(request: ProviderRequest) -> str:
     raw = (
         str(
-            request.params.get("geography")
+            json_object(request.params.get("filters")).get("geography")
+            or request.params.get("geography")
             or (
                 "county"
                 if "acs_demographic_joins" in request.capability_id
@@ -401,6 +414,11 @@ def _geography_for_request(request: ProviderRequest) -> str:
     )
     aliases = {"counties": "county", "tracts": "tract", "block_groups": "block_group"}
     geography = aliases.get(raw, raw)
+    if request.capability_id == "census_cartographic_boundaries" and geography in {
+        "state",
+        "states",
+    }:
+        return "state"
     if geography not in {"county", "tract", "block_group"}:
         raise ProviderInvalidQueryError(
             "Census geography must be county, tract, or block_group."

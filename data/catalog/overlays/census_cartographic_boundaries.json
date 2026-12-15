@@ -2,12 +2,12 @@
   "id": "census_cartographic_boundaries",
   "name": "US Census Cartographic Boundaries",
   "provider": "census",
-  "type": "dataset-ingestion",
-  "description": "US Census cartographic boundary files for state, county, and tract joins.",
+  "type": "vector-overlay",
+  "description": "Live US Census TIGERweb polygons intersecting the requested extent. Set the geography filter to state, county, tract (default), or block_group.",
   "capabilities": [
     "census",
     "boundaries",
-    "dataset-ingestion"
+    "vector-overlay"
   ],
   "coverage": "United States",
   "metadata": {
@@ -29,8 +29,8 @@
       "show census boundaries",
       "join demographics"
     ],
-    "source_protocol": "download",
-    "data_format": "shapefile",
+    "source_protocol": "ArcGIS REST GeoJSON",
+    "data_format": "GeoJSON",
     "geometry_type": "Polygon",
     "queryable": true,
     "vectorizable": false,
@@ -42,8 +42,8 @@
   },
   "version": 1,
   "last_modified": "2026-05-11T00:00:00+00:00",
-  "capabilityKind": "dataset-ingestion",
-  "renderingMode": "vector-tile",
+  "capabilityKind": "vector-overlay",
+  "renderingMode": "geojson",
   "sourceOfficialDocs": [
     "https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html"
   ],
@@ -82,13 +82,13 @@
     "status": "functional",
     "lastAudited": "2026-05-11",
     "knownLimitations": [
-      "Requires optional GIS dependencies for shapefile normalization."
+      "Returns intersecting polygons, capped at 2000 records."
     ]
   },
   "cachePolicy": {
-    "mode": "preprocessed",
-    "ttlSeconds": 31536000,
-    "staleWhileRevalidateSeconds": 31536000
+    "mode": "memory",
+    "ttlSeconds": 3600,
+    "staleWhileRevalidateSeconds": 86400
   },
   "normalization": {
     "geometryPath": "geometry",
@@ -156,7 +156,7 @@
     "render_support": "vector",
     "coverage": "United States",
     "limitations": [
-      "Requires optional GIS dependencies for shapefile normalization."
+      "Returns intersecting polygons, capped at 2000 records."
     ],
     "fallback_ids": []
   }

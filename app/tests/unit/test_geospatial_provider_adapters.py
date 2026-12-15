@@ -914,6 +914,34 @@ def test_census_cartographic_query_caps_records_and_generalizes_to_bbox_span() -
     assert "maxAllowableOffset=0.000420" in url
 
 
+def test_census_county_filter_selects_bounded_counties_instead_of_tracts() -> None:
+    async def fetcher(url: str, headers: dict[str, str] | None = None):
+        assert "State_County/MapServer/1/query" in url
+        assert "geometry=-74.1%2C40.6%2C-73.7%2C40.9" in url
+        return {"type": "FeatureCollection", "features": []}
+
+    provider = CensusProvider(fetcher=fetcher)
+    params = {"live": True, "filters": {"geography": "county"}}
+    response = run_async_in_thread(
+        provider.fetch(
+            ProviderRequest(
+                capability_id="census_cartographic_boundaries",
+                bbox=(-74.1, 40.6, -73.7, 40.9),
+                params=params,
+            )
+        )
+    )
+    assert response.applied_filters == ["geography"]
+    with pytest.raises(ProviderInvalidQueryError, match="bounded area"):
+        run_async_in_thread(
+            provider.fetch(
+                ProviderRequest(
+                    capability_id="census_cartographic_boundaries", params=params
+                )
+            )
+        )
+
+
 def test_census_boundary_response_discloses_record_cap_without_provider_flag() -> None:
     async def fetcher(url: str, headers: dict[str, str] | None = None):
         return {"type": "FeatureCollection", "features": [{"type": "Feature"}] * 2000}
