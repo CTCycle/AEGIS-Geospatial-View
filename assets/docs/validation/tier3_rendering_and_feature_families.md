@@ -1,6 +1,6 @@
 # Tier 3 rendering and geospatial feature families
 
-Last updated: 2026-10-22
+Last updated: 2026-12-15
 
 The 2026-10-17 follow-up passes `T3-16` basemap rendering/preferences and `T4-04` configured live GTFS. At that time Census timed out, elevation was disabled, imagery temporal completion failed, EEA returned upstream 404, and VISION-INSPECT had not yet run. Later EEA and vision follow-ups supersede those statuses; Census, elevation, imagery, and narration limitations remain.
 
@@ -48,7 +48,7 @@ historical fact in evidence.
 | `T3-15` | `eea_noise_end2022` | EEA END-2022 public raster through the same-origin proxy; visible render and acknowledged lifecycle | MEDIUM | `RASTER-LIVE`/`GEO-FOCUS-16` rows; 2026-10-18 exact-lane evidence |
 | `T3-16` | `esri_world_imagery`, `openfreemap_liberty`, `openfreemap_positron` | Remaining basemap families and manual-preference persistence | LOW–MEDIUM | 2026-09-18/2026-09-19 diaries; basemap catalog enumeration; `T3-01`/`T3-03` pattern |
 | `T3-17` | Mixed raster+vector overlay lifecycle | Raster+vector three-layer composition, opacity, ordering, selective removal, retain-across-change | LOW | 2026-09-18 deferred "raster-plus-vector three-layer stack"; `T3-06` pattern; `overlay-controls.component.*` |
-| `T3-18` | `MapInspectionService`, overlay controls, evidence inspection, valid-empty recovery | Map inspection controls and family-wide valid-empty / non-renderable recovery | LOW | Tier 3 focus line "map inspection controls"; `app/server/services/geospatial/inspection.py`; `overlay-controls.component.*`; `T2-07`/`T3-04` precedent |
+| `T3-18` | Overlay controls, evidence inspection, valid-empty recovery | Map inspection controls and family-wide valid-empty / non-renderable recovery | LOW | Tier 3 focus line "map inspection controls"; `overlay-controls.component.*`; `T2-07`/`T3-04` precedent |
 
 ## Common execution contract
 
@@ -352,8 +352,7 @@ All Tier 3 slices share the standing campaign rules:
 - **Purpose:** Validate the Tier 3 "map inspection controls" theme (the last
   focus keyword not yet covered) and the generic valid-empty / non-renderable
   recovery boundary across providers.
-- **Capability/subsystem:** `MapInspectionService`
-  (`app/server/services/geospatial/inspection.py`), `overlay-controls` component
+- **Capability/subsystem:** `overlay-controls` component
   (per-layer `data-render-status`, `loaded`/`no-results`/`pending` states,
   opacity/visibility), attribution panel, `inspect_evidence` tool, valid-empty
   semantics, last-known-good preservation.

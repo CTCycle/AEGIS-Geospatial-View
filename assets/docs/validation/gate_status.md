@@ -1,6 +1,6 @@
 # Native Agent Validation Gate Ledger
 
-Last updated: 2026-12-07
+Last updated: 2026-12-15
 
 ## 2026-12-07 pre-release audit (`develop@84523a3b`)
 
@@ -51,9 +51,8 @@ diagnostics. Hosted status belongs to the original commit.
   render acknowledgement give the workflow observable checkpoints. The loop
   and route normalizer remain large and mix policy, interpretation and
   recovery. The legacy NDJSON wording in the run service should be reconciled
-  with the mounted WebSocket transport. Dependency candidates without direct
-  imports include Folium, tqdm, tenacity and Angular animations. Check build
-  and optional-runtime use before removing them.
+  with the mounted WebSocket transport. Dependencies without direct imports
+  were removed on 2026-12-15.
 - All 26 one-shot HTTP assertions passed, including six concurrent creation
   requests with separate conversation reloads and invalid input, missing
   resource and contract responses. In a 25-request warm loopback sample, median
@@ -351,6 +350,8 @@ required for provider and composition claims.
 
 ### Current Tier 4A slice ledger
 
+2026-12-15: the dataset-ingestion pipeline was removed, so `T4-01` to `T4-03` and the materialization part of `T4-05` are retired. The text below is the historical record.
+
 The 2026-10-01 T4A slice opens the grouped Tier 4A IDs by establishing the
 ID-to-scenario mapping and validating the deterministic, isolated dataset-
 ingestion contract (CSV/GeoJSON materialization, checksums, indexes, health,
@@ -366,9 +367,9 @@ result. No product change was made in this slice.
 
 | Slice | Scope | Status | Verification date | Tested source boundary | Evidence | Next action |
 | --- | --- | --- | --- | --- | --- | --- |
-| `T4-01` | CSV ingestion: normalization, checksums, indexes, health | `PASS` | 2026-10-01 | `validation@ee6c36bf` (equals `develop`); isolated fixture data | T4A report, focused suite, configured-source materialization | Preserve the fixture/manifest boundary; a live configured CSV download remains unrun. |
-| `T4-02` | GeoJSON ingestion: normalization, invalid-geometry dropping, bbox | `PASS` | 2026-10-01 | `validation@ee6c36bf` (equals `develop`); isolated fixture data | T4A report, focused suite, configured-source materialization | Preserve the fixture/manifest boundary; a live configured GeoJSON download remains unrun. |
-| `T4-03` | Optional heavy formats (shapefile/parquet/raster) | `PARTIAL` | 2026-10-17 | Current source and existing venv | 2026-10-17 report | Only CSV/GeoJSON normalizers are implemented; other formats preserve raw artifacts with a warning. Implement optional normalizers as well as installing dependencies before acceptance. |
+| `T4-01` | CSV ingestion: normalization, checksums, indexes, health (retired 2026-12-15) | `PASS` | 2026-10-01 | `validation@ee6c36bf` (equals `develop`); isolated fixture data | T4A report, focused suite, configured-source materialization | Preserve the fixture/manifest boundary; a live configured CSV download remains unrun. |
+| `T4-02` | GeoJSON ingestion: normalization, invalid-geometry dropping, bbox (retired 2026-12-15) | `PASS` | 2026-10-01 | `validation@ee6c36bf` (equals `develop`); isolated fixture data | T4A report, focused suite, configured-source materialization | Preserve the fixture/manifest boundary; a live configured GeoJSON download remains unrun. |
+| `T4-03` | Optional heavy formats (shapefile/parquet/raster; retired 2026-12-15) | `PARTIAL` | 2026-10-17 | Current source and existing venv | 2026-10-17 report | Only CSV/GeoJSON normalizers are implemented; other formats preserve raw artifacts with a warning. Implement optional normalizers as well as installing dependencies before acceptance. |
 | `T4-04` | Mobility data: GTFS static/realtime | `PASS` | 2026-10-17 | `validation@7faf0c1e` plus realtime-validator fix; subprocess-only feed settings | 2026-10-17 report, live validator | BART static/MBTA realtime configured-source checks pass with no skips/errors; no browser transit, full agent-route or cross-agency matching claim. |
 | `T4-05` | Local/configured sources | `PARTIAL` | 2026-10-17 | `validation@ee6c36bf` (equals `develop`); local fixture source passes | T4A report, configured-source materialization | 2026-10-17 report: local fixture manifests materialize functionally; configured external/local datasets (parcel, Overture index, OCM snapshot) remain unconfigured. |
 | `T4-06` | Cameras (local/configured) | `BLOCKED` | 2026-10-01 | — | T4A report | No configured local camera sources/feeds are available; block remains until an approved configured source exists. |

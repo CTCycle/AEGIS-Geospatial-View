@@ -1,6 +1,6 @@
 # Settings And Access
 
-Last updated: 2026-10-23
+Last updated: 2026-12-15
 
 ## Geospatial Access
 
@@ -108,9 +108,10 @@ pointer.
 
 Use `Restore agent defaults` to replace the Agent Runtime values with the
 published defaults and save them immediately. Agent-only changes take effect
-for new runs. Changes to Application, Map & Search, or Data Sources are saved
-immediately and show a restart-required notice because those services are
-composed at startup. The notice persists across page reloads and clears after
+for new runs. The default basemap in Map & Search also applies at once, to the
+next new map whose request names no basemap. Other changes to Application,
+Map & Search, or Data Sources are saved immediately and show a
+restart-required notice because those services are composed at startup. The notice persists across page reloads and clears after
 AEGIS restarts or the values return to the configuration loaded at startup.
 
 ### Chat Composer

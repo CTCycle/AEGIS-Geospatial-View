@@ -1,6 +1,6 @@
 # State Preservation
 
-Last updated: 2026-11-08
+Last updated: 2026-12-15
 
 ## Overview
 
@@ -32,7 +32,7 @@ Persisted chat state includes:
 
 The basemap selector is a live session preference: a manual choice is retained
 when subsequent location requests prepare a new map candidate, while a new
-chat or browser reload starts from the catalog default basemap.
+chat or browser reload starts from the default basemap chosen in Settings.
 
 Conversation history, active runs, and map sessions are loaded from their
 current API contracts; they are not copied into this view-preference cache.

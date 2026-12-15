@@ -1,6 +1,6 @@
 # Configuration
 
-Last updated: 2026-12-07
+Last updated: 2026-12-15
 
 ## Environment file
 
@@ -50,9 +50,10 @@ or application-editable runtime blocks.
 
 Application runtime settings are validated typed blocks stored in the SQLite
 `application_runtime_settings` row and exposed through
-`GET/PATCH /api/settings/runtime`. The blocks cover Nominatim, geospatial
-bounds, map defaults, conversation-run status polling, chat defaults, Open-Meteo, Overpass,
-RainViewer, NASA GIBS request tuning, and the native agent execution policy.
+`GET/PATCH /api/settings/runtime`. The blocks cover Nominatim, the default
+basemap (`map.default_basemap_id`, default `osm_default`), the application time zone,
+Open-Meteo, Overpass, RainViewer, the NASA GIBS timeout and capabilities cache
+lifetime, and the native agent execution policy.
 The PATCH body may contain one or more changed blocks; each block contains only
 the changed fields, and the server merges and validates the patch before one
 atomic commit. Responses never contain credentials or secret values and identify
@@ -99,9 +100,9 @@ injected into the same runtime provider policy.
 
 Agent-only PATCH updates are hot-applied for future work: each new agent run
 reads the latest saved policy and receives an immutable execution-policy
-snapshot. The snapshot is retained in the run checkpoint, so active and
+snapshot. The default basemap is hot-applied too. The snapshot is retained in the run checkpoint, so active and
 render-suspended runs keep the policy with which they started, including model,
-tool, provider, and render timeouts. Agent-only updates return
+tool, provider, and render timeouts. Agent and default-basemap updates return
 `restart_required=false`; changes to other runtime blocks still require a
 restart, and a mixed patch reports that requirement.
 

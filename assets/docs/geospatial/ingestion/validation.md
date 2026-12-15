@@ -1,6 +1,6 @@
 # Validation
 
-Last updated: 2026-11-03
+Last updated: 2026-12-15
 
 The ordered long-term campaign is documented in the
 [comprehensive validation strategy](../../validation/strategy.md). The current
@@ -39,7 +39,7 @@ npm --prefix app/client run build
 npm --prefix app/client test -- --watch=false --browsers=ChromeHeadlessNoGpu
 ```
 
-Frontend validation covers schema-v2 types, geospatial API helpers, services, capability catalog behavior, source-health display, camera popup behavior, and renderer dispatch.
+Frontend validation covers schema-v2 types, geospatial API helpers, services, capability catalog behavior, and renderer dispatch.
 
 ## Browser Validation
 
@@ -50,7 +50,7 @@ Major renderer changes require browser validation covering:
 - raster descriptor rendering
 - mocked vector payload rendering
 - webcam missing-key and mocked camera payloads
-- capability catalog filtering and source-health display
+- capability catalog filtering
 
 ## CI And Live Validation
 

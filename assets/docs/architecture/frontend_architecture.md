@@ -1,6 +1,6 @@
 # Frontend Architecture
 
-Last updated: 2026-11-10
+Last updated: 2026-12-15
 
 ## Route-Level Pages
 
@@ -30,9 +30,10 @@ Last updated: 2026-11-10
 - Runtime settings API and typed response parsing: `core/api.ts`,
   `core/api-parsers.ts`, and `core/types.ts`
 - Map rendering surface: `components/map-preview.component.*` and `components/map-preview-rendering.ts`
-- Map inspection normalization and display: `MapInspection` contracts in
-  `core/types.ts`, feature popups, and the keyboard-dismissible details panel
-  in `components/map-preview.component.*`
+- Map inspection display: the keyboard-dismissible details panel in
+  `components/map-preview.component.*` renders `MapInspection` entries from an
+  overlay's `inspections`. The server does not populate that field yet, so the
+  panel has nothing to open
 
 ## Agent Run Interaction
 

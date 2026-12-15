@@ -1,6 +1,6 @@
 # Provider Framework
 
-Last updated: 2026-12-07
+Last updated: 2026-12-15
 
 ## Provider Adapter Location
 
@@ -75,13 +75,8 @@ These methods return normalized provider layer descriptors. NASA GIBS parses WMS
 - TIGERweb boundary queries request up to 2,000 records. If TIGERweb reports a transfer limit or omits that flag and the result reaches the request cap, boundary and ACS join responses carry a partial status and a coverage warning. `totalResults` counts the returned records. Narrow the request area to support complete geographic counts or aggregations.
 - Eurostat's JSON-stat endpoint supplies statistical values independently of NUTS geometry. A live metadata check does not materialize the geometry join required for choropleth rendering.
 - Provider results include attribution and source-health metadata when available.
-- Feature, location, raster, and dataset metadata is normalized by
-  `MapInspectionService` before it enters a map session. The inspection
-  contract keeps category-specific fields (measurements, places/assets,
-  hazards, transit/cameras, and statistical results) bounded and allowlisted;
-  only spatially associated data becomes a feature or scoped point inspection.
-  Raster metadata stays at overlay level and non-spatial metadata opens in the
-  details panel. Unsafe links and oversized/non-scalar values are omitted.
+- Map overlays accept optional `inspections` (bounded, allowlisted fields for the
+  map details panel). No server code fills them yet.
 - 401, 403, 429, timeout, malformed, empty, and stale-cache states are surfaced with stable semantics without leaking credentials. A valid empty result is emitted only after a successful semantic response; provider failures must not be converted into empty feature collections.
 - Shared HTTP retrieval does not follow redirects, bounds response bodies to the configured maximum, preserves `Retry-After` on rate-limit errors, and treats deterministic 4xx responses as non-retryable.
 - Hazard providers include legends and freshness labels where applicable.
