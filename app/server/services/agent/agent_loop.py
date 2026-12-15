@@ -238,10 +238,13 @@ _LIMIT_LABELS = {
 _SCOPE_EVIDENCE_TOOLS = frozenset(
     {"execute_geospatial_capability", "inspect_evidence", "transform_evidence"}
 )
+_DISCOVERY_TOOLS = frozenset(
+    {"discover_geospatial_capabilities", "discover_geospatial_provider_layers"}
+)
 _REQUIREMENT_TOOLS: dict[str, frozenset[str]] = {
     "location_resolved": frozenset({"resolve_geospatial_location"}),
     "search_area_bound": frozenset({"resolve_geospatial_location"}),
-    "capabilities_discovered": frozenset({"discover_geospatial_capabilities"}),
+    "capabilities_discovered": _DISCOVERY_TOOLS,
     "result_locations_derived": frozenset({"transform_evidence"}),
     "requested_transform_applied": frozenset({"transform_evidence"}),
     "measurement_computed": frozenset({"measure_geospatial"}),
@@ -1275,15 +1278,20 @@ class AgentLoop:
     def _discovered_entries(results: list[ToolResult]) -> set[str]:
         entries: set[str] = set()
         for result in results:
-            if result.tool_name != "discover_geospatial_capabilities":
+            if result.tool_name not in _DISCOVERY_TOOLS:
                 continue
             data = json_object(result.data)
             entries.add(f"cursor:{data.get('next_cursor')}")
-            for key in ("capabilities", "items"):
+            for key in ("capabilities", "items", "layers"):
                 for item in json_array(data.get(key)):
                     record = json_object(item)
                     entries.add(
-                        str(record.get("id") or record.get("capability_id") or item)
+                        str(
+                            record.get("id")
+                            or record.get("capability_id")
+                            or record.get("layer_id")
+                            or item
+                        )
                     )
         return entries
 
@@ -1870,13 +1878,20 @@ class AgentLoop:
             (
                 item
                 for item in reversed(state.tool_results)
-                if item.tool_name == "discover_geospatial_capabilities"
-                and item.status == "success"
+                if item.tool_name in _DISCOVERY_TOOLS and item.status == "success"
             ),
             None,
         )
         if result is None:
             return ""
+        if result.tool_name == "discover_geospatial_provider_layers":
+            layers = json_array(json_object(result.data).get("layers"))
+            identifiers = [
+                str(layer_id)
+                for layer in layers
+                if (layer_id := json_object(layer).get("layer_id"))
+            ]
+            return "Provider layers: " + ", ".join(identifiers) if identifiers else ""
         lines = [
             f"- {entry.get('name') or entry.get('id')}: {str(entry.get('summary') or '').strip()}".rstrip(
                 ": "
@@ -2401,7 +2416,7 @@ class AgentLoop:
         discovery_results = [
             result
             for result in state.tool_results
-            if result.tool_name == "discover_geospatial_capabilities"
+            if result.tool_name in _DISCOVERY_TOOLS
         ]
         catalog_discovery_only = (
             state.goal is not None
@@ -2490,12 +2505,13 @@ class AgentLoop:
             (
                 result
                 for result in reversed(state.tool_results)
-                if result.tool_name == "discover_geospatial_capabilities"
+                if result.tool_name in _DISCOVERY_TOOLS
             ),
             None,
         )
         if (
             latest is None
+            or latest.tool_name != "discover_geospatial_capabilities"
             or latest.status != "success"
             or not isinstance(latest.data, dict)
         ):

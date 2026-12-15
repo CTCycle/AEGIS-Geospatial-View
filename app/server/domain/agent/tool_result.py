@@ -276,7 +276,7 @@ def _project_result_data(
         raw_layers = data.get("layers", [])
         layers: list[BoundedJson] = []
         if is_json_array(raw_layers):
-            for raw_layer in raw_layers[:20]:
+            for raw_layer in raw_layers[:50]:
                 if not is_json_object(raw_layer):
                     continue
                 layer = {
@@ -310,9 +310,22 @@ def _project_result_data(
             ),
             "evidence_ref": data.get("evidence_ref"),
         }
-        return _fit_projection(
-            projected, max_chars=max_chars, preserve_keys=("layers",)
+        # Long time extents can otherwise evict the cursor and most of the
+        # requested identifiers. Full descriptors remain in stored evidence.
+        compacted = False
+        for keys in (("layer_id", "title"), ("layer_id",)):
+            if len(json.dumps(projected, separators=(",", ":"))) <= max_chars:
+                break
+            compacted = True
+            projected["layers"] = [
+                {key: layer[key] for key in keys if key in layer}
+                for layer in layers
+                if is_json_object(layer)
+            ]
+        result, truncated = _fit_projection(
+            projected, max_chars=max_chars, preserve_keys=("layers", "next_cursor")
         )
+        return result, compacted or truncated
 
     # Catalog discovery and evidence inspection are the result types where
     # removing ``data`` would remove the useful observation entirely. Keep

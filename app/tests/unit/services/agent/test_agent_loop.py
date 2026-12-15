@@ -32,6 +32,7 @@ from server.domain.agent.capability_route import (
 from server.domain.agent.decision import ResolvedLocation
 from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.agent.tool_result import (
+    ModelObservation,
     ToolExecutionError,
     ToolExecutionMetadata,
     ToolResult,
@@ -1360,6 +1361,43 @@ def test_capability_discovery_route_completes_on_catalog_result() -> None:
         update={"data": {"capabilities": [], "next_cursor": None, "total": 20}}
     )
     assert AgentLoop._pending_catalog_discovery_cursor(state) is None  # pyright: ignore[reportPrivateUsage]
+
+
+###############################################################################
+def test_provider_directory_retains_layer_ids_and_completes_on_last_page() -> None:
+    state = _state()
+    route = CapabilityRoute(
+        primary_domain=CapabilityDomain.PROVIDER_DISCOVERY,
+        task_mode="execute",
+        presentation="text",
+        capability_queries=["snow cover"],
+        operation="discover_available_map_data",
+    )
+    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    layers = [
+        {"layer_id": f"MODIS_Terra_{i}", "title": "Snow", "time_extent": "x" * 1500}
+        for i in range(10)
+    ]
+    for cursor in ("10", None):
+        result = ToolResult(
+            call_id=f"page-{cursor}",
+            tool_name="discover_geospatial_provider_layers",
+            status="success",
+            summary="Found 10 provider-native layers for gibs.",
+            data={"provider": "gibs", "layers": layers, "next_cursor": cursor},
+            metadata=ToolExecutionMetadata(duration_ms=1),
+        )
+        observation = ModelObservation.from_tool_result(result)
+        assert observation.pagination == {"next_cursor": cursor}
+        assert isinstance(observation.result, dict)
+        assert [item["layer_id"] for item in observation.result["layers"]] == [
+            item["layer_id"] for item in layers
+        ]
+        state.tool_results.append(result)
+        checks = AgentLoop._completion_checks(state)  # pyright: ignore[reportPrivateUsage]
+        assert checks["capabilities_discovered"] is (cursor is None)
+        assert AgentLoop._pending_catalog_discovery_cursor(state) is None  # pyright: ignore[reportPrivateUsage]
+    assert "MODIS_Terra_9" in AgentLoop._discovery_findings(state)  # pyright: ignore[reportPrivateUsage]
 
 
 ###############################################################################
