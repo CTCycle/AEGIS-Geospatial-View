@@ -484,6 +484,40 @@ describe('map-preview-rendering', () => {
     expect(layers[2]['filter']).toEqual(['!', ['has', 'point_count']]);
   });
 
+  it('zooms to the centre of a clicked cluster', async () => {
+    const handlers: Record<string, (event: unknown) => void> = {};
+    const easeTo = jasmine.createSpy('easeTo');
+    const getClusterExpansionZoom = jasmine.createSpy('getClusterExpansionZoom').and.resolveTo(7);
+    const map = {
+      addSource: () => undefined,
+      addLayer: () => undefined,
+      on: (_type: string, layerId: string, handler: (event: unknown) => void) => {
+        handlers[layerId] = handler;
+      },
+      queryRenderedFeatures: () => [{
+        properties: { cluster_id: 42 },
+        geometry: { type: 'Point', coordinates: [12.5, 41.9] },
+      }],
+      getSource: () => ({ getClusterExpansionZoom }),
+      easeTo,
+    };
+    const overlay = {
+      id: 'quakes',
+      label: 'Quakes',
+      provider: 'fixture',
+      type: 'clustered-points',
+      rendering_mode: 'clustered-points',
+      data: { type: 'FeatureCollection', features: [] },
+    } as unknown as MapOverlayEntry;
+
+    addOverlayLayers(map as never, makeMapSession([overlay]));
+    handlers['overlay-layer-quakes-clusters']({ point: { x: 1, y: 1 }, lngLat: { lng: 13, lat: 42 } });
+    await Promise.resolve();
+
+    expect(getClusterExpansionZoom).toHaveBeenCalledOnceWith(42);
+    expect(easeTo).toHaveBeenCalledOnceWith({ center: [12.5, 41.9], zoom: 7 });
+  });
+
   it('keeps clustered points renderable when the style has no glyphs', () => {
     const layers: Array<Record<string, unknown>> = [];
     const map = {

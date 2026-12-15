@@ -1,4 +1,4 @@
-import type { ExpressionSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, GeoJSONSource } from 'maplibre-gl';
 import { LngLatBoundsLike, Map, Marker, StyleSpecification } from 'maplibre-gl';
 import type { GeoJSON } from 'geojson';
 
@@ -21,13 +21,6 @@ import { isFiniteNumber } from '../core/type-guards';
 
 export type OverlayEntry = MapOverlayEntry;
 type RasterOverlayKind = 'tile' | 'wms' | 'wmts';
-type ClusterGeoJsonSource = {
-  type: 'geojson';
-  getClusterExpansionZoom: (
-    clusterId: number,
-    callback: (error: Error | null, zoom: number) => void,
-  ) => void;
-};
 
 export const mapSessionOverlayEntries = (mapSession?: MapSession): OverlayEntry[] => (
   mapSession?.overlay_collection?.instances.flatMap((instance) => {
@@ -674,23 +667,17 @@ const addGeoJsonOverlayLayer = (
           layers: [`${baseLayerId}-clusters`],
         });
         const clusterId = features[0]?.properties?.['cluster_id'];
-        if (!isFiniteNumber(clusterId)) {
+        const geometry = features[0]?.geometry;
+        const source = map.getSource<GeoJSONSource>(sourceId);
+        if (!isFiniteNumber(clusterId) || geometry?.type !== 'Point' || !source) {
           return;
         }
-        const source = map.getSource(sourceId) as unknown as ClusterGeoJsonSource | undefined;
-        if (
-          !source
-          || source.type !== 'geojson'
-          || typeof source.getClusterExpansionZoom !== 'function'
-        ) {
-          return;
-        }
-        source.getClusterExpansionZoom(clusterId, (error, zoom) => {
-          if (error || !isFiniteNumber(zoom)) {
-            return;
-          }
-          map.easeTo({ center: [event.lngLat.lng, event.lngLat.lat], zoom });
-        });
+        const [lng, lat] = geometry.coordinates;
+        source.getClusterExpansionZoom(clusterId).then(
+          (zoom) => map.easeTo({ center: [lng, lat], zoom }),
+          // The cluster no longer exists when its data was replaced after the click.
+          () => undefined,
+        );
       });
     }
     return true;
