@@ -957,6 +957,7 @@ def _apply_map_plan_handler(service: MapPlanService) -> Any:
         # The run owns the only live map session, so the model cannot know the
         # collection revision better than the server: bind it here so a
         # speculative or stale value cannot reject a valid plan.
+        request = _with_rejected_layers(request, state)
         active = state.active_map_session
         plan = MapPlan.model_validate(
             {
@@ -976,6 +977,44 @@ def _apply_map_plan_handler(service: MapPlanService) -> Any:
         )
 
     return apply
+
+
+###############################################################################
+def _with_rejected_layers(
+    request: ApplyMapPlanInput, state: AgentRunState
+) -> ApplyMapPlanInput:
+    """Keep the data layers of a map the browser rejected.
+
+    A rejected candidate is discarded, yet a correction often only names what
+    changes ("fit the location"). Its layers then come from that candidate.
+    """
+
+    if (
+        state.prepared_map_session is not None
+        or not state.render_observations
+        or state.render_observations[-1].status != "failed"
+        or any(isinstance(item, AddEvidenceLayerAction) for item in request.actions)
+    ):
+        return request
+    rejected = next(
+        (
+            result
+            for result in reversed(state.tool_results)
+            if result.tool_name == "apply_map_plan" and result.status == "success"
+        ),
+        None,
+    )
+    layers = json_array(json_object(rejected.data).get("layers")) if rejected else []
+    if not layers:
+        return request
+    return request.model_copy(
+        update={
+            "actions": [
+                *(AddEvidenceLayerAction.model_validate(item) for item in layers),
+                *request.actions,
+            ]
+        }
+    )
 
 
 ###############################################################################
@@ -1016,6 +1055,7 @@ def _map_plan_semantic_validator(
 ) -> list[str]:
     """Admit only map actions backed by the current evidence boundary."""
 
+    request = _with_rejected_layers(request, state)
     evidence_actions = [
         action
         for action in request.actions

@@ -214,14 +214,17 @@ def requirement_for_location(
 
 
 ###############################################################################
-def _is_eligible_evidence(
-    result: ToolResult, assessment: EvidenceAssessment, analysis: bool
-) -> bool:
+def _is_eligible_evidence(result: ToolResult, assessment: EvidenceAssessment) -> bool:
+    """Whether a result answers the request.
+
+    A capped or cut-short result is real data for the requested scope: it counts,
+    and its incompleteness is disclosed with the answer.
+    """
+
     return bool(
         assessment.tool_execution_success
         and assessment.data_valid is True
         and assessment.data_relevant is True
-        and (analysis or result.status != "partial")
     )
 
 
@@ -379,7 +382,12 @@ class CompletionEvaluator:
                             start - CURRENT_TOLERANCE,
                             start + CURRENT_TOLERANCE,
                         )
-                    temporal = start <= actual <= end
+                    # A daily product is observed over its whole day, so it
+                    # belongs to a window that day overlaps.
+                    observed_end = _parse_scope_time(observed, inclusive_end=True)
+                    temporal = actual <= end and (
+                        actual >= start or observed_end > start
+                    )
                 except ValueError, TypeError:
                     temporal = None
         reasons: list[str] = []
@@ -436,7 +444,7 @@ class CompletionEvaluator:
         eligible = [
             (result, assessment)
             for result, assessment in assessments
-            if _is_eligible_evidence(result, assessment, analysis)
+            if _is_eligible_evidence(result, assessment)
         ]
         required = set(state.route.explicit_capability_ids if state.route else [])
         route = state.route
@@ -900,7 +908,7 @@ def uncovered_data_obligations(state: AgentRunState) -> list[str]:
         if analysis and imagery_counts and result.metadata.result_type == "raster":
             continue
         if _is_eligible_evidence(
-            result, CompletionEvaluator.assess_evidence(state, result), analysis
+            result, CompletionEvaluator.assess_evidence(state, result)
         ):
             covered.update(result.metadata.covered_queries)
     return [query for query in contract.data_obligations if query not in covered]
@@ -996,7 +1004,7 @@ def _uncovered_targets(
         ):
             continue
         if not _is_eligible_evidence(
-            result, CompletionEvaluator.assess_evidence(state, result), False
+            result, CompletionEvaluator.assess_evidence(state, result)
         ):
             continue
         # Executions name their target in the query; inspected or derived
@@ -1713,6 +1721,22 @@ def _truncations(state: AgentRunState) -> list[tuple[int, int]]:
 
 
 ###############################################################################
+def _incomplete_sources(state: AgentRunState) -> list[str]:
+    """Names of the sources whose result was capped or cut short."""
+
+    return list(
+        dict.fromkeys(
+            str(result.metadata.capability_label or result.metadata.capability_id)
+            for result in state.tool_results
+            if result.tool_name == "execute_geospatial_capability"
+            and result.status == "partial"
+            and not result.metadata.stale
+            and (result.metadata.capability_label or result.metadata.capability_id)
+        )
+    )[:4]
+
+
+###############################################################################
 def _obligation_result(
     state: AgentRunState, obligation: RequestObligation
 ) -> ToolResult | None:
@@ -2031,6 +2055,7 @@ def build_completion_summary(
         presentation_findings=findings,
         substitutions=_substitutions(state),
         truncations=_truncations(state),
+        incomplete_sources=_incomplete_sources(state),
         unserved_sources=list(state.unserved_source_names),
         served_sources=served_source_labels(state),
     )

@@ -9,6 +9,7 @@ import pytest
 
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import (
+    RenderObservation,
     AgentAnalysisIntent,
     AgentGoal,
     AgentPhase,
@@ -33,6 +34,7 @@ from server.services.geospatial.providers.base import safe_request_params
 from server.services.agent.native_tools import _location_for_request
 from server.services.agent.native_tools import _capability_semantic_validator
 from server.services.agent.native_tools import _map_plan_semantic_validator
+from server.services.agent.native_tools import _with_rejected_layers
 from server.services.agent.policy_engine import PolicyEngine
 from server.services.agent.tool_definitions import (
     ApplyMapPlanInput,
@@ -551,6 +553,47 @@ def test_forecast_day_binding_looks_ahead_instead_of_back() -> None:
     end = datetime.fromisoformat(bound.end_time_iso)
     assert start >= before
     assert end - start == timedelta(days=1)
+
+
+###############################################################################
+def test_a_viewport_correction_keeps_the_layers_of_the_rejected_map() -> None:
+    state = _state()
+    layer = {
+        "action": "add_evidence_layer",
+        "capability_id": "places:hospitals",
+        "evidence_ref": "evidence-rome",
+        "visible": True,
+        "opacity": 1.0,
+    }
+    state.tool_results = [
+        ToolResult(
+            call_id="plan-1",
+            tool_name="apply_map_plan",
+            status="success",
+            summary="ok",
+            data={"layers": [layer]},
+            metadata=ToolExecutionMetadata(duration_ms=0),
+        )
+    ]
+    correction = ApplyMapPlanInput.model_validate(
+        {"actions": [{"action": "set_viewport", "strategy": "fit_evidence"}]}
+    )
+    assert _with_rejected_layers(correction, state) is correction
+
+    state.render_observations = [
+        RenderObservation(
+            map_session_id="map-1",
+            collection_revision=1,
+            attempt=1,
+            status="failed",
+            recovery="revise_map",
+        )
+    ]
+    corrected = _with_rejected_layers(correction, state)
+    assert [action.action for action in corrected.actions] == [
+        "add_evidence_layer",
+        "set_viewport",
+    ]
 
 
 ###############################################################################
@@ -1810,7 +1853,9 @@ async def test_provider_layer_discovery_uses_bounded_pagination_and_evidence() -
     assert result.data["next_cursor"] == "2"  # type: ignore[index]
     assert result.evidence_refs == ["evidence-provider-layers"]
     assert state.evidence_refs == ["evidence-provider-layers"]
-    assert provider_service.limit == 250
+    assert (
+        provider_service.limit == 251
+    )  # one past the ceiling shows whether the catalog was cut
     assert evidence_store.payload["run_id"] == "run-1"
 
 

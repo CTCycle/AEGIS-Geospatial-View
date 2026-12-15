@@ -465,6 +465,27 @@ describe('components/map-preview.component', () => {
     expect(fakeMap.jumpTo).toHaveBeenCalledWith({ center: [12.1, 41.9], zoom: 14 });
   });
 
+  it('does not fail a view that already shows the whole world for a target at its edge', () => {
+    const checks = (latitudes: [number, number]): Record<string, boolean> => {
+      const map = {
+        getContainer: () => ({ getBoundingClientRect: () => new DOMRect(0, 0, 800, 400) }),
+        project: () => ({ x: 1200, y: 200 }),
+        getBounds: () => ({
+          getWest: () => -180, getSouth: () => latitudes[0], getEast: () => 180, getNorth: () => latitudes[1],
+        }),
+      };
+      const preview = component as unknown as {
+        targetAnchors: () => Array<[number, number]>;
+        targetsInViewCheck: (value: unknown) => Record<string, boolean>;
+      };
+      preview.targetAnchors = () => [[179, 0]];
+      return preview.targetsInViewCheck(map);
+    };
+
+    expect(checks([-40, 40])).toEqual({ targets_in_view: false });
+    expect(checks([-85.05, 85.05])).toEqual({});
+  });
+
   it('does not zoom an overlay whose minimum zoom is already reached', () => {
     component.payload = {
       map_session: makeMapSession({

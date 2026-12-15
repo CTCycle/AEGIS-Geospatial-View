@@ -364,6 +364,7 @@ def test_named_sources_that_did_not_run_are_reported(
         ("road noise exposure European Environment Agency", "eea_noise_end2022"),
         ("earthquake data sources", "usgs_earthquakes"),
         ("earthquakes past 30 days", "usgs_earthquakes"),
+        ("eurostat house price index", "eurostat_housing_market"),
     ],
 )
 def test_an_extra_word_does_not_hide_a_source(query: str, capability_id: str) -> None:
@@ -372,7 +373,7 @@ def test_an_extra_word_does_not_hide_a_source(query: str, capability_id: str) ->
 
 ###############################################################################
 def test_one_shared_word_does_not_offer_an_unrelated_source() -> None:
-    assert _shortlist(["house prices"]) == []
+    assert _shortlist(["house prices"]) == ["eurostat_housing_market"]
     assert _shortlist(["power outages"]) == []
 
 

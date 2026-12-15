@@ -835,3 +835,45 @@ def test_statistics_inspection_supplies_the_ranked_record_to_the_summary() -> No
 
     values = _leading_values(state.tool_results[-1], variable="magnitude")
     assert values == ["mag max 6.1 (Offshore Chile), min 1.0"]
+
+
+###############################################################################
+def test_a_capped_result_answers_the_request_and_is_disclosed() -> None:
+    state = _state(_compound_route())
+    capped = _evidence("rome", "2026-11-03T12:00:00+00:00").model_copy(
+        update={"status": "partial"}
+    )
+    state.tool_results = [capped, _evidence("milan", "2026-11-04T12:00:00+00:00")]
+
+    assert CompletionEvaluator.data_checks(state)["required_data_retrieved"] is True
+    summary = build_completion_summary(
+        state, checks=CompletionEvaluator.data_checks(state)
+    )
+    assert summary.incomplete_sources == ["openmeteo_weather_forecast"]
+    assert "Incomplete data was returned by" in summary.disclosure()
+
+
+###############################################################################
+def test_a_daily_product_belongs_to_the_windows_its_day_overlaps() -> None:
+    window = AgentTemporalScope(
+        mode="historical",
+        start_time_iso="2026-11-03T18:00:00+00:00",
+        end_time_iso="2026-11-04T18:00:00+00:00",
+    )
+    state = _state(
+        _compound_route(
+            target_refs=["Rome"],
+            target_requirements=[
+                TargetRequirement(target_ref="Rome", temporal_scope=window)
+            ],
+        )
+    )
+
+    def satisfied(observed_at: str) -> bool | None:
+        return CompletionEvaluator.assess_evidence(
+            state, _evidence("rome", observed_at)
+        ).temporal_scope_satisfied
+
+    assert satisfied("2026-11-03") is True
+    assert satisfied("2026-11-02") is False
+    assert satisfied("2026-11-03T12:00:00+00:00") is False

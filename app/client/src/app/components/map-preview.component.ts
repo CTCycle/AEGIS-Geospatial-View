@@ -1340,7 +1340,10 @@ candidate.on('load', () => {
       return {};
     }
     const anchors = this.targetAnchors();
-    if (!anchors.length) {
+    const view = this.readMapBounds(map);
+    // A view that already spans the world's full height cannot zoom out further.
+    const wholeWorld = Boolean(view && view[1] <= -85 && view[3] >= 85);
+    if (!anchors.length || wholeWorld) {
       return {};
     }
     return {

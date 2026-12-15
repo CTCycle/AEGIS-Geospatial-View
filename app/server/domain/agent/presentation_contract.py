@@ -235,6 +235,10 @@ class CompletionSummary(BaseModel):
     truncations: list[tuple[int, int]] = Field(
         default_factory=lambda: list[tuple[int, int]](), max_length=8
     )
+    # Sources whose result was capped or cut short.
+    incomplete_sources: list[str] = Field(
+        default_factory=lambda: list[str](), max_length=4
+    )
     # Sources the user named that did not run, and the ones that did.
     unserved_sources: list[str] = Field(
         default_factory=lambda: list[str](), max_length=8
@@ -295,6 +299,12 @@ class CompletionSummary(BaseModel):
             sentences.append("Not delivered: " + "; ".join(undelivered) + ".")
         for shown, total in self.truncations:
             sentences.append(f"The map layer shows only {shown} of {total} records.")
+        if self.incomplete_sources:
+            sentences.append(
+                "Incomplete data was returned by "
+                + " and ".join(self.incomplete_sources)
+                + "."
+            )
         return " ".join(sentences)
 
     # -------------------------------------------------------------------------

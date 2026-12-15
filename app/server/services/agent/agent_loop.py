@@ -217,6 +217,11 @@ _FAILURE_DIAGNOSTIC = re.compile(
 )
 # A paragraph in which the model wrote its own "Not completed:" note.
 _MODEL_LIMITATION_NOTE = re.compile(r"^\W*not completed\b", re.IGNORECASE)
+# The answer already tells the user that its data is not the full set.
+_INCOMPLETENESS_WORDING = re.compile(
+    r"\b(?:incomplete|partial(?:ly)?|capped|truncated|cut off|sampled|at least|not (?:a |the )?(?:full|complete)|lower bound)\b",
+    re.IGNORECASE,
+)
 _DSML_MARKUP = re.compile(r"<\s*/?\s*[｜|]{1,2}\s*dsml\s*[｜|]{1,2}", re.IGNORECASE)
 
 _OUTPUT_LIMIT_DISCLOSURE = (
@@ -1871,6 +1876,26 @@ class AgentLoop:
 
     # -------------------------------------------------------------------------
     @staticmethod
+    def _record_values(result: ToolResult) -> str:
+        """Measured values of a result that consists of a single record."""
+
+        data = json_object(result.data)
+        records = json_array(data.get("feature_preview"))
+        if len(records) != 1 or data.get("feature_count") != 1:
+            return ""
+        units = json_object(data.get("units"))
+        parts = [
+            f"{name.replace('_', ' ')} {value:g}"
+            + (f" {units[name]}" if isinstance(units.get(name), str) else "")
+            for name, value in json_object(records[0]).items()
+            if isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and name not in {"id", "latitude", "longitude"}
+        ]
+        return f": {', '.join(parts[:8])}" if parts else ""
+
+    # -------------------------------------------------------------------------
+    @staticmethod
     def _discovery_findings(state: AgentRunState) -> str:
         """List the sources a catalog-discovery question found.
 
@@ -1931,6 +1956,8 @@ class AgentLoop:
             for item in summary.substitutions
             if not (item[0].casefold() in lowered and item[2].casefold() in lowered)
         ]
+        if _INCOMPLETENESS_WORDING.search(text):
+            summary.incomplete_sources = []
         note = summary.disclosure()
         return f"{text.rstrip()}\n\n{note}" if note and note not in text else text
 
@@ -2272,7 +2299,7 @@ class AgentLoop:
                 if result.metadata.provider_id
                 else ""
             )
-            + AgentLoop._forecast_values(result)
+            + (AgentLoop._forecast_values(result) or AgentLoop._record_values(result))
             for result in state.tool_results
             if result.status in {"success", "partial", "valid_empty"}
             and result.tool_name in _EVIDENCE_TOOLS

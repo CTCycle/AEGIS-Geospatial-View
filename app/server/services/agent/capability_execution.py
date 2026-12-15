@@ -14,7 +14,7 @@ from typing import Any, Literal, Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from shapely import make_valid
-from shapely.geometry import box
+from shapely.geometry import Point, box
 from shapely.ops import unary_union
 from shapely.errors import GEOSException
 
@@ -1071,7 +1071,7 @@ def _within_requested_area(
             kept.append(feature)
             continue
         located = True
-        if inside and request.radius_m and location and geometry.geom_type == "Point":
+        if inside and request.radius_m and location and isinstance(geometry, Point):
             _, _, distance_m = GEOD.inv(
                 location.longitude, location.latitude, geometry.x, geometry.y
             )
@@ -1576,6 +1576,8 @@ def _record_fields(features: Any, payload: dict[str, Any]) -> str:
 def _feature_preview(features: list[Any]) -> list[dict[str, Any]]:
     """Expose a small, allowlisted feature sample for bounded answer synthesis."""
 
+    # The values of a few records are the answer itself, so they are shown in full.
+    with_values = len(features) <= 3
     preview: list[dict[str, Any]] = []
     for feature in features[:10]:
         if not is_json_object(feature):
@@ -1613,6 +1615,12 @@ def _feature_preview(features: list[Any]) -> list[dict[str, Any]]:
             and isinstance(coordinates[1], (int, float))
         ):
             item["longitude"], item["latitude"] = coordinates[:2]
+        if with_values:
+            for key, value in list(with_nested_scalars(values).items())[:24]:
+                if isinstance(value, (str, int, float)):
+                    item.setdefault(
+                        key, value[:160] if isinstance(value, str) else value
+                    )
         if item:
             preview.append(item)
     return preview

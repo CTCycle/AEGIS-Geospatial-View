@@ -576,6 +576,12 @@ class MapPlanService:
             # The diff to the committed map; it is gone once the render commits.
             "layer_edits": layer_edit_count(state),
             "render_status": "awaiting_render",
+            # What a correction after a failed render starts from.
+            "layers": [
+                action.model_dump(mode="json", exclude_none=True)
+                for action in plan.actions
+                if isinstance(action, AddEvidenceLayerAction)
+            ],
         }
         return ToolResult(
             call_id=context.call_id,

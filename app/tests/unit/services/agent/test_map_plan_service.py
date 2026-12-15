@@ -758,6 +758,15 @@ async def test_apply_prepares_candidate_without_mutating_active_map() -> None:
         "overlay_count": 2,
         "layer_edits": 0,
         "render_status": "awaiting_render",
+        "layers": [
+            {
+                "action": "add_evidence_layer",
+                "capability_id": "places:hospitals",
+                "evidence_ref": "evidence:hospitals",
+                "visible": True,
+                "opacity": 1.0,
+            }
+        ],
     }
     assert "features" not in result.model_dump(mode="json")
 

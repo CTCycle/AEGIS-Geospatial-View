@@ -149,6 +149,11 @@ def test_map_content_is_not_described_when_no_map_was_verified() -> None:
         target_names=["Portugal"],
         map_rendered=False,
     )
+    assert not check_final_answer(
+        "No fire source is available. I can still put Portugal on the map.",
+        target_names=["Portugal"],
+        map_rendered=False,
+    )
 
 
 ###############################################################################

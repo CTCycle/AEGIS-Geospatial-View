@@ -10,6 +10,7 @@ from server.domain.agent.tool_result import (
 )
 from server.domain.geospatial.providers import ProviderResponse
 from server.domain.agent.decision import ResolvedLocation
+from server.services.agent.agent_loop import AgentLoop
 from server.services.agent.capability_execution import (
     CapabilityExecutionService,
     ToolExecutionContext,
@@ -3081,3 +3082,39 @@ def test_marking_a_named_amenity_keeps_the_data_route() -> None:
     )
 
     assert "presentation_query_route_normalized" not in decision.reason_codes
+
+
+###############################################################################
+def test_a_single_record_shows_its_values() -> None:
+    summary = _response_summary(
+        ProviderResponse(
+            capability_id="openmeteo_elevation",
+            provider_id="openmeteo",
+            payload={
+                "features": [
+                    {
+                        "id": "elevation",
+                        "name": "Terrain elevation",
+                        "latitude": 46.5,
+                        "longitude": 6.6,
+                        "elevation": 512.0,
+                    }
+                ]
+            },
+            result_type="features",
+            units={"elevation": "m"},
+        )
+    )
+
+    assert summary["feature_preview"][0]["elevation"] == 512.0
+    fallback = AgentLoop._record_values(  # pyright: ignore[reportPrivateUsage]
+        ToolResult(
+            call_id="elevation-1",
+            tool_name="execute_geospatial_capability",
+            status="success",
+            summary="1 feature returned.",
+            data=summary,
+            metadata=ToolExecutionMetadata(duration_ms=0),
+        )
+    )
+    assert fallback == ": elevation 512 m"

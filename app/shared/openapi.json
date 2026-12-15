@@ -4650,7 +4650,7 @@
             "type": "number",
             "minimum": 1.0,
             "title": "Timeout",
-            "default": 20.0
+            "default": 60.0
           },
           "cache_ttl_s": {
             "type": "number",

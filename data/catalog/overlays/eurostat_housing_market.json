@@ -74,10 +74,10 @@
     "accessPageProviderId": null
   },
   "agenticUse": {
-    "defaultEnabled": false,
+    "defaultEnabled": true,
     "manualToggle": false,
     "domains": [
-      "provider_discovery"
+      "data_retrieval"
     ],
     "plannerHints": [
       "housing market",

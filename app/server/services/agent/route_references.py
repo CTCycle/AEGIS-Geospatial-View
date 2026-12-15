@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from server.domain.agent.capability_route import AgentRunState
 
 RouteReferenceKind = Literal["location", "layer", "capability", "evidence"]
-# "the temperature layer" describes a layer of the shown map by its subject.
-_LAYER_PHRASE = re.compile(r"\w\s+(?:layer|overlay)s?\s*$", re.IGNORECASE)
+# "the temperature layer" or "satellite basemap" describes a layer of the shown map.
+_LAYER_PHRASE = re.compile(r"\w\s+(?:layer|overlay|base\s?map)s?\s*$", re.IGNORECASE)
 
 
 ###############################################################################
