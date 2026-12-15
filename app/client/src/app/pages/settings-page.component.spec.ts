@@ -6,7 +6,7 @@ import { ApiClientService } from '../core/api-client.service';
 import { defaultAppState } from '../core/app-state';
 import { AppStateStoreService } from '../core/app-state-store.service';
 import { UserFacingErrorService } from '../core/user-facing-error.service';
-import { RuntimeSettingsResponse } from '../core/types';
+import { CapabilityDescriptor, RuntimeSettingsResponse } from '../core/types';
 import { SettingsPageComponent } from './settings-page.component';
 
 @Component({ changeDetection: ChangeDetectionStrategy.Eager,
@@ -40,19 +40,12 @@ describe('pages/settings-page.component', () => {
   const runtimeSettingsResponse = (): RuntimeSettingsResponse => ({
     schema_version: 1,
     nominatim: { base_url: 'https://nominatim.example/search', user_agent: 'AEGIS-test', timeout: 10 },
-    geospatial: { min_timeline_year: 1900, max_lat: 90, min_lat: -90, max_lon: 180, min_lon: -180, max_mercator_extent: 20037508 },
-    map: { default_size_m: 500, render_delay_s: 1, tiles: 'OpenStreetMap' },
-    chat: { max_history_messages: 12, application_timezone: 'UTC' },
+    map: { default_basemap_id: 'osm_default' },
+    chat: { application_timezone: 'UTC' },
     openmeteo: { weather_base_url: 'https://weather.example', air_quality_base_url: 'https://air.example', user_agent: 'AEGIS-test', timeout: 15, cache_ttl_s: 600, min_call_interval_s: 0.15 },
     overpass: { base_url: 'https://overpass.example', user_agent: 'AEGIS-test', timeout: 20, cache_ttl_s: 600, min_call_interval_s: 0.2, default_radius_m: 2500, default_limit: 30 },
-    rainviewer: { metadata_url: 'https://rain.example', user_agent: 'AEGIS-test', timeout: 15, cache_ttl_s: 300, min_call_interval_s: 0.2, tile_color_scheme: 2, tile_smooth: 1, tile_snow: 1 },
-    gibs: {
-      user_agent: 'AEGIS-test', timeout: 20, capabilities_ttl_s: 21600, max_cache_entries: 24, bbox_precision: 6,
-      wms_base_endpoints: { 'EPSG:3857': 'https://gibs.example/3857', 'EPSG:4326': 'https://gibs.example/4326' },
-      retry_backoff_s: 2, min_visual_radius_m: 20000, image_width: 1024, image_height: 1024,
-      default_layer: 'VIIRS', capabilities_endpoints: { 'EPSG:4326': 'https://gibs.example/4326-cap' },
-      ows_namespaces: { ows: 'https://ows.example' }, layer_sync_user_agent: 'AEGIS-test', layer_sync_timeout: 30,
-    },
+    rainviewer: { metadata_url: 'https://rain.example', user_agent: 'AEGIS-test', timeout: 15, cache_ttl_s: 300, min_call_interval_s: 0.2, tile_smooth: 1, tile_snow: 1 },
+    gibs: { timeout: 30, capabilities_ttl_s: 3600 },
     agent_execution: {
       initial_run_seconds: 90, simple_seconds: 150, complex_seconds: 300, context_assembly_seconds: 5,
       native_model_call_seconds: 60, tool_execution_seconds: 45, tool_absolute_seconds: 90, map_assembly_seconds: 20,
@@ -86,6 +79,7 @@ describe('pages/settings-page.component', () => {
       'refreshOllamaModels',
       'pullOllamaModel',
       'fetchGeospatialProviderAccountSetups',
+      'fetchCatalog',
       'fetchRuntimeSettings',
       'updateRuntimeSettings',
       'fetchDatabaseSettings',
@@ -131,6 +125,7 @@ describe('pages/settings-page.component', () => {
     apiClient.refreshOllamaModels.and.callFake(() => refreshOllamaModelsMock());
     apiClient.pullOllamaModel.and.callFake((model) => pullOllamaModelMock(model));
     apiClient.fetchGeospatialProviderAccountSetups.and.callFake(() => fetchGeospatialProviderAccountSetupsMock());
+    apiClient.fetchCatalog.and.resolveTo({ capabilities: [], basemaps: [], overlays: [], tools: [] });
     apiClient.fetchRuntimeSettings.and.callFake(() => fetchRuntimeSettingsMock());
     apiClient.updateRuntimeSettings.and.callFake((payload) => updateRuntimeSettingsMock(payload));
     apiClient.fetchDatabaseSettings.and.callFake(() => fetchDatabaseSettingsMock());
@@ -796,7 +791,7 @@ describe('pages/settings-page.component', () => {
       jasmine.clock().tick(500);
       expect(updateRuntimeSettingsMock).not.toHaveBeenCalled();
 
-      component.runtimeSettingsDraft.chat.max_history_messages = 23;
+      component.runtimeSettingsDraft.overpass.default_limit = 23;
       component.onRuntimeSettingChanged();
       component.onRuntimeSettingChanged();
       jasmine.clock().tick(500);
@@ -807,8 +802,34 @@ describe('pages/settings-page.component', () => {
 
     expect(updateRuntimeSettingsMock).toHaveBeenCalledTimes(1);
     expect(updateRuntimeSettingsMock.calls.mostRecent().args[0]).toEqual({
-      chat: { max_history_messages: 23 },
+      overpass: { default_limit: 23 },
     });
+  });
+
+  it('offers the available catalog basemaps as the default basemap', async () => {
+    const basemap = (id: string, name: string, available: boolean): CapabilityDescriptor => ({
+      id, name, kind: 'basemap', is_available: available,
+      render: { status: available ? 'available' : 'unavailable' },
+    } as CapabilityDescriptor);
+    apiClient.fetchCatalog.and.resolveTo({
+      capabilities: [], overlays: [], tools: [],
+      basemaps: [basemap('osm_default', 'OpenStreetMap', true), basemap('osm_dark', 'Dark', true), basemap('keyed', 'Keyed', false)],
+    });
+    const fixture = TestBed.createComponent(SettingsPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.setSettingsSection('map-search');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const select = fixture.nativeElement.querySelector('#settings-panel-map-search select') as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.value)).toEqual(['osm_default', 'osm_dark']);
+    expect(select.value).toBe('osm_default');
+
+    select.value = 'osm_dark';
+    select.dispatchEvent(new Event('change'));
+    await fixture.componentInstance.saveRuntimeSettings();
+    expect(updateRuntimeSettingsMock.calls.mostRecent().args[0]).toEqual({ map: { default_basemap_id: 'osm_dark' } });
   });
 
   it('keeps the restart notice after a later hot-applied agent settings save', async () => {
@@ -820,12 +841,12 @@ describe('pages/settings-page.component', () => {
     updateRuntimeSettingsMock.and.returnValues(
       Promise.resolve({
         ...defaults,
-        map: { ...defaults.map, tiles: 'Updated tiles' },
+        gibs: { ...defaults.gibs, timeout: 45 },
         restart_required: true,
       }),
       Promise.resolve({
         ...defaults,
-        map: { ...defaults.map, tiles: 'Updated tiles' },
+        gibs: { ...defaults.gibs, timeout: 45 },
         agent_execution: { ...defaults.agent_execution, max_iterations: 13 },
         restart_required: true,
       }),
@@ -836,7 +857,7 @@ describe('pages/settings-page.component', () => {
       }),
     );
 
-    component.runtimeSettingsDraft.map.tiles = 'Updated tiles';
+    component.runtimeSettingsDraft.gibs.timeout = 45;
     await component.saveRuntimeSettings();
     expect(component.runtimeRestartRequired).toBeTrue();
 
@@ -844,7 +865,7 @@ describe('pages/settings-page.component', () => {
     await component.saveRuntimeSettings();
     expect(component.runtimeRestartRequired).toBeTrue();
 
-    component.runtimeSettingsDraft.map.tiles = defaults.map.tiles;
+    component.runtimeSettingsDraft.gibs.timeout = defaults.gibs.timeout;
     await component.saveRuntimeSettings();
     expect(component.runtimeRestartRequired).toBeFalse();
   });
@@ -860,27 +881,27 @@ describe('pages/settings-page.component', () => {
         return new Promise<RuntimeSettingsResponse>((resolve) => { resolveFirst = resolve; });
       }
       const next = runtimeSettingsResponse();
-      return Promise.resolve({ ...next, chat: { ...next.chat, ...patch.chat } });
+      return Promise.resolve({ ...next, overpass: { ...next.overpass, ...patch.overpass } });
     });
 
-    component.runtimeSettingsDraft.chat.max_history_messages = 18;
+    component.runtimeSettingsDraft.overpass.default_limit = 18;
     const firstWrite = component.saveRuntimeSettings();
-    component.runtimeSettingsDraft.chat.max_history_messages = 19;
+    component.runtimeSettingsDraft.overpass.default_limit = 19;
     await component.saveRuntimeSettings();
-    resolveFirst({ ...runtimeSettingsResponse(), chat: { ...runtimeSettingsResponse().chat, max_history_messages: 18 } });
+    resolveFirst({ ...runtimeSettingsResponse(), overpass: { ...runtimeSettingsResponse().overpass, default_limit: 18 } });
     await firstWrite;
     await fixture.whenStable();
 
     expect(updateRuntimeSettingsMock.calls.count()).toBe(2);
-    expect(updateRuntimeSettingsMock.calls.mostRecent().args[0]).toEqual({ chat: { max_history_messages: 19 } });
-    expect(component.runtimeSettings.chat.max_history_messages).toBe(19);
+    expect(updateRuntimeSettingsMock.calls.mostRecent().args[0]).toEqual({ overpass: { default_limit: 19 } });
+    expect(component.runtimeSettings.overpass.default_limit).toBe(19);
 
     updateRuntimeSettingsMock.and.rejectWith(new Error('write failed'));
-    component.runtimeSettingsDraft.chat.max_history_messages = 20;
+    component.runtimeSettingsDraft.overpass.default_limit = 20;
     await component.saveRuntimeSettings();
     expect(component.runtimeSettingsError).toContain('Could not save runtime settings');
-    expect(component.runtimeSettingsDraft.chat.max_history_messages).toBe(20);
-    expect(component.runtimeSettings.chat.max_history_messages).toBe(19);
+    expect(component.runtimeSettingsDraft.overpass.default_limit).toBe(20);
+    expect(component.runtimeSettings.overpass.default_limit).toBe(19);
   });
 
   it('shows backend runtime validation beside the rejected timezone and numeric field', async () => {

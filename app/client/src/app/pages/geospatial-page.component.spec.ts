@@ -2150,6 +2150,16 @@ describe('pages/geospatial-page.component', () => {
     expect(component.payload?.map_session?.basemap_id).toBe('osm_dark');
     expect(component.payload?.map_session?.basemap?.label).toBe('Dark Basemap');
     expect(component.payload?.map_session?.resolved_location.label).toBe('Zurich');
+
+    component['handleMapSession']({
+      session_id: 'map-3',
+      resolved_location: { label: 'Zurich', latitude: 47.4, longitude: 8.5 },
+      basemap_id: 'esri_world_imagery',
+      basemap: { id: 'esri_world_imagery', label: 'Satellite', render_status: 'available' },
+      viewport: { center_latitude: 47.4, center_longitude: 8.5, radius_m: 2500 },
+      overlay_collection: { collection_id: 'active-map', revision: 0, instances: [] },
+    });
+    expect(component.payload?.map_session?.basemap_id).toBe('esri_world_imagery');
   });
 
   it('clears a previous basemap render warning after a manual recovery renders', async () => {

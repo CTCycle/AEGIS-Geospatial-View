@@ -449,18 +449,14 @@ def test_rainviewer_ignores_invalid_frame_paths_and_keeps_latest_safe_frame() ->
 
 
 ###############################################################################
-def test_rainviewer_forces_universal_blue_color_scheme() -> None:
+def test_rainviewer_tiles_use_the_universal_blue_color_scheme() -> None:
     async def fetcher(_url: str, _headers: dict[str, str]) -> dict[str, Any]:
         return {
             "host": "https://tilecache.rainviewer.com",
             "radar": {"past": [{"time": 100, "path": "/v2/radar/100"}]},
         }
 
-    result = asyncio.run(
-        RainViewerService(
-            fetcher=fetcher, tile_color_scheme=6
-        ).get_latest_radar_metadata()
-    )
+    result = asyncio.run(RainViewerService(fetcher=fetcher).get_latest_radar_metadata())
 
     assert "/2/1_1.png" in result["tile_url_template"]
 

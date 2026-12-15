@@ -5,8 +5,8 @@ from server.domain.llm.types import LLMToolDefinition, LLMRequest
 from time import monotonic
 import pytest
 from server.services.llm.request_deadline import remaining_request_seconds
-from types import SimpleNamespace
 from server.services.llm.errors import LLMProviderRequestError, safe_failure_detail
+from server.configurations.settings import AgentExecutionSettings
 from server.services.llm.transport import LLMTransportPolicy
 
 # --- test_ollama_capability_cache.py ---
@@ -393,7 +393,7 @@ def test_transport_policy_rejects_invalid_values() -> None:
 ###############################################################################
 def test_transport_policy_can_be_built_from_native_execution_settings() -> None:
     policy = LLMTransportPolicy.from_execution_settings(
-        SimpleNamespace(
+        AgentExecutionSettings(
             native_model_call_seconds=7.5,
             model_max_attempts=3,
             retry_backoff_base_seconds=0.0,

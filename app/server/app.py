@@ -114,21 +114,13 @@ def _resolve_client_file(full_path: str) -> Path | None:
 @dataclass
 class _RuntimeBundle:
     database: SQLiteRepository
-    runtime_repository: RuntimeSettingsRepository
-    runtime_settings: Any
-    settings: Any
     geospatial_runtime: Any
     render_capture_store: RenderCaptureStore
     chat_runtime: Any
-    event_repository: AgentRunEventRepository
     run_event_publisher: RunEventPublisher
     run_repository: AgentRunRepository
     conversation_repository: Any
-    steering_repository: AgentSteeringRepository
     conversation_snapshot_service: ConversationSnapshotService
-    aggregation_service: AggregatedRequestService
-    render_completion_service: RenderCompletionService
-    run_orchestrator: AgentRunOrchestrator
     run_lifecycle_service: RunLifecycleService
     run_steering_service: RunSteeringService
     realtime_connections: RealtimeConnectionRegistry
@@ -149,18 +141,14 @@ def _build_runtime_bundle(database_settings: DatabaseSettings) -> _RuntimeBundle
         raise
 
     runtime_repository = RuntimeSettingsRepository(database)
-    runtime_app_settings = runtime_repository.get_required()
-    settings = runtime_app_settings.to_server_settings(database_settings)
+    settings = runtime_repository.get_required()
     runtime_settings_service = RuntimeSettingsService(runtime_repository)
     geospatial_runtime = build_geospatial_runtime(database, settings=settings)
     render_capture_store = RenderCaptureStore()
     chat_runtime = build_chat_runtime(
         database,
         geospatial_runtime=geospatial_runtime,
-        application_timezone=getattr(
-            getattr(settings, "chat", None), "application_timezone", "UTC"
-        ),
-        execution_settings=getattr(settings, "agent_execution", None),
+        settings=settings,
         render_capture_store=render_capture_store,
     )
     event_repository = AgentRunEventRepository(database)
@@ -177,17 +165,9 @@ def _build_runtime_bundle(database_settings: DatabaseSettings) -> _RuntimeBundle
     render_completion_service = RenderCompletionService(
         run_repository=run_repository,
         event_publisher=run_event_publisher,
-        render_ack_timeout_seconds=getattr(
-            getattr(settings, "agent_execution", None),
-            "render_ack_seconds",
-            90.0,
-        ),
+        render_ack_timeout_seconds=settings.agent_execution.render_ack_seconds,
         resume_mode=True,
-        max_render_attempts=getattr(
-            getattr(settings, "agent_execution", None),
-            "max_render_attempts",
-            3,
-        ),
+        max_render_attempts=settings.agent_execution.max_render_attempts,
     )
     run_orchestrator = AgentRunOrchestrator(
         agent_orchestrator=chat_runtime.agent_orchestrator,
@@ -217,21 +197,13 @@ def _build_runtime_bundle(database_settings: DatabaseSettings) -> _RuntimeBundle
     realtime_metrics = RealtimeMetrics()
     return _RuntimeBundle(
         database=database,
-        runtime_repository=runtime_repository,
-        runtime_settings=runtime_app_settings,
-        settings=settings,
         geospatial_runtime=geospatial_runtime,
         render_capture_store=render_capture_store,
         chat_runtime=chat_runtime,
-        event_repository=event_repository,
         run_event_publisher=run_event_publisher,
         run_repository=run_repository,
         conversation_repository=conversation_repository,
-        steering_repository=steering_repository,
         conversation_snapshot_service=conversation_snapshot_service,
-        aggregation_service=aggregation_service,
-        render_completion_service=render_completion_service,
-        run_orchestrator=run_orchestrator,
         run_lifecycle_service=run_lifecycle_service,
         run_steering_service=run_steering_service,
         realtime_connections=realtime_connections,
@@ -267,7 +239,6 @@ def _publish_runtime_bundle(application: FastAPI, bundle: _RuntimeBundle) -> Non
     )
     application.state.run_repository = bundle.run_repository
     application.state.run_event_publisher = bundle.run_event_publisher
-    application.state.render_completion_service = bundle.render_completion_service
     application.state.render_capture_store = bundle.render_capture_store
     application.state.realtime_connections = bundle.realtime_connections
     application.state.realtime_metrics = bundle.realtime_metrics

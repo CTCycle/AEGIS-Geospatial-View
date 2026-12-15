@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
-from server.configurations.settings import JsonRainViewerSettings, RainViewerSettings
+from server.configurations.settings import RainViewerSettings
 from server.services.geospatial.providers.base import ProviderUnavailableError
 from server.services.geospatial.providers.http import (
     JsonFetcher,
@@ -46,14 +46,11 @@ class RainViewerService:
         timeout_s: float | None = None,
         cache_ttl_s: float | None = None,
         min_call_interval_s: float | None = None,
-        tile_color_scheme: int | None = None,
         tile_smooth: int | None = None,
         tile_snow: int | None = None,
         fetcher: JsonFetcher | None = None,
     ) -> None:
-        configured = settings or RainViewerSettings(
-            **JsonRainViewerSettings().model_dump()
-        )
+        configured = settings or RainViewerSettings()
         self.metadata_url = metadata_url or configured.metadata_url
         self.user_agent = user_agent or configured.user_agent
         self.timeout_s = timeout_s if timeout_s is not None else configured.timeout
@@ -67,8 +64,6 @@ class RainViewerService:
             else configured.min_call_interval_s,
             0.05,
         )
-        # Universal Blue is the stable public palette for this capability.
-        self.tile_color_scheme = self.COLOR_SCHEME
         self.tile_smooth = (
             tile_smooth if tile_smooth is not None else configured.tile_smooth
         )
@@ -97,7 +92,7 @@ class RainViewerService:
         frame_times = sorted(timestamp for _, timestamp in past_frames)
         tile_url_template = (
             f"{host}{latest_path}/256/{{z}}/{{x}}/{{y}}/"
-            f"{self.tile_color_scheme}/{self.tile_smooth}_{self.tile_snow}.png"
+            f"{self.COLOR_SCHEME}/{self.tile_smooth}_{self.tile_snow}.png"
         )
         return {
             "provider": "rainviewer",

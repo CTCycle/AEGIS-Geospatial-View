@@ -5,6 +5,8 @@ import math
 from dataclasses import dataclass
 from typing import Any, cast
 
+from server.configurations.settings import AgentExecutionSettings
+
 
 ###############################################################################
 @dataclass(frozen=True)
@@ -57,29 +59,15 @@ class LLMTransportPolicy:
     # -------------------------------------------------------------------------
     @classmethod
     def from_execution_settings(
-        cls, settings: Any | None = None
+        cls, settings: AgentExecutionSettings
     ) -> "LLMTransportPolicy":
-        """Build one policy from the existing native execution settings."""
+        """Build one policy from the native execution settings."""
 
-        model_timeout = _positive_float(
-            getattr(settings, "native_model_call_seconds", None),
-            default=30.0,
-        )
-        max_attempts = _positive_int(
-            getattr(settings, "model_max_attempts", None),
-            default=2,
-        )
         return cls(
-            request_timeout_seconds=model_timeout,
-            max_attempts=max_attempts,
-            retry_backoff_base_seconds=_non_negative_float(
-                getattr(settings, "retry_backoff_base_seconds", None),
-                default=0.25,
-            ),
-            retry_backoff_max_seconds=_non_negative_float(
-                getattr(settings, "retry_backoff_max_seconds", None),
-                default=2.0,
-            ),
+            request_timeout_seconds=settings.native_model_call_seconds,
+            max_attempts=settings.model_max_attempts,
+            retry_backoff_base_seconds=settings.retry_backoff_base_seconds,
+            retry_backoff_max_seconds=settings.retry_backoff_max_seconds,
         )
 
     # -------------------------------------------------------------------------
@@ -151,36 +139,3 @@ def close_sync_client(client: object) -> None:
         close()
     except Exception:
         return
-
-
-###############################################################################
-def _positive_float(value: object, *, default: float) -> float:
-    if isinstance(value, bool):
-        return default
-    try:
-        parsed = float(value)  # type: ignore[arg-type]
-    except TypeError, ValueError:
-        return default
-    return parsed if math.isfinite(parsed) and parsed > 0 else default
-
-
-###############################################################################
-def _non_negative_float(value: object, *, default: float) -> float:
-    if isinstance(value, bool):
-        return default
-    try:
-        parsed = float(value)  # type: ignore[arg-type]
-    except TypeError, ValueError:
-        return default
-    return parsed if math.isfinite(parsed) and parsed >= 0 else default
-
-
-###############################################################################
-def _positive_int(value: object, *, default: int) -> int:
-    if isinstance(value, bool):
-        return default
-    try:
-        parsed = int(value)  # type: ignore[arg-type]
-    except TypeError, ValueError:
-        return default
-    return parsed if parsed > 0 else default

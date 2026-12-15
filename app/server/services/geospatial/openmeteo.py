@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from server.configurations.settings import JsonOpenMeteoSettings, OpenMeteoSettings
+from server.configurations.settings import OpenMeteoSettings
 from server.common.time import parse_retry_after
 from server.services.geospatial.providers.http import async_http_client
 
@@ -195,9 +195,7 @@ class OpenMeteoService:
         min_call_interval_s: float | None = None,
         grid_batch_concurrency: int = WEATHER_GRID_MAX_CONCURRENT_BATCHES,
     ) -> None:
-        configured = settings or OpenMeteoSettings(
-            **JsonOpenMeteoSettings().model_dump()
-        )
+        configured = settings or OpenMeteoSettings()
         self.weather_base_url = weather_base_url or configured.weather_base_url
         self.air_quality_base_url = (
             air_quality_base_url or configured.air_quality_base_url

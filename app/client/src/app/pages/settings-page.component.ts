@@ -36,6 +36,7 @@ import {
   type DynamicCloudProvider,
 } from '../core/model-library';
 import {
+  CapabilityDescriptor,
   ModelCardDescriptor,
   GeospatialProviderAccountSetup,
   ModelLibraryResponse,
@@ -88,11 +89,10 @@ interface RuntimeSettingsValidationIssue {
 
 const RUNTIME_SETTINGS_VALIDATION_PREFIX = 'Invalid application runtime settings:';
 const RUNTIME_SETTINGS_BLOCKS = new Set([
-  'nominatim', 'geospatial', 'map', 'chat', 'openmeteo', 'overpass', 'rainviewer', 'gibs', 'agent_execution',
+  'nominatim', 'map', 'chat', 'openmeteo', 'overpass', 'rainviewer', 'gibs', 'agent_execution',
 ]);
 const RUNTIME_SETTINGS_BLOCK_LABELS: Record<string, string> = {
   nominatim: 'Nominatim',
-  geospatial: 'Geospatial',
   map: 'Map & Search',
   chat: 'Application',
   openmeteo: 'Open-Meteo',
@@ -174,16 +174,8 @@ const createDefaultRuntimeSettings = (): RuntimeSettingsResponse => ({
     user_agent: 'AEGIS-Geographics/1.0 (contact: support@aegis-geographics.local)',
     timeout: 10,
   },
-  geospatial: {
-    min_timeline_year: 1900,
-    max_lat: 90,
-    min_lat: -90,
-    max_lon: 180,
-    min_lon: -180,
-    max_mercator_extent: 20037508.3427892,
-  },
-  map: { default_size_m: 500, render_delay_s: 1, tiles: 'OpenStreetMap' },
-  chat: { max_history_messages: 24, application_timezone: 'UTC' },
+  map: { default_basemap_id: 'osm_default' },
+  chat: { application_timezone: 'UTC' },
   openmeteo: {
     weather_base_url: 'https://api.open-meteo.com/v1/forecast',
     air_quality_base_url: 'https://air-quality-api.open-meteo.com/v1/air-quality',
@@ -207,35 +199,10 @@ const createDefaultRuntimeSettings = (): RuntimeSettingsResponse => ({
     timeout: 15,
     cache_ttl_s: 300,
     min_call_interval_s: 0.2,
-    tile_color_scheme: 2,
     tile_smooth: 1,
     tile_snow: 1,
   },
-  gibs: {
-    user_agent: 'AEGIS-GIBS/1.0',
-    timeout: 20,
-    capabilities_ttl_s: 21600,
-    max_cache_entries: 24,
-    bbox_precision: 6,
-    wms_base_endpoints: {
-      'EPSG:3857': 'https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi',
-      'EPSG:4326': 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi',
-    },
-    retry_backoff_s: 2,
-    min_visual_radius_m: 20000,
-    image_width: 1024,
-    image_height: 1024,
-    default_layer: 'VIIRS_SNPP_CorrectedReflectance_TrueColor',
-    capabilities_endpoints: {
-      'EPSG:4326': 'https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/1.0.0/WMTSCapabilities.xml',
-      'EPSG:3857': 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/1.0.0/WMTSCapabilities.xml',
-      'EPSG:3413': 'https://gibs.earthdata.nasa.gov/wmts/epsg3413/best/1.0.0/WMTSCapabilities.xml',
-      'EPSG:3031': 'https://gibs.earthdata.nasa.gov/wmts/epsg3031/best/1.0.0/WMTSCapabilities.xml',
-    },
-    ows_namespaces: { ows: 'http://www.opengis.net/ows/1.1' },
-    layer_sync_user_agent: 'AEGIS-GIBS-LayerSync/1.0',
-    layer_sync_timeout: 30,
-  },
+  gibs: { timeout: 30, capabilities_ttl_s: 3600 },
   agent_execution: {
     initial_run_seconds: 300,
     simple_seconds: 450,
@@ -394,6 +361,8 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
   runtimeSettings: RuntimeSettingsResponse = createDefaultRuntimeSettings();
   readonly visionPolicyOptions = VISION_POLICY_OPTIONS;
   runtimeSettingsDraft: RuntimeSettingsResponse = cloneRuntimeSettings(this.runtimeSettings);
+
+  private basemaps: CapabilityDescriptor[] = [];
   runtimeSettingsError = '';
   runtimeSettingsValidationIssues: RuntimeSettingsValidationIssue[] = [];
   isLoadingRuntimeSettings = false;
@@ -478,6 +447,7 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     this.syncQueryState();
     void this.loadData();
     void this.loadRuntimeSettings();
+    void this.loadBasemaps();
     void this.loadDatabaseSettings();
     void this.loadProviderAccountSetups();
     this.syncState();
@@ -1376,6 +1346,26 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  get defaultBasemapOptions(): Array<{ id: string; name: string }> {
+    const selected = this.runtimeSettingsDraft.map.default_basemap_id;
+    return this.basemaps.some((basemap) => basemap.id === selected)
+      ? this.basemaps
+      : [{ id: selected, name: selected }, ...this.basemaps];
+  }
+
+  private async loadBasemaps(): Promise<void> {
+    try {
+      const catalog = await this.apiClient.fetchCatalog();
+      this.basemaps = (catalog.basemaps ?? [])
+        .filter((basemap) => basemap.is_available && basemap.render?.status === 'available');
+    } catch {
+      this.basemaps = [];
+    }
+    if (!this.isDestroyed) {
+      this.changeDetectorRef.detectChanges();
+    }
+  }
+
   private async loadRuntimeSettings(): Promise<void> {
     this.isLoadingRuntimeSettings = true;
     this.runtimeSettingsError = '';
@@ -1527,11 +1517,6 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
     }, SETTINGS_AUTOSAVE_DELAY_MS);
   }
 
-  get historyLimitInvalid(): boolean {
-    const limit = this.runtimeSettingsDraft.chat.max_history_messages;
-    return !Number.isInteger(limit) || limit < 1 || limit > 500;
-  }
-
   runtimeSettingsFieldError(fieldPath: string): RuntimeSettingsValidationIssue | undefined {
     return this.runtimeSettingsValidationIssues.find((issue) => issue.fieldPath === fieldPath);
   }
@@ -1543,7 +1528,7 @@ export class SettingsPageComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   async saveRuntimeSettings(): Promise<void> {
-    if (this.isLoadingRuntimeSettings || this.historyLimitInvalid) {
+    if (this.isLoadingRuntimeSettings) {
       return;
     }
     if (this.isSavingRuntimeSettings) {

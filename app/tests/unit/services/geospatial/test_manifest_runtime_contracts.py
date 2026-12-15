@@ -11,7 +11,6 @@ from server.services.geospatial.capability_registry import (
 from server.services.geospatial.manifest_loader import GeospatialManifestLoader
 from server.services.geospatial.runtime_registry import RuntimeRegistry
 from server.services.geospatial.endpoint_validation import EndpointValidationService
-from types import SimpleNamespace
 from typing import Any
 from server.repositories.credential_material import seed_credential_encryption_material
 from server.services.geospatial.api_service import GeospatialApiService
@@ -20,6 +19,7 @@ from server.services.geospatial.composition import (
     build_provider_execution_policy,
     build_geospatial_runtime,
 )
+from server.configurations.settings import AppSettings
 from server.services.chat.composition import build_chat_runtime
 
 # --- test_agentic_manifest_contract.py ---
@@ -1292,18 +1292,15 @@ def test_tool_runtime_profiles_complete() -> None:
 
 ###############################################################################
 def test_provider_policy_uses_source_timeout_floors() -> None:
-    settings = SimpleNamespace(
-        agent_execution=SimpleNamespace(
-            provider_request_seconds=10.0,
-            provider_max_attempts=2,
-            retry_backoff_base_seconds=0.25,
-            retry_backoff_max_seconds=2.0,
-        ),
-        nominatim=SimpleNamespace(timeout=12.0),
-        openmeteo=SimpleNamespace(timeout=15.0),
-        overpass=SimpleNamespace(timeout=20.0),
-        rainviewer=SimpleNamespace(timeout=15.0),
-        gibs=SimpleNamespace(timeout=20.0, layer_sync_timeout=30.0),
+    settings = AppSettings.model_validate(
+        {
+            "agent_execution": {"provider_request_seconds": 10.0},
+            "nominatim": {"timeout": 12.0},
+            "openmeteo": {"timeout": 15.0},
+            "overpass": {"timeout": 20.0},
+            "rainviewer": {"timeout": 15.0},
+            "gibs": {"timeout": 30.0},
+        }
     )
 
     policy = build_provider_execution_policy(settings)
@@ -1323,7 +1320,7 @@ def test_provider_policy_uses_source_timeout_floors() -> None:
 ###############################################################################
 def test_build_geospatial_runtime_reuses_shared_services(sqlite_backend) -> None:
     seed_credential_encryption_material(sqlite_backend)
-    runtime = build_geospatial_runtime(sqlite_backend)
+    runtime = build_geospatial_runtime(sqlite_backend, settings=AppSettings())
 
     assert isinstance(runtime, GeospatialRuntime)
     assert isinstance(runtime.api_service, GeospatialApiService)
@@ -1346,10 +1343,13 @@ def test_build_geospatial_runtime_reuses_shared_services(sqlite_backend) -> None
 ###############################################################################
 def test_chat_consumes_shared_geospatial_runtime(sqlite_backend) -> None:
     seed_credential_encryption_material(sqlite_backend)
-    geospatial_runtime = build_geospatial_runtime(sqlite_backend)
+    geospatial_runtime = build_geospatial_runtime(
+        sqlite_backend, settings=AppSettings()
+    )
     chat_runtime = build_chat_runtime(
         sqlite_backend,
         geospatial_runtime=geospatial_runtime,
+        settings=AppSettings(),
     )
 
     assert (

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -1027,6 +1028,42 @@ async def test_location_only_plan_gets_catalog_default_basemap() -> None:
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        ("esri_world_imagery", "esri_world_imagery"),
+        ("retired_basemap", "basemap:osm"),
+    ],
+)
+def test_new_map_starts_on_the_configured_basemap_when_the_catalog_has_it(
+    configured: str, expected: str
+) -> None:
+    state = _state()
+    state.evidence_refs = []
+    service = MapPlanService(
+        capability_registry=FakeCapabilityRegistry(),  # type: ignore[arg-type]
+        default_basemap_id=lambda: configured,
+    )
+
+    result = asyncio.run(
+        service.apply(
+            MapPlan(
+                expected_collection_revision=0,
+                actions=[
+                    SetViewportAction(action="set_viewport", strategy="fit_location"),
+                ],
+            ),
+            state,
+            ToolExecutionContext(conversation_id="conversation-1"),
+        )
+    )
+
+    assert result.status == "success"
+    assert state.prepared_map_session is not None
+    assert state.prepared_map_session.basemap_id == expected
+
+
+###############################################################################
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "message", ["Show me Sanremo in satellite view", "vista satellitare di Sanremo"]
@@ -1968,19 +2005,24 @@ async def test_marker_value_labels_must_come_from_the_retrieved_data() -> None:
             and invented.error.code == "annotation_not_in_evidence"
         )
     # A pollutant's name and a clock time are not values to ground.
-    assert _ungrounded_annotation(
-        MapPlan(
-            expected_collection_revision=2,
-            actions=[
-                MarkLocationsAction(
-                    action="mark_locations",
-                    location_refs=["Kunsthaus"],
-                    annotations={"Kunsthaus": "PM2.5 18.3 µg/m³ at 09:00 (NO2 n/a)"},
-                )
-            ],
-        ),
-        state,
-    ) is None
+    assert (
+        _ungrounded_annotation(
+            MapPlan(
+                expected_collection_revision=2,
+                actions=[
+                    MarkLocationsAction(
+                        action="mark_locations",
+                        location_refs=["Kunsthaus"],
+                        annotations={
+                            "Kunsthaus": "PM2.5 18.3 µg/m³ at 09:00 (NO2 n/a)"
+                        },
+                    )
+                ],
+            ),
+            state,
+        )
+        is None
+    )
 
     assert (await mark("18.3 °C")).status == "success"
     markers = next(

@@ -1582,26 +1582,12 @@ export const parseOllamaHealthResponse = (value: unknown): OllamaHealthResponse 
   };
 };
 
-const requireApiStringMap = (
-  record: Record<string, unknown>,
-  field: string,
-  endpoint: string,
-): Record<string, string> => {
-  const mapRecord = requireApiRecord(record[field], endpoint, field);
-  const result: Record<string, string> = {};
-  Object.keys(mapRecord).forEach((key) => {
-    result[key] = requireApiString(mapRecord, key, endpoint);
-  });
-  return result;
-};
-
 const parseRuntimeBlock = <T extends object>(
   value: unknown,
   endpoint: string,
   field: string,
   stringFields: readonly string[],
   numberFields: readonly string[],
-  mapFields: readonly string[] = [],
 ): T => {
   const record = requireApiRecord(value, endpoint, field);
   const result: Record<string, unknown> = {};
@@ -1610,9 +1596,6 @@ const parseRuntimeBlock = <T extends object>(
   });
   numberFields.forEach((name) => {
     result[name] = requireApiNumber(record, name, endpoint);
-  });
-  mapFields.forEach((name) => {
-    result[name] = requireApiStringMap(record, name, endpoint);
   });
   return result as T;
 };
@@ -1629,15 +1612,8 @@ export const parseRuntimeSettingsResponse = (value: unknown): RuntimeSettingsRes
       ['base_url', 'user_agent'],
       ['timeout'],
     ),
-    geospatial: parseRuntimeBlock<RuntimeSettingsResponse['geospatial']>(
-      record.geospatial,
-      endpoint,
-      'geospatial',
-      [],
-      ['min_timeline_year', 'max_lat', 'min_lat', 'max_lon', 'min_lon', 'max_mercator_extent'],
-    ),
-    map: parseRuntimeBlock<RuntimeSettingsResponse['map']>(record.map, endpoint, 'map', ['tiles'], ['default_size_m', 'render_delay_s']),
-    chat: parseRuntimeBlock<RuntimeSettingsResponse['chat']>(record.chat, endpoint, 'chat', ['application_timezone'], ['max_history_messages']),
+    map: parseRuntimeBlock<RuntimeSettingsResponse['map']>(record.map, endpoint, 'map', ['default_basemap_id'], []),
+    chat: parseRuntimeBlock<RuntimeSettingsResponse['chat']>(record.chat, endpoint, 'chat', ['application_timezone'], []),
     openmeteo: parseRuntimeBlock<RuntimeSettingsResponse['openmeteo']>(
       record.openmeteo,
       endpoint,
@@ -1657,19 +1633,9 @@ export const parseRuntimeSettingsResponse = (value: unknown): RuntimeSettingsRes
       endpoint,
       'rainviewer',
       ['metadata_url', 'user_agent'],
-      ['timeout', 'cache_ttl_s', 'min_call_interval_s', 'tile_color_scheme', 'tile_smooth', 'tile_snow'],
+      ['timeout', 'cache_ttl_s', 'min_call_interval_s', 'tile_smooth', 'tile_snow'],
     ),
-    gibs: parseRuntimeBlock<RuntimeSettingsResponse['gibs']>(
-      record.gibs,
-      endpoint,
-      'gibs',
-      ['user_agent', 'default_layer', 'layer_sync_user_agent'],
-      [
-        'timeout', 'capabilities_ttl_s', 'max_cache_entries', 'bbox_precision', 'retry_backoff_s',
-        'min_visual_radius_m', 'image_width', 'image_height', 'layer_sync_timeout',
-      ],
-      ['wms_base_endpoints', 'capabilities_endpoints', 'ows_namespaces'],
-    ),
+    gibs: parseRuntimeBlock<RuntimeSettingsResponse['gibs']>(record.gibs, endpoint, 'gibs', [], ['timeout', 'capabilities_ttl_s']),
     agent_execution: parseRuntimeBlock<RuntimeSettingsResponse['agent_execution']>(
       record.agent_execution,
       endpoint,

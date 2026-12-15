@@ -5,13 +5,14 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any, cast
 
 from pydantic import BaseModel
 
 from server.common.typing import is_json_array, json_array, json_object
+from server.configurations.settings import MapSettings
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import AgentPhase, AgentRunState
 from server.domain.agent.map_plan import (
@@ -196,6 +197,7 @@ def register_agent_tools(
     geospatial_api_service: Any,
     history_repository: ChatHistoryRepository | None = None,
     place_labeler: PlaceLabeler | None = None,
+    default_basemap_id: Callable[[], str] = lambda: MapSettings().default_basemap_id,
 ) -> None:
     """Register the permanent model-facing native tool surface once."""
 
@@ -208,6 +210,7 @@ def register_agent_tools(
     map_plan = MapPlanService(
         capability_registry=capability_registry,
         evidence_repository=evidence_repository,
+        default_basemap_id=default_basemap_id,
     )
     catalog = CatalogToolHandler(
         capability_registry=capability_registry,

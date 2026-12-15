@@ -23,13 +23,7 @@ from server.domain.agent.context import ConversationDirective
 from server.domain.agent.conversation import ConversationState, PendingClarification
 from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.task_ledger import complete_presentation, merge_ledger
-from server.domain.agent.reliability import (
-    COMPLEX_RUN_SECONDS,
-    DEFAULT_STAGE_LIMITS,
-    INITIAL_RUN_SECONDS,
-    SIMPLE_RUN_SECONDS,
-    AgentExecutionBudget,
-)
+from server.domain.agent.reliability import AgentExecutionBudget
 from server.repositories.conversations import ConversationRepository
 from server.repositories.model_settings import ModelSettingsRepository
 from server.services.agent.agent_loop import AgentLoop
@@ -62,8 +56,9 @@ class NativeAgentOrchestrator:
         conversation_repository: ConversationRepository,
         evidence_repository: Any | None = None,
         context_profile_resolver: ModelContextProfileResolver | None = None,
-        execution_settings: Any | None = None,
-        execution_settings_provider: Callable[[], Any] | None = None,
+        execution_settings_provider: Callable[
+            [], AgentExecutionSettings
+        ] = AgentExecutionSettings,
         application_timezone: str = "UTC",
         agent_loop: AgentLoop | None = None,
     ) -> None:
@@ -73,7 +68,6 @@ class NativeAgentOrchestrator:
         self.conversation_repository = conversation_repository
         self.evidence_repository = evidence_repository
         self.context_profile_resolver = context_profile_resolver
-        self.execution_settings = execution_settings
         self.execution_settings_provider = execution_settings_provider
         self.application_timezone = application_timezone
         self.agent_loop = agent_loop
@@ -164,11 +158,7 @@ class NativeAgentOrchestrator:
             require_canonical_provider(stored_provider)
         except ValueError as exc:
             raise LLMConfigurationError(str(exc)) from exc
-        execution_settings = (
-            self.execution_settings_provider()
-            if self.execution_settings_provider is not None
-            else self.execution_settings
-        )
+        execution_settings = self.execution_settings_provider()
         if (
             checkpoint
             and is_json_object(checkpoint.get("execution_policy"))
@@ -177,7 +167,7 @@ class NativeAgentOrchestrator:
             execution_settings = AgentExecutionSettings(
                 **checkpoint["execution_policy"]
             )
-        budget = self._new_execution_budget(execution_settings)
+        budget = _new_execution_budget(execution_settings)
         persisted = self.conversation_repository.read_state(conversation_id)
         conversation_state = ConversationState.from_persisted(
             conversation_id,
@@ -257,7 +247,7 @@ class NativeAgentOrchestrator:
                 relevant_tool_outcomes=relevant_outcomes,
                 policy_constraints=dict(conversation_state.constraints),
                 phase="native_loop",
-                output_token_cap=getattr(execution_settings, "max_output_tokens", None),
+                output_token_cap=execution_settings.max_output_tokens,
             )
         budget.record_context_allocation(context_package.context_allocation)
         self._ensure_current(run_state_check)
@@ -468,83 +458,6 @@ class NativeAgentOrchestrator:
                 "context_revision": revision,
                 "execution_trace": execution_trace,
             }
-        )
-
-    # -------------------------------------------------------------------------
-    def _new_execution_budget(self, configured: Any = None) -> AgentExecutionBudget:
-        configured = configured if configured is not None else self.execution_settings
-        stage_limits = dict(DEFAULT_STAGE_LIMITS)
-        if configured is not None:
-            stage_limits.update(
-                {
-                    "context_assembly": float(
-                        getattr(
-                            configured,
-                            "context_assembly_seconds",
-                            stage_limits["context_assembly"],
-                        )
-                    ),
-                    "route_request": float(
-                        getattr(
-                            configured,
-                            "native_model_call_seconds",
-                            stage_limits["route_request"],
-                        )
-                    ),
-                    "model_step": float(
-                        getattr(
-                            configured,
-                            "native_model_call_seconds",
-                            stage_limits["model_step"],
-                        )
-                    ),
-                    "tool_execution": float(
-                        getattr(
-                            configured,
-                            "tool_absolute_seconds",
-                            stage_limits["tool_execution"],
-                        )
-                    ),
-                    "map_assembly": float(
-                        getattr(
-                            configured,
-                            "map_assembly_seconds",
-                            stage_limits["map_assembly"],
-                        )
-                    ),
-                    "persistence": float(
-                        getattr(
-                            configured,
-                            "persistence_seconds",
-                            stage_limits["persistence"],
-                        )
-                    ),
-                    "render_ack": float(
-                        getattr(
-                            configured,
-                            "render_ack_seconds",
-                            stage_limits["render_ack"],
-                        )
-                    ),
-                }
-            )
-        return AgentExecutionBudget(
-            total_seconds=float(
-                getattr(configured, "initial_run_seconds", INITIAL_RUN_SECONDS)
-                if configured is not None
-                else INITIAL_RUN_SECONDS
-            ),
-            hard_max_seconds=float(
-                getattr(configured, "complex_seconds", COMPLEX_RUN_SECONDS)
-                if configured is not None
-                else COMPLEX_RUN_SECONDS
-            ),
-            simple_run_seconds=float(
-                getattr(configured, "simple_seconds", SIMPLE_RUN_SECONDS)
-                if configured is not None
-                else SIMPLE_RUN_SECONDS
-            ),
-            stage_limits=stage_limits,
         )
 
     # -------------------------------------------------------------------------
@@ -765,6 +678,24 @@ def _native_constraints(response: AgentTurnResponse) -> dict[str, Any]:
             else []
         ),
     }
+
+
+###############################################################################
+def _new_execution_budget(settings: AgentExecutionSettings) -> AgentExecutionBudget:
+    return AgentExecutionBudget(
+        total_seconds=settings.initial_run_seconds,
+        hard_max_seconds=settings.complex_seconds,
+        simple_run_seconds=settings.simple_seconds,
+        stage_limits={
+            "context_assembly": settings.context_assembly_seconds,
+            "route_request": settings.native_model_call_seconds,
+            "model_step": settings.native_model_call_seconds,
+            "tool_execution": settings.tool_absolute_seconds,
+            "map_assembly": settings.map_assembly_seconds,
+            "persistence": settings.persistence_seconds,
+            "render_ack": settings.render_ack_seconds,
+        },
+    )
 
 
 __all__ = ["NativeAgentOrchestrator"]

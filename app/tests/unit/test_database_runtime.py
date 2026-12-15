@@ -288,8 +288,8 @@ def test_inspection_rejects_windows_invalid_filename(tmp_path: Path) -> None:
 def test_runtime_settings_reject_unknown_timezone() -> None:
     from pydantic import ValidationError
 
-    from server.configurations.settings import JsonChatRuntimeSettings
+    from server.configurations.settings import ChatRuntimeSettings
 
-    assert JsonChatRuntimeSettings(application_timezone="Europe/Rome")
+    assert ChatRuntimeSettings(application_timezone="Europe/Rome")
     with pytest.raises(ValidationError):
-        JsonChatRuntimeSettings(application_timezone="Mars/Olympus_Mons")
+        ChatRuntimeSettings(application_timezone="Mars/Olympus_Mons")

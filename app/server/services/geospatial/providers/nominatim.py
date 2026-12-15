@@ -4,7 +4,7 @@ from server.common.typing import is_json_array, is_json_object, json_object
 
 from urllib.parse import urlencode
 
-from server.configurations.settings import JsonNominatimSettings, NominatimSettings
+from server.configurations.settings import NominatimSettings
 from server.services.geospatial.cache import CacheLookupStatus, GeospatialCache
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
@@ -34,9 +34,7 @@ class NominatimProvider(GeospatialProvider):
     ) -> None:
         self.fetcher = fetcher or fetch_json_url
         self.cache = cache or GeospatialCache()
-        configured = settings or NominatimSettings(
-            **JsonNominatimSettings().model_dump()
-        )
+        configured = settings or NominatimSettings()
         self.base_url = configured.base_url
         self.user_agent = configured.user_agent
 

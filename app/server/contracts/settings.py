@@ -5,15 +5,14 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from server.configurations.settings import (
-    JsonAgentExecutionSettings,
-    JsonChatRuntimeSettings,
-    JsonGeospatialSettings,
-    JsonGIBSSettings,
-    JsonMapSettings,
-    JsonNominatimSettings,
-    JsonOpenMeteoSettings,
-    JsonOverpassSettings,
-    JsonRainViewerSettings,
+    AgentExecutionSettings,
+    ChatRuntimeSettings,
+    GIBSSettings,
+    MapSettings,
+    NominatimSettings,
+    OpenMeteoSettings,
+    OverpassSettings,
+    RainViewerSettings,
 )
 
 
@@ -22,15 +21,14 @@ class RuntimeSettingsResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: int = Field(default=1, ge=1)
-    nominatim: JsonNominatimSettings
-    geospatial: JsonGeospatialSettings
-    map: JsonMapSettings
-    chat: JsonChatRuntimeSettings
-    openmeteo: JsonOpenMeteoSettings
-    overpass: JsonOverpassSettings
-    rainviewer: JsonRainViewerSettings
-    gibs: JsonGIBSSettings
-    agent_execution: JsonAgentExecutionSettings
+    nominatim: NominatimSettings
+    map: MapSettings
+    chat: ChatRuntimeSettings
+    openmeteo: OpenMeteoSettings
+    overpass: OverpassSettings
+    rainviewer: RainViewerSettings
+    gibs: GIBSSettings
+    agent_execution: AgentExecutionSettings
     restart_required: bool = False
     message: str | None = None
 
@@ -42,7 +40,6 @@ class RuntimeSettingsUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     nominatim: dict[str, Any] | None = None
-    geospatial: dict[str, Any] | None = None
     map: dict[str, Any] | None = None
     chat: dict[str, Any] | None = None
     openmeteo: dict[str, Any] | None = None

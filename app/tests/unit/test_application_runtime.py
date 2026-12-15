@@ -33,17 +33,6 @@ from server.services.settings.runtime_settings import RuntimeSettingsService
 
 
 ###############################################################################
-def _settings():  # noqa: ANN202
-    return SimpleNamespace(
-        database=SimpleNamespace(
-            database_path="test.db",
-        ),
-        credential_master_key="dev-key",
-        credential_key_version="v1",
-    )
-
-
-###############################################################################
 def _build_chat_runtime(call_order: list[str]) -> SimpleNamespace:
     return SimpleNamespace(
         agent_orchestrator=object(),
@@ -244,11 +233,7 @@ def test_runtime_objects_are_attached_only_after_startup(monkeypatch) -> None:
     monkeypatch.setattr(
         app_module,
         "RuntimeSettingsRepository",
-        lambda database: SimpleNamespace(
-            get_required=lambda: SimpleNamespace(
-                to_server_settings=lambda database_settings: _settings()
-            )
-        ),
+        lambda database: SimpleNamespace(get_required=AppSettings),
     )
     monkeypatch.setattr(
         app_module, "RuntimeSettingsService", lambda repository: object()
@@ -344,11 +329,7 @@ def test_lifespan_cleanup_runs_when_startup_validation_fails(monkeypatch) -> Non
     monkeypatch.setattr(
         app_module,
         "RuntimeSettingsRepository",
-        lambda database: SimpleNamespace(
-            get_required=lambda: SimpleNamespace(
-                to_server_settings=lambda database_settings: _settings()
-            )
-        ),
+        lambda database: SimpleNamespace(get_required=AppSettings),
     )
     monkeypatch.setattr(
         app_module, "RuntimeSettingsService", lambda repository: object()
@@ -555,12 +536,12 @@ def test_runtime_repository_rolls_back_failed_settings_commit(
 def test_existing_runtime_row_remains_authoritative(tmp_path: Path) -> None:
     repository = _runtime_repository(tmp_path)
     repository.initialize_defaults()
-    updated = repository.update({"map": {"tiles": "CartoDB Positron"}})
+    updated = repository.update({"map": {"default_basemap_id": "osm_dark"}})
 
     reloaded = repository.initialize_defaults()
 
     assert reloaded == updated
-    assert reloaded.map.tiles == "CartoDB Positron"
+    assert reloaded.map.default_basemap_id == "osm_dark"
     assert _runtime_row_count(tmp_path) == 1
 
 
@@ -569,13 +550,13 @@ def test_runtime_repository_updates_one_block_atomically(tmp_path: Path) -> None
     repository = _runtime_repository(tmp_path)
     repository.initialize_defaults()
 
-    updated = repository.update({"map": {"tiles": "CartoDB Positron"}})
-    assert updated.map.tiles == "CartoDB Positron"
+    updated = repository.update({"map": {"default_basemap_id": "osm_dark"}})
+    assert updated.map.default_basemap_id == "osm_dark"
 
     with pytest.raises(ValueError, match="Unsupported runtime settings in map"):
         repository.update({"map": {"unknown_tiles": "ignored"}})
 
-    assert repository.get_required().map.tiles == "CartoDB Positron"
+    assert repository.get_required().map.default_basemap_id == "osm_dark"
 
 
 ###############################################################################
@@ -590,10 +571,6 @@ def test_agent_execution_vision_policy_defaults_and_round_trip() -> None:
     reloaded = AppSettings.model_validate(payload)
     assert reloaded.agent_execution.vision_policy == "on_failure"
     assert reloaded.agent_execution.vision_max_calls == 4
-
-    server_settings = reloaded.to_server_settings(DatabaseSettings(":memory:"))
-    assert server_settings.agent_execution.vision_policy == "on_failure"
-    assert server_settings.agent_execution.vision_max_calls == 4
 
 
 ###############################################################################
@@ -742,7 +719,7 @@ def test_runtime_settings_api_returns_typed_blocks_and_restart_metadata(
     assert response.status_code == 200
     payload = response.json()
     assert payload["schema_version"] == 1
-    assert payload["chat"]["max_history_messages"] == 24
+    assert payload["overpass"]["default_limit"] == 30
     assert payload["agent_execution"]["max_iterations"] == 40
     assert payload["agent_execution"]["max_discovery_attempts"] == 4
     assert payload["restart_required"] is False
@@ -754,7 +731,7 @@ def test_runtime_settings_api_returns_typed_blocks_and_restart_metadata(
         secret_field in serialized
         for secret_field in ("api_key", "password", "secret", "token")
     )
-    assert repository.get_required().chat.max_history_messages == 24
+    assert repository.get_required().overpass.default_limit == 30
 
 
 ###############################################################################
@@ -763,13 +740,13 @@ def test_runtime_settings_api_merges_partial_blocks_atomically(tmp_path: Path) -
 
     response = client.patch(
         "/api/settings/runtime",
-        json={"chat": {"max_history_messages": 12}},
+        json={"overpass": {"default_limit": 12}},
     )
 
     assert response.status_code == 200
-    assert response.json()["chat"]["max_history_messages"] == 12
+    assert response.json()["overpass"]["default_limit"] == 12
     assert response.json()["restart_required"] is True
-    assert repository.get_required().chat.max_history_messages == 12
+    assert repository.get_required().overpass.default_limit == 12
 
 
 ###############################################################################
@@ -780,7 +757,7 @@ def test_restart_requirement_survives_get_and_clears_when_values_return_to_start
 
     changed = client.patch(
         "/api/settings/runtime",
-        json={"chat": {"max_history_messages": 12}},
+        json={"overpass": {"default_limit": 12}},
     )
     assert changed.status_code == 200
     assert changed.json()["restart_required"] is True
@@ -792,7 +769,7 @@ def test_restart_requirement_survives_get_and_clears_when_values_return_to_start
 
     reverted = client.patch(
         "/api/settings/runtime",
-        json={"chat": {"max_history_messages": 24}},
+        json={"overpass": {"default_limit": 30}},
     )
     assert reverted.status_code == 200
     assert reverted.json()["restart_required"] is False
@@ -813,20 +790,20 @@ def test_runtime_settings_survive_database_reopen_after_patch(tmp_path: Path) ->
 
     response = client.patch(
         "/api/settings/runtime",
-        json={"chat": {"max_history_messages": 31}},
+        json={"overpass": {"default_limit": 31}},
     )
 
     assert response.status_code == 200
-    assert response.json()["chat"]["max_history_messages"] == 31
+    assert response.json()["overpass"]["default_limit"] == 31
     client.close()
     database.engine.dispose()
 
     restarted_database = SQLiteRepository(DatabaseSettings(str(database_path)))
     restarted_repository = RuntimeSettingsRepository(restarted_database)
-    assert restarted_repository.get_required().chat.max_history_messages == 31
+    assert restarted_repository.get_required().overpass.default_limit == 31
     restarted_settings_service = RuntimeSettingsService(restarted_repository)
     restarted_settings = restarted_settings_service.get_settings()
-    assert restarted_settings.chat.max_history_messages == 31
+    assert restarted_settings.overpass.default_limit == 31
     assert restarted_settings.restart_required is False
     restarted_database.engine.dispose()
 
@@ -880,7 +857,7 @@ def test_runtime_settings_api_rejects_unknown_nested_fields(tmp_path: Path) -> N
 
     assert response.status_code == 400
     assert "Unsupported runtime settings in map" in response.json()["detail"]
-    assert repository.get_required().map.tiles == "OpenStreetMap"
+    assert repository.get_required().map.default_basemap_id == "osm_default"
 
 
 ###############################################################################
@@ -893,7 +870,7 @@ def test_runtime_settings_api_rejects_unknown_blocks(tmp_path: Path) -> None:
     )
 
     assert response.status_code == 422
-    assert repository.get_required().map.tiles == "OpenStreetMap"
+    assert repository.get_required().map.default_basemap_id == "osm_default"
 
 
 # --- test_canonical_runtime_contract.py ---

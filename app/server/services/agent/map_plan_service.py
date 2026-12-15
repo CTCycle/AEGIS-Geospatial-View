@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
 from typing import Any, Protocol, cast
 
 from server.common.identifiers import (
@@ -15,6 +16,7 @@ from server.common.identifiers import (
 )
 from server.common.logging_handlers import log_unexpected_failure
 from server.common.typing import json_object
+from server.configurations.settings import MapSettings
 from server.contracts.geospatial import MapSession, OverlayInstance
 from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.evidence import AgentEvidenceEnvelope
@@ -226,8 +228,12 @@ class MapPlanService:
         capability_registry: CapabilityRegistry,
         evidence_repository: EvidenceReader | AgentEvidenceRepository | None = None,
         session_builder: MapSessionBuilder | None = None,
+        default_basemap_id: Callable[[], str] = lambda: (
+            MapSettings().default_basemap_id
+        ),
     ) -> None:
         self.capability_registry = capability_registry
+        self.default_basemap_id = default_basemap_id
         self.evidence_repository = evidence_repository
         self.session_builder = session_builder or MapSessionBuilder(
             capability_registry=capability_registry
@@ -844,28 +850,15 @@ class MapPlanService:
 
     # -------------------------------------------------------------------------
     def _default_basemap_id(self) -> str:
-        try:
-            basemaps = self.capability_registry.list_basemaps()
-        except AttributeError:
-            basemaps = []
-        basemap_ids = {
+        available = {
             str(item.get("id") or "").strip()
-            for item in basemaps
-            if str(item.get("id") or "").strip()
-        }
-        if "osm_default" in basemap_ids:
-            return "osm_default"
-        candidates = [
-            (
-                not bool(json_object(item.get("agenticUse")).get("defaultEnabled")),
-                str(item.get("id") or "").strip(),
-            )
-            for item in basemaps
-            if str(item.get("id") or "").strip()
-        ]
-        if candidates:
-            return min(candidates)[1]
-        return "osm_default"
+            for item in self.capability_registry.list_basemaps()
+        } - {""}
+        preferred = (self.default_basemap_id(), MapSettings().default_basemap_id)
+        return next(
+            (basemap_id for basemap_id in preferred if basemap_id in available),
+            min(available, default=preferred[-1]),
+        )
 
     # -------------------------------------------------------------------------
     def _evidence_for_plan(

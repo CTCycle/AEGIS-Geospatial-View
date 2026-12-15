@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from server.configurations.settings import AgentExecutionSettings
+from server.configurations.settings import AppSettings
 from server.repositories.chat_history import ChatHistoryRepository
 from server.repositories.conversations import ConversationRepository
 from server.repositories.agent_evidence import AgentEvidenceRepository
@@ -51,11 +51,11 @@ def build_chat_runtime(
     database: SQLiteRepository,
     *,
     geospatial_runtime: GeospatialRuntime,
-    application_timezone: str = "UTC",
-    execution_settings: AgentExecutionSettings | None = None,
+    settings: AppSettings,
     render_capture_store: RenderCaptureStore | None = None,
 ) -> ChatRuntime:
     settings_repo = ModelSettingsRepository(database)
+    runtime_settings = RuntimeSettingsRepository(database)
     credentials_repo = geospatial_runtime.credentials_repo
     crypto_service = geospatial_runtime.crypto_service
     history_repository = ChatHistoryRepository(database)
@@ -63,7 +63,7 @@ def build_chat_runtime(
     evidence_repository = AgentEvidenceRepository(database)
     ollama_tool_capability_cache = OllamaToolCapabilityCache()
     llm_transport_policy = LLMTransportPolicy.from_execution_settings(
-        execution_settings
+        settings.agent_execution
     )
     llm_factory = LLMFactory(
         settings_repo=settings_repo,
@@ -111,6 +111,9 @@ def build_chat_runtime(
         geospatial_api_service=geospatial_api_service,
         history_repository=history_repository,
         place_labeler=geospatial_runtime.nominatim_service.reverse_place,
+        default_basemap_id=lambda: (
+            runtime_settings.get_required().map.default_basemap_id
+        ),
     )
     agent_loop = AgentLoop(
         provider_factory=llm_factory,
@@ -122,19 +125,12 @@ def build_chat_runtime(
         tool_executor=ToolExecutor(
             tool_registry=tool_registry,
             policy_engine=policy_engine,
-            timeout_seconds=(
-                execution_settings.tool_execution_seconds
-                if execution_settings is not None
-                else 45.0
-            ),
+            timeout_seconds=settings.agent_execution.tool_execution_seconds,
         ),
         transport_policy=llm_transport_policy,
         capture_store=render_capture_store,
     )
-    agent_turn_runner = AgentTurnRunner(
-        agent_loop=agent_loop,
-        execution_settings=execution_settings,
-    )
+    agent_turn_runner = AgentTurnRunner(agent_loop=agent_loop)
     history_service = ChatHistoryService(history_repository)
     agent_orchestrator = NativeAgentOrchestrator(
         agent_turn_runner=agent_turn_runner,
@@ -143,12 +139,9 @@ def build_chat_runtime(
         conversation_repository=conversation_repository,
         evidence_repository=evidence_repository,
         context_profile_resolver=context_profile_resolver,
-        execution_settings=execution_settings,
-        application_timezone=application_timezone,
-        execution_settings_provider=lambda: AgentExecutionSettings(
-            **RuntimeSettingsRepository(database)
-            .get_required()
-            .agent_execution.model_dump()
+        application_timezone=settings.chat.application_timezone,
+        execution_settings_provider=lambda: (
+            runtime_settings.get_required().agent_execution
         ),
         agent_loop=agent_loop,
     )

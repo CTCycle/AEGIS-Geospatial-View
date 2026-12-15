@@ -164,7 +164,9 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
   private isDestroyed = false;
   private pendingMapSession?: MapSession;
   private committedMapSession?: MapSession;
-  private manualBasemapPreference?: NonNullable<MapSession['basemap']>;
+  // The user's basemap choice, kept until the agent itself moves off the basemap it replaced.
+  private manualBasemapPreference?: { replacedId: string; basemap: NonNullable<MapSession['basemap']> };
+  private serverBasemapId?: string;
   private pendingRenderContext?: {
     runId: string;
     runVersion: number;
@@ -555,6 +557,7 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
     this.contextUsage = undefined;
     this.mapSession = undefined;
     this.manualBasemapPreference = undefined;
+    this.serverBasemapId = undefined;
     this.presentationStatus = undefined;
     this.pendingMapSession = undefined;
     this.committedMapSession = undefined;
@@ -964,6 +967,7 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
     this.contextUsage = undefined;
     this.mapSession = undefined;
     this.manualBasemapPreference = undefined;
+    this.serverBasemapId = undefined;
     this.presentationStatus = undefined;
     this.pendingMapSession = undefined;
     this.committedMapSession = undefined;
@@ -2088,24 +2092,17 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
     if (!mapSession) {
       return;
     }
-    const preferredBasemap = this.manualBasemapPreference;
-    const preserveManualBasemap = preferredBasemap
-      && mapSession.basemap_id === 'osm_default'
-      && preferredBasemap.id !== 'osm_default';
-    if (preferredBasemap && !preserveManualBasemap && mapSession.basemap_id !== preferredBasemap.id) {
-      this.manualBasemapPreference = mapSession.basemap
-        ? {
-          ...mapSession.basemap,
-          id: mapSession.basemap_id,
-          render_status: mapSession.basemap.render_status ?? 'available',
-        }
-        : undefined;
+    this.serverBasemapId = mapSession.basemap_id;
+    const preference = this.manualBasemapPreference;
+    const preserveManualBasemap = preference?.replacedId === mapSession.basemap_id;
+    if (!preserveManualBasemap) {
+      this.manualBasemapPreference = undefined;
     }
-    const effectiveMapSession = preserveManualBasemap
+    const effectiveMapSession = preference && preserveManualBasemap
       ? {
         ...mapSession,
-        basemap_id: preferredBasemap.id,
-        basemap: { ...preferredBasemap },
+        basemap_id: preference.basemap.id,
+        basemap: { ...preference.basemap },
       }
       : mapSession;
     const preserveOverlayPreferences = this.mapSession?.session_id === effectiveMapSession.session_id;
@@ -2519,7 +2516,7 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
       return;
     }
     const render = descriptor.render;
-    this.manualBasemapPreference = {
+    const basemap: NonNullable<MapSession['basemap']> = {
       id: descriptor.id,
       label: descriptor.name,
       provider: descriptor.provider,
@@ -2528,19 +2525,11 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
       attribution: render?.attribution || '',
       render_status: 'available',
     };
-    const next: MapSession = {
-      ...current,
-      basemap_id: descriptor.id,
-      basemap: {
-        id: descriptor.id,
-        label: descriptor.name,
-        provider: descriptor.provider,
-        tile_url: render?.tile_url ?? null,
-        style_url: render?.style_url ?? null,
-        attribution: render?.attribution || '',
-        render_status: 'available',
-      },
+    this.manualBasemapPreference = {
+      replacedId: this.serverBasemapId ?? current.basemap_id,
+      basemap,
     };
+    const next: MapSession = { ...current, basemap_id: descriptor.id, basemap };
     this.pendingMapSession = next;
     this.payload = { map_session: next, compliance_warnings: next.compliance_warnings };
     this.mapRenderState = 'preparing';

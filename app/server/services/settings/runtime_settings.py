@@ -14,6 +14,9 @@ from server.repositories.runtime_settings import (
 class RuntimeSettingsService:
     """Application-facing service for typed runtime settings updates."""
 
+    # Blocks read at the start of every run; the others are wired at startup.
+    LIVE_BLOCKS = frozenset({"agent_execution", "map"})
+
     # -------------------------------------------------------------------------
     def __init__(self, repository: RuntimeSettingsRepository) -> None:
         self.repository = repository
@@ -53,7 +56,7 @@ class RuntimeSettingsService:
     def _restart_required(self, settings: AppSettings) -> bool:
         current_payload = settings.runtime_payload()
         return any(
-            block != "agent_execution" and current_payload[block] != startup_value
+            block not in self.LIVE_BLOCKS and current_payload[block] != startup_value
             for block, startup_value in self._startup_payload.items()
         )
 

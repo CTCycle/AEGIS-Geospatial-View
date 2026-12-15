@@ -319,22 +319,11 @@
         <section class="settings-section" (input)="onRuntimeSettingChanged()" (change)="onRuntimeSettingChanged()">
           <header class="settings-section__header">
             <h2 id="application-settings-heading">Application</h2>
-            <p>Conversation history and time zone.</p>
+            <p>Time zone used to read dates in your requests.</p>
           </header>
           <div class="settings-row">
-            <header class="settings-row__label"><h3>Conversation</h3></header>
+            <header class="settings-row__label"><h3>Time zone</h3></header>
             <div class="settings-row__body runtime-settings__fields">
-              <label>Maximum history messages
-                <input class="settings-control" type="number" min="1" max="500" required
-                  [attr.aria-invalid]="historyLimitInvalid ? 'true' : null"
-                  [attr.aria-describedby]="historyLimitInvalid ? 'history-limit-error' : null"
-                  [(ngModel)]="runtimeSettingsDraft.chat.max_history_messages" />
-              </label>
-              @if (historyLimitInvalid) {
-                <p id="history-limit-error" class="settings-inline-status settings-inline-status--error" role="alert">
-                  Enter a whole number from 1 to 500.
-                </p>
-              }
               <label>Application timezone
                 <input id="application-timezone" class="settings-control" type="text"
                   [attr.aria-invalid]="runtimeSettingsFieldError('chat.application_timezone') ? 'true' : null"
@@ -357,19 +346,17 @@
         <section class="settings-section" (input)="onRuntimeSettingChanged()" (change)="onRuntimeSettingChanged()">
           <header class="settings-section__header">
             <h2 id="map-search-settings-heading">Map &amp; Search</h2>
-            <p>Map defaults, location search, and coordinate bounds.</p>
+            <p>Default basemap and location search.</p>
           </header>
           <div class="settings-row">
             <header class="settings-row__label"><h3>Map defaults</h3></header>
             <div class="settings-row__body runtime-settings__fields">
-              <label>Default map size (m)
-                <input class="settings-control" type="number" min="1" [(ngModel)]="runtimeSettingsDraft.map.default_size_m" />
-              </label>
-              <label>Render delay (seconds)
-                <input class="settings-control" type="number" min="0" step="0.1" [(ngModel)]="runtimeSettingsDraft.map.render_delay_s" />
-              </label>
-              <label>Tile source
-                <input class="settings-control" type="text" [(ngModel)]="runtimeSettingsDraft.map.tiles" />
+              <label>Default basemap
+                <select class="settings-control" [(ngModel)]="runtimeSettingsDraft.map.default_basemap_id">
+                  @for (basemap of defaultBasemapOptions; track basemap.id) {
+                    <option [value]="basemap.id">{{ basemap.name }}</option>
+                  }
+                </select>
               </label>
             </div>
           </div>
@@ -384,29 +371,6 @@
               </label>
               <label>Request timeout (seconds)
                 <input class="settings-control" type="number" min="1" step="0.1" [(ngModel)]="runtimeSettingsDraft.nominatim.timeout" />
-              </label>
-            </div>
-          </div>
-          <div class="settings-row">
-            <header class="settings-row__label"><h3>Geospatial bounds</h3></header>
-            <div class="settings-row__body runtime-settings__fields">
-              <label>Minimum timeline year
-                <input class="settings-control" type="number" min="1" [(ngModel)]="runtimeSettingsDraft.geospatial.min_timeline_year" />
-              </label>
-              <label>Minimum latitude
-                <input class="settings-control" type="number" min="-90" max="90" step="0.01" [(ngModel)]="runtimeSettingsDraft.geospatial.min_lat" />
-              </label>
-              <label>Maximum latitude
-                <input class="settings-control" type="number" min="-90" max="90" step="0.01" [(ngModel)]="runtimeSettingsDraft.geospatial.max_lat" />
-              </label>
-              <label>Minimum longitude
-                <input class="settings-control" type="number" min="-180" max="180" step="0.01" [(ngModel)]="runtimeSettingsDraft.geospatial.min_lon" />
-              </label>
-              <label>Maximum longitude
-                <input class="settings-control" type="number" min="-180" max="180" step="0.01" [(ngModel)]="runtimeSettingsDraft.geospatial.max_lon" />
-              </label>
-              <label>Maximum Mercator extent
-                <input class="settings-control" type="number" min="1" [(ngModel)]="runtimeSettingsDraft.geospatial.max_mercator_extent" />
               </label>
             </div>
           </div>
@@ -488,9 +452,6 @@
               <label>Minimum call interval (seconds)
                 <input class="settings-control" type="number" min="0.05" step="0.05" [(ngModel)]="runtimeSettingsDraft.rainviewer.min_call_interval_s" />
               </label>
-              <label>Tile color scheme
-                <input class="settings-control" type="number" min="0" max="6" [(ngModel)]="runtimeSettingsDraft.rainviewer.tile_color_scheme" />
-              </label>
               <label class="settings-checkbox">Smooth tiles
                 <input type="checkbox" [ngModel]="runtimeSettingsDraft.rainviewer.tile_smooth === 1" (ngModelChange)="runtimeSettingsDraft.rainviewer.tile_smooth = $event ? 1 : 0" />
               </label>
@@ -500,69 +461,13 @@
             </div>
           </div>
           <div class="settings-row">
-            <header class="settings-row__label"><h3>GIBS layer mappings</h3></header>
-            <div class="settings-row__body runtime-settings__mapping-list">
-              <label>WMS EPSG:3857
-                <input class="settings-control" type="url" [(ngModel)]="runtimeSettingsDraft.gibs.wms_base_endpoints['EPSG:3857']" />
-              </label>
-              <label>WMS EPSG:4326
-                <input class="settings-control" type="url" [(ngModel)]="runtimeSettingsDraft.gibs.wms_base_endpoints['EPSG:4326']" />
-              </label>
-              <label>WMTS EPSG:4326 capabilities
-                <input class="settings-control" type="url" [(ngModel)]="runtimeSettingsDraft.gibs.capabilities_endpoints['EPSG:4326']" />
-              </label>
-              <label>WMTS EPSG:3857 capabilities
-                <input class="settings-control" type="url" [(ngModel)]="runtimeSettingsDraft.gibs.capabilities_endpoints['EPSG:3857']" />
-              </label>
-              <label>WMTS EPSG:3413 capabilities
-                <input class="settings-control" type="url" [(ngModel)]="runtimeSettingsDraft.gibs.capabilities_endpoints['EPSG:3413']" />
-              </label>
-              <label>WMTS EPSG:3031 capabilities
-                <input class="settings-control" type="url" [(ngModel)]="runtimeSettingsDraft.gibs.capabilities_endpoints['EPSG:3031']" />
-              </label>
-              <label>OWS namespace
-                <input class="settings-control" type="url" [(ngModel)]="runtimeSettingsDraft.gibs.ows_namespaces.ows" />
-              </label>
-            </div>
-          </div>
-          <div class="settings-row">
-            <header class="settings-row__label"><h3>GIBS requests and imagery</h3></header>
+            <header class="settings-row__label"><h3>NASA GIBS</h3></header>
             <div class="settings-row__body runtime-settings__fields">
-              <label>GIBS user agent
-                <input class="settings-control" type="text" [(ngModel)]="runtimeSettingsDraft.gibs.user_agent" />
-              </label>
-              <label>GIBS request timeout (seconds)
+              <label>Timeout (seconds)
                 <input class="settings-control" type="number" min="1" step="0.1" [(ngModel)]="runtimeSettingsDraft.gibs.timeout" />
               </label>
               <label>Capabilities cache TTL (seconds)
                 <input class="settings-control" type="number" min="60" [(ngModel)]="runtimeSettingsDraft.gibs.capabilities_ttl_s" />
-              </label>
-              <label>Maximum cached entries
-                <input class="settings-control" type="number" min="1" [(ngModel)]="runtimeSettingsDraft.gibs.max_cache_entries" />
-              </label>
-              <label>Bounding-box precision
-                <input class="settings-control" type="number" min="0" [(ngModel)]="runtimeSettingsDraft.gibs.bbox_precision" />
-              </label>
-              <label>Retry backoff (seconds)
-                <input class="settings-control" type="number" min="0.1" step="0.1" [(ngModel)]="runtimeSettingsDraft.gibs.retry_backoff_s" />
-              </label>
-              <label>Minimum visual radius (m)
-                <input class="settings-control" type="number" min="1000" [(ngModel)]="runtimeSettingsDraft.gibs.min_visual_radius_m" />
-              </label>
-              <label>Image width
-                <input class="settings-control" type="number" min="256" [(ngModel)]="runtimeSettingsDraft.gibs.image_width" />
-              </label>
-              <label>Image height
-                <input class="settings-control" type="number" min="256" [(ngModel)]="runtimeSettingsDraft.gibs.image_height" />
-              </label>
-              <label>Default layer
-                <input class="settings-control" type="text" [(ngModel)]="runtimeSettingsDraft.gibs.default_layer" />
-              </label>
-              <label>Layer sync user agent
-                <input class="settings-control" type="text" [(ngModel)]="runtimeSettingsDraft.gibs.layer_sync_user_agent" />
-              </label>
-              <label>Layer sync timeout (seconds)
-                <input class="settings-control" type="number" min="1" [(ngModel)]="runtimeSettingsDraft.gibs.layer_sync_timeout" />
               </label>
             </div>
           </div>

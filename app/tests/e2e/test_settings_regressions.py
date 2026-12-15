@@ -1067,20 +1067,22 @@ def test_settings_sections_preserve_drafts_autosave_and_return(
     expect(page.get_by_role("heading", name="Database", exact=True)).to_be_visible()
 
     page.get_by_role("button", name="Application", exact=True).click()
-    history_limit = page.get_by_label("Maximum history messages")
+    timezone = page.get_by_label("Application timezone")
     with page.expect_response(
         lambda response: (
             response.request.method == "PATCH"
             and response.url.endswith("/settings/runtime")
         )
     ) as patch_response:
-        history_limit.fill("23")
+        timezone.fill("Europe/Rome")
         page.get_by_role("button", name="Data Sources", exact=True).click()
     assert patch_response.value.ok, patch_response.value.status
-    assert captured_runtime_patches[-1]["chat"]["max_history_messages"] == 23
+    assert captured_runtime_patches[-1]["chat"] == {
+        "application_timezone": "Europe/Rome"
+    }
     page.get_by_role("button", name="Application", exact=True).click()
-    history_limit = page.get_by_label("Maximum history messages")
-    expect(history_limit).to_have_value("23")
+    timezone = page.get_by_label("Application timezone")
+    expect(timezone).to_have_value("Europe/Rome")
     page.screenshot(
         path=str(screenshot_dir / "application-autosaved.png"), full_page=True
     )
@@ -1089,8 +1091,8 @@ def test_settings_sections_preserve_drafts_autosave_and_return(
     expect(page.get_by_label("Chat message")).to_be_visible(timeout=15000)
     page.get_by_role("link", name="Settings", exact=True).click()
     page.get_by_role("button", name="Application", exact=True).click()
-    history_limit = page.get_by_label("Maximum history messages")
-    expect(history_limit).to_have_value("23")
+    timezone = page.get_by_label("Application timezone")
+    expect(timezone).to_have_value("Europe/Rome")
     page.screenshot(
         path=str(screenshot_dir / "application-saved-after-return.png"), full_page=True
     )

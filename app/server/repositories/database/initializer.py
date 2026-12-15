@@ -37,7 +37,7 @@ def initialize_database(
     def seed_required_data() -> None:
         seed_credential_encryption_material(database)
         ModelSettingsRepository(database).seed_required()
-        RuntimeSettingsRepository(database).seed_required()
+        RuntimeSettingsRepository(database).initialize_defaults()
         if on_ready is not None:
             on_ready()
 

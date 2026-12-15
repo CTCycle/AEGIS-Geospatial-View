@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Mapping
 from dataclasses import dataclass, field
-from dataclasses import asdict
 from copy import copy
 from datetime import UTC, datetime
 from typing import Any, Callable, Literal, cast
@@ -68,7 +67,7 @@ class AgentTurnRequest:
     provider: str
     model: str
     budget: AgentExecutionBudget
-    execution_settings: AgentExecutionSettings | None = None
+    execution_settings: AgentExecutionSettings = AgentExecutionSettings()
     messages: list[dict[str, Any]] = field(
         default_factory=lambda: list[dict[str, Any]]()
     )
@@ -97,11 +96,8 @@ class AgentTurnRunner:
     """Run one typed native turn and build a bounded public result."""
 
     # -------------------------------------------------------------------------
-    def __init__(
-        self, *, agent_loop: AgentLoop, execution_settings: Any = None
-    ) -> None:
+    def __init__(self, *, agent_loop: AgentLoop) -> None:
         self.agent_loop = agent_loop
-        self.execution_settings = execution_settings
 
     # -------------------------------------------------------------------------
     async def run(self, request: AgentTurnRequest) -> AgentTurnResponse:
@@ -132,35 +128,28 @@ class AgentTurnRunner:
                 run_version=request.run_version,
                 conversation_revision=request.conversation_revision,
             )
-        configured = request.execution_settings or self.execution_settings
-        if state.execution_policy:
-            configured = AgentExecutionSettings(**state.execution_policy)
-        elif isinstance(configured, AgentExecutionSettings):
-            state.execution_policy = asdict(configured)
+        # A resumed run keeps the limits it started with.
+        configured = (
+            AgentExecutionSettings(**state.execution_policy)
+            if state.execution_policy
+            else request.execution_settings
+        )
+        state.execution_policy = configured.model_dump()
         # Policy holders are request-scoped; handlers and registries stay shared.
         scoped_loop = copy(self.agent_loop)
-        if isinstance(configured, AgentExecutionSettings):
-            scoped_loop.transport_policy = LLMTransportPolicy.from_execution_settings(
-                configured
-            )
-            scoped_loop.tool_executor = copy(self.agent_loop.tool_executor)
-            scoped_loop.tool_executor.timeout_seconds = (
-                configured.tool_execution_seconds
-            )
-            if isinstance(self.agent_loop.provider_factory, LLMFactory):
-                scoped_loop.provider_factory = copy(self.agent_loop.provider_factory)
-                scoped_loop.provider_factory.transport_policy = (
-                    scoped_loop.transport_policy
-                )
-        provider_policy = (
-            ProviderExecutionPolicy(
-                timeout_seconds=configured.provider_request_seconds,
-                max_attempts=configured.provider_max_attempts,
-                retry_backoff_base_seconds=configured.retry_backoff_base_seconds,
-                retry_backoff_max_seconds=configured.retry_backoff_max_seconds,
-            )
-            if isinstance(configured, AgentExecutionSettings)
-            else None
+        scoped_loop.transport_policy = LLMTransportPolicy.from_execution_settings(
+            configured
+        )
+        scoped_loop.tool_executor = copy(self.agent_loop.tool_executor)
+        scoped_loop.tool_executor.timeout_seconds = configured.tool_execution_seconds
+        if isinstance(self.agent_loop.provider_factory, LLMFactory):
+            scoped_loop.provider_factory = copy(self.agent_loop.provider_factory)
+            scoped_loop.provider_factory.transport_policy = scoped_loop.transport_policy
+        provider_policy = ProviderExecutionPolicy(
+            timeout_seconds=configured.provider_request_seconds,
+            max_attempts=configured.provider_max_attempts,
+            retry_backoff_base_seconds=configured.retry_backoff_base_seconds,
+            retry_backoff_max_seconds=configured.retry_backoff_max_seconds,
         )
         with provider_execution_scope(provider_policy):
             outcome = await scoped_loop.run(
@@ -175,51 +164,27 @@ class AgentTurnRunner:
                         if request.context_package is not None
                         else {}
                     ),
-                    max_model_call_seconds=_setting(
-                        configured, "native_model_call_seconds"
-                    ),
-                    max_iterations=_setting(configured, "max_iterations"),
-                    max_model_calls=_setting(configured, "complex_max_model_calls"),
-                    max_tool_calls=_setting(configured, "complex_max_tool_calls"),
-                    max_state_transitions=_setting(
-                        configured, "complex_max_state_transitions"
-                    ),
-                    simple_max_model_calls=_setting(
-                        configured, "simple_max_model_calls"
-                    ),
-                    simple_max_tool_calls=_setting(configured, "simple_max_tool_calls"),
-                    simple_max_state_transitions=_setting(
-                        configured, "simple_max_state_transitions"
-                    ),
-                    max_parallel_tool_calls=_setting(
-                        configured, "max_parallel_tool_calls"
-                    ),
-                    max_consecutive_tool_failures=_setting(
-                        configured, "max_consecutive_tool_failures"
-                    ),
-                    max_same_failed_fingerprint=_setting(
-                        configured, "max_same_failed_fingerprint"
-                    ),
-                    max_route_corrections=_setting(configured, "max_route_corrections"),
-                    max_validation_corrections=_setting(
-                        configured, "max_validation_corrections"
-                    ),
-                    max_discovery_attempts=_setting(
-                        configured, "max_discovery_attempts"
-                    ),
-                    max_tool_result_chars=_setting(configured, "max_tool_result_chars"),
-                    max_no_progress_corrections=_setting(
-                        configured, "max_no_progress_corrections"
-                    ),
-                    max_unproductive_steps=_setting(
-                        configured, "max_unproductive_steps"
-                    ),
-                    max_render_attempts=_setting(configured, "max_render_attempts"),
-                    vision_policy=str(
-                        getattr(configured, "vision_policy", None) or "disabled"
-                    ),
-                    vision_max_calls=int(_setting(configured, "vision_max_calls")),
-                    max_output_tokens=int(_setting(configured, "max_output_tokens")),
+                    max_model_call_seconds=configured.native_model_call_seconds,
+                    max_iterations=configured.max_iterations,
+                    max_model_calls=configured.complex_max_model_calls,
+                    max_tool_calls=configured.complex_max_tool_calls,
+                    max_state_transitions=configured.complex_max_state_transitions,
+                    simple_max_model_calls=configured.simple_max_model_calls,
+                    simple_max_tool_calls=configured.simple_max_tool_calls,
+                    simple_max_state_transitions=configured.simple_max_state_transitions,
+                    max_parallel_tool_calls=configured.max_parallel_tool_calls,
+                    max_consecutive_tool_failures=configured.max_consecutive_tool_failures,
+                    max_same_failed_fingerprint=configured.max_same_failed_fingerprint,
+                    max_route_corrections=configured.max_route_corrections,
+                    max_validation_corrections=configured.max_validation_corrections,
+                    max_discovery_attempts=configured.max_discovery_attempts,
+                    max_tool_result_chars=configured.max_tool_result_chars,
+                    max_no_progress_corrections=configured.max_no_progress_corrections,
+                    max_unproductive_steps=configured.max_unproductive_steps,
+                    max_render_attempts=configured.max_render_attempts,
+                    vision_policy=configured.vision_policy,
+                    vision_max_calls=configured.vision_max_calls,
+                    max_output_tokens=configured.max_output_tokens,
                     context_usage_callback=request.context_usage_callback,
                     trace_callback=request.trace_callback,
                     checkpoint_callback=request.checkpoint_callback,
@@ -483,17 +448,6 @@ def _response_failure_category(value: str | None) -> FailureCategory | None:
     }:
         return cast(FailureCategory, value)
     return None
-
-
-###############################################################################
-def _setting(settings: Any, name: str) -> Any:
-    default = getattr(AgentExecutionSettings(), name)
-    value = getattr(settings, name, default) if settings is not None else default
-    return (
-        value
-        if isinstance(value, (int, float)) and not isinstance(value, bool)
-        else default
-    )
 
 
 __all__ = ["AgentResponseBuilder", "AgentTurnRequest", "AgentTurnRunner"]

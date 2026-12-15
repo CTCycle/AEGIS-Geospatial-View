@@ -23,7 +23,7 @@ from server.common.constants import (
     NOMINATIM_SEARCH_PATH,
 )
 from server.common.logger import logger
-from server.configurations.settings import JsonNominatimSettings, NominatimSettings
+from server.configurations.settings import NominatimSettings
 
 
 ###############################################################################
@@ -80,9 +80,7 @@ class NominatimService:
         *,
         settings: NominatimSettings | None = None,
     ) -> None:
-        configured = settings or NominatimSettings(
-            **JsonNominatimSettings().model_dump()
-        )
+        configured = settings or NominatimSettings()
         self.base_url = configured.base_url
         self.user_agent = user_agent or configured.user_agent
         default_timeout = configured.timeout

@@ -1018,23 +1018,11 @@ export interface RuntimeNominatimSettings {
   timeout: number;
 }
 
-export interface RuntimeGeospatialSettings {
-  min_timeline_year: number;
-  max_lat: number;
-  min_lat: number;
-  max_lon: number;
-  min_lon: number;
-  max_mercator_extent: number;
-}
-
 export interface RuntimeMapSettings {
-  default_size_m: number;
-  render_delay_s: number;
-  tiles: string;
+  default_basemap_id: string;
 }
 
 export interface RuntimeChatSettings {
-  max_history_messages: number;
   application_timezone: string;
 }
 
@@ -1063,27 +1051,13 @@ export interface RuntimeRainViewerSettings {
   timeout: number;
   cache_ttl_s: number;
   min_call_interval_s: number;
-  tile_color_scheme: number;
   tile_smooth: number;
   tile_snow: number;
 }
 
 export interface RuntimeGibsSettings {
-  user_agent: string;
   timeout: number;
   capabilities_ttl_s: number;
-  max_cache_entries: number;
-  bbox_precision: number;
-  wms_base_endpoints: Record<string, string>;
-  retry_backoff_s: number;
-  min_visual_radius_m: number;
-  image_width: number;
-  image_height: number;
-  default_layer: string;
-  capabilities_endpoints: Record<string, string>;
-  ows_namespaces: Record<string, string>;
-  layer_sync_user_agent: string;
-  layer_sync_timeout: number;
 }
 
 export interface RuntimeAgentExecutionSettings {
@@ -1136,7 +1110,6 @@ export const VISION_POLICY_VALUES: readonly VisionPolicy[] = [
 export interface RuntimeSettingsResponse {
   schema_version: number;
   nominatim: RuntimeNominatimSettings;
-  geospatial: RuntimeGeospatialSettings;
   map: RuntimeMapSettings;
   chat: RuntimeChatSettings;
   openmeteo: RuntimeOpenMeteoSettings;
@@ -1150,7 +1123,6 @@ export interface RuntimeSettingsResponse {
 
 export interface RuntimeSettingsUpdateRequest {
   nominatim?: Partial<RuntimeNominatimSettings>;
-  geospatial?: Partial<RuntimeGeospatialSettings>;
   map?: Partial<RuntimeMapSettings>;
   chat?: Partial<RuntimeChatSettings>;
   openmeteo?: Partial<RuntimeOpenMeteoSettings>;

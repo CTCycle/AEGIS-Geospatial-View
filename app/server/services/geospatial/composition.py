@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
+from server.configurations.settings import AppSettings
 from server.repositories.credential_material import (
     CredentialEncryptionMaterialRepository,
 )
@@ -23,6 +23,7 @@ from server.services.geospatial.provider_registry import (
     ProviderRegistry,
 )
 from server.services.geospatial.runtime_registry import RuntimeRegistry
+from server.services.geospatial.providers.nasa_gibs import NASAGIBSProvider
 from server.services.geospatial.providers.nominatim import NominatimProvider
 from server.services.geospatial.providers.openmeteo import OpenMeteoProvider
 from server.services.geospatial.providers.overpass import OverpassProvider
@@ -30,6 +31,7 @@ from server.services.geospatial.providers.rainviewer import RainViewerProvider
 from server.services.geospatial.rainviewer import RainViewerService
 from server.services.cryptography import CredentialEncryptionService
 
+# The USGS dated-range catalog query routinely takes 10-40 s upstream.
 USGS_CATALOG_DEADLINE_SECONDS = 40.0
 
 
@@ -52,52 +54,24 @@ class GeospatialRuntime:
 
 
 ###############################################################################
-def build_provider_execution_policy(
-    settings: Any | None = None,
-) -> ProviderExecutionPolicy:
+def build_provider_execution_policy(settings: AppSettings) -> ProviderExecutionPolicy:
     """Build the sole provider transport policy from application settings."""
 
-    agent_settings = getattr(settings, "agent_execution", None)
-    source_timeout_names = {
-        "nominatim": "nominatim",
-        "openmeteo": "openmeteo",
-        "overpass": "overpass",
-        "rainviewer": "rainviewer",
-    }
-    provider_timeouts: dict[str, float] = {}
-    for provider_id, settings_name in source_timeout_names.items():
-        source_settings = getattr(settings, settings_name, None)
-        timeout = getattr(source_settings, "timeout", None)
-        if isinstance(timeout, (int, float)) and timeout > 0:
-            provider_timeouts[provider_id] = float(timeout)
-    # The USGS dated-range catalog query routinely takes 10-40 s upstream.
-    provider_timeouts["usgs"] = USGS_CATALOG_DEADLINE_SECONDS
-    provider_timeouts["emsc"] = USGS_CATALOG_DEADLINE_SECONDS
-    gibs_settings = getattr(settings, "gibs", None)
-    gibs_timeouts = [
-        getattr(gibs_settings, "timeout", None),
-        getattr(gibs_settings, "layer_sync_timeout", None),
-    ]
-    valid_gibs_timeouts = [
-        float(value)
-        for value in gibs_timeouts
-        if isinstance(value, (int, float)) and value > 0
-    ]
-    if valid_gibs_timeouts:
-        provider_timeouts["gibs"] = max(valid_gibs_timeouts)
-
+    execution = settings.agent_execution
     return ProviderExecutionPolicy(
-        timeout_seconds=float(
-            getattr(agent_settings, "provider_request_seconds", 10.0)
-        ),
-        provider_timeout_seconds=provider_timeouts,
-        max_attempts=int(getattr(agent_settings, "provider_max_attempts", 2)),
-        retry_backoff_base_seconds=float(
-            getattr(agent_settings, "retry_backoff_base_seconds", 0.25)
-        ),
-        retry_backoff_max_seconds=float(
-            getattr(agent_settings, "retry_backoff_max_seconds", 2.0)
-        ),
+        timeout_seconds=execution.provider_request_seconds,
+        provider_timeout_seconds={
+            "nominatim": settings.nominatim.timeout,
+            "openmeteo": settings.openmeteo.timeout,
+            "overpass": settings.overpass.timeout,
+            "rainviewer": settings.rainviewer.timeout,
+            "gibs": settings.gibs.timeout,
+            "usgs": USGS_CATALOG_DEADLINE_SECONDS,
+            "emsc": USGS_CATALOG_DEADLINE_SECONDS,
+        },
+        max_attempts=execution.provider_max_attempts,
+        retry_backoff_base_seconds=execution.retry_backoff_base_seconds,
+        retry_backoff_max_seconds=execution.retry_backoff_max_seconds,
     )
 
 
@@ -105,7 +79,7 @@ def build_provider_execution_policy(
 def build_geospatial_runtime(
     database: SQLiteRepository,
     *,
-    settings: Any | None = None,
+    settings: AppSettings,
 ) -> GeospatialRuntime:
     manifest_loader = GeospatialManifestLoader()
     catalog_snapshot = GeospatialManifestSnapshot.from_payload(
@@ -129,17 +103,18 @@ def build_geospatial_runtime(
         capability_registry=capability_registry,
         runtime_registry=runtime_registry,
     )
-    nominatim_service = NominatimService(settings=getattr(settings, "nominatim", None))
-    openmeteo_service = OpenMeteoService(settings=getattr(settings, "openmeteo", None))
-    overpass_service = OverpassService(settings=getattr(settings, "overpass", None))
-    rainviewer_service = RainViewerService(
-        settings=getattr(settings, "rainviewer", None)
-    )
+    nominatim_service = NominatimService(settings=settings.nominatim)
+    openmeteo_service = OpenMeteoService(settings=settings.openmeteo)
+    overpass_service = OverpassService(settings=settings.overpass)
+    rainviewer_service = RainViewerService(settings=settings.rainviewer)
     provider_factories = dict(PROVIDER_FACTORIES)
     provider_factories.update(
         {
             "nominatim": lambda _credential: NominatimProvider(
-                settings=getattr(settings, "nominatim", None)
+                settings=settings.nominatim
+            ),
+            "gibs": lambda _credential: NASAGIBSProvider(
+                cache_ttl_seconds=settings.gibs.capabilities_ttl_s
             ),
             "openmeteo": lambda _credential: OpenMeteoProvider(
                 service=openmeteo_service

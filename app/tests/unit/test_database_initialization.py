@@ -12,6 +12,7 @@ from server.configurations import (
     DatabaseSettings,
     environment,
 )
+from alembic import command
 from filelock import Timeout
 from sqlalchemy import inspect, text
 from server.repositories.database import migration_runner
@@ -28,7 +29,9 @@ from server.repositories.schemas.models import (
     ConversationRecord,
     ModelProviderSettingsRecord,
 )
+from server.configurations.settings import AppSettings
 from server.repositories.model_settings import ModelSettingsRepository
+from server.repositories.runtime_settings import RuntimeSettingsRepository
 from server.services.catalog.startup import seed_reference_catalog
 from fastapi.testclient import TestClient
 from server.repositories.database.engine import configure_sqlite_connection
@@ -247,6 +250,60 @@ def test_populated_unversioned_sqlite_database_is_rejected_without_stamping(
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("stored_gibs", "expected_gibs"),
+    [
+        (
+            {"timeout": 20.0, "layer_sync_timeout": 30.0, "capabilities_ttl_s": 21600},
+            {"timeout": 30.0, "capabilities_ttl_s": 3600},
+        ),
+        (
+            {"timeout": 45.0, "layer_sync_timeout": 30.0, "capabilities_ttl_s": 7200},
+            {"timeout": 45.0, "capabilities_ttl_s": 7200},
+        ),
+    ],
+)
+def test_upgrade_keeps_effective_settings_and_drops_the_inert_ones(
+    tmp_path: Path, stored_gibs: dict, expected_gibs: dict
+) -> None:
+    settings = _settings(tmp_path / "database.db")
+    repository = SQLiteRepository(settings)
+    config = migration_runner._alembic_config()
+    with repository.engine.connect() as connection:
+        migration_runner._run_alembic_command(
+            config, connection, lambda cfg: command.upgrade(cfg, "202608200001")
+        )
+    payload = AppSettings().runtime_payload()
+    payload["geospatial"] = {"min_timeline_year": 1900}
+    payload["map"] = {"default_size_m": 500.0, "tiles": "OpenStreetMap"}
+    payload["chat"] = {
+        "max_history_messages": 24,
+        "application_timezone": "Europe/Rome",
+    }
+    payload["rainviewer"] |= {"tile_color_scheme": 2, "tile_smooth": 0}
+    payload["gibs"] = {
+        "user_agent": "AEGIS-GIBS/1.0",
+        "image_width": 1024,
+        **stored_gibs,
+    }
+    payload["agent_execution"]["max_unproductive_steps"] = 9
+    with repository.session() as session:
+        session.add(ApplicationRuntimeSettingsRecord(id=1, payload_json=payload))
+        session.commit()
+
+    result = _initialize(repository)
+
+    assert result.migrations_applied
+    upgraded = RuntimeSettingsRepository(repository).get_required()
+    assert upgraded.map.default_basemap_id == "osm_default"
+    assert upgraded.chat.application_timezone == "Europe/Rome"
+    assert upgraded.rainviewer.tile_smooth == 0
+    assert upgraded.gibs.model_dump() == expected_gibs
+    assert upgraded.agent_execution.max_unproductive_steps == 9
+    repository.engine.dispose()
+
+
+###############################################################################
 def test_unknown_revision_is_rejected_and_original_file_is_restored(
     tmp_path: Path,
 ) -> None:
@@ -382,7 +439,7 @@ def test_application_starts_against_isolated_sqlite_database(
             "SELECT COUNT(*) FROM reference_countries"
         ).fetchone()
 
-        assert version == ("202608200001",)
+        assert version == ("202612150001",)
     assert credential_count == (1,)
     assert reference_count is not None and reference_count[0] > 0
 
@@ -475,7 +532,7 @@ def test_database_switch_keeps_each_database_settings_independent_and_survives_r
             assert (
                 client.patch(
                     "/api/settings/runtime",
-                    json={"chat": {"max_history_messages": 18}},
+                    json={"overpass": {"default_limit": 18}},
                 ).status_code
                 == 200
             )
@@ -492,15 +549,13 @@ def test_database_switch_keeps_each_database_settings_independent_and_survives_r
             switched = client.put("/api/settings/database", json=target)
             assert switched.status_code == 200
             assert (
-                client.get("/api/settings/runtime").json()["chat"][
-                    "max_history_messages"
-                ]
-                == 24
+                client.get("/api/settings/runtime").json()["overpass"]["default_limit"]
+                == 30
             )
             assert (
                 client.patch(
                     "/api/settings/runtime",
-                    json={"chat": {"max_history_messages": 8}},
+                    json={"overpass": {"default_limit": 8}},
                 ).status_code
                 == 200
             )
@@ -514,9 +569,7 @@ def test_database_switch_keeps_each_database_settings_independent_and_survives_r
             )
             assert switched_back.status_code == 200
             assert (
-                client.get("/api/settings/runtime").json()["chat"][
-                    "max_history_messages"
-                ]
+                client.get("/api/settings/runtime").json()["overpass"]["default_limit"]
                 == 18
             )
     finally:
@@ -527,8 +580,8 @@ def test_database_switch_keeps_each_database_settings_independent_and_survives_r
             "database_path"
         ] == str(data_dir / "database.db")
         assert (
-            restarted_client.get("/api/settings/runtime").json()["chat"][
-                "max_history_messages"
+            restarted_client.get("/api/settings/runtime").json()["overpass"][
+                "default_limit"
             ]
             == 18
         )

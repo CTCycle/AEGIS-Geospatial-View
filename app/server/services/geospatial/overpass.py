@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from server.configurations.settings import JsonOverpassSettings, OverpassSettings
+from server.configurations.settings import OverpassSettings
 from server.services.geospatial.providers.base import (
     ProviderError,
     ProviderInvalidQueryError,
@@ -172,13 +172,13 @@ class OverpassService:
         default_radius_m: float | None = None,
         default_limit: int | None = None,
     ) -> None:
-        configured = settings or OverpassSettings(**JsonOverpassSettings().model_dump())
+        configured = settings or OverpassSettings()
         self.base_url = base_url or configured.base_url
         # An explicit endpoint means that endpoint only, unless mirrors are named.
         mirrors = (
             fallback_urls
             if fallback_urls is not None
-            else (() if base_url else tuple(configured.fallback_urls))
+            else (() if base_url else configured.fallback_urls)
         )
         self.endpoints = tuple(
             dict.fromkeys([self.base_url, *(url for url in mirrors if url)])
@@ -573,7 +573,7 @@ class OverpassService:
             except (URLError, TimeoutError, OSError) as exc:
                 last_error = OverpassRequestError(f"Overpass request failed: {exc}")
                 continue
-            except (UnicodeDecodeError, json.JSONDecodeError):
+            except UnicodeDecodeError, json.JSONDecodeError:
                 last_error = OverpassRequestError(
                     "Overpass response was not valid JSON."
                 )
