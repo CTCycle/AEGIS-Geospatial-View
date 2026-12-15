@@ -1706,7 +1706,10 @@ class AgentLoop:
             and (label := str(instance.label or instance.capability_id).strip())
         ]
         marked = AgentLoop._marked_place_names(session)
-        if marked:
+        if marked and (
+            len(layers) == 1
+            or (state.route and is_mark_locations_operation(state.route.operation))
+        ):
             # A marking turn keeps the shown place; name what was added to it.
             text = f"Marked {len(marked)} place{'s' if len(marked) != 1 else ''} on the map: "
             return text + ", ".join(marked) + "."
