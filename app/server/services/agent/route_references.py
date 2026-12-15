@@ -47,6 +47,14 @@ def route_reference_kind(target: str, state: "AgentRunState") -> RouteReferenceK
         spells_layer(target, session) or _LAYER_PHRASE.search(target)
     ):
         return "layer"
+    if state.render_verified and any(
+        result.tool_name == "apply_map_plan"
+        and result.status == "success"
+        and isinstance(result.data, dict)
+        and target in result.data.get("layer_targets", [])
+        for result in state.tool_results
+    ):
+        return "layer"
     folded = target.strip().casefold()
     if folded in {str(ref).casefold() for ref in state.evidence_refs}:
         return "evidence"

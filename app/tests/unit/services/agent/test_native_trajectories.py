@@ -30,6 +30,7 @@ from server.services.agent.tool_executor import ToolExecutor
 from server.services.agent.tool_registry import (
     ToolRegistry,
     route_target_location_available,
+    unresolved_route_targets,
     _data_obligation_unmet,
     _evidence_analysis_required,
     _evidence_available_for_route,
@@ -4072,6 +4073,7 @@ async def test_remove_layer_and_show_city_treats_the_layer_label_as_a_layer_not_
         and "Visible overlays: none." in summary
     )
     assert layer_edit_count(committed) == 1
+    assert unresolved_route_targets(committed) == []
 
 
 ###############################################################################

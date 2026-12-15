@@ -49,7 +49,7 @@ from server.services.agent.completion import (
     presentation_contract,
 )
 from server.services.agent.final_answer_check import value_is_supported
-from server.services.agent.route_references import place_targets
+from server.services.agent.route_references import place_targets, spells_layer
 from server.services.agent.tool_registry import (
     is_active_map_update,
     unresolved_route_targets,
@@ -583,7 +583,15 @@ class MapPlanService:
                 ),
             )
         state.prepared_map_session = candidate
+        # Once the browser commits a removal the old label is no longer
+        # discoverable on the active map. Preserve its meaning on resume.
+        layer_targets = [
+            target
+            for target in (state.route.target_refs if state.route else [])
+            if state.active_map_session and spells_layer(target, state.active_map_session)
+        ]
         summary = {
+            **({"layer_targets": layer_targets} if layer_targets else {}),
             "map_candidate_id": candidate.session_id,
             "collection_revision": candidate.overlay_collection.revision,
             "basemap_id": candidate.basemap_id,
