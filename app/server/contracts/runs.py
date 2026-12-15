@@ -268,14 +268,3 @@ class AgentRunCancelResponse(BaseModel):
     run_id: str
     state: AgentRunState
     cancel_requested_at: datetime | None = None
-
-
-###############################################################################
-class ActiveRunContext(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    conversation_id: str
-    run_id: str
-    run_version: int
-    aggregated_request: str
-    cancel_requested: bool = False

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from server.services.llm.types import (
+from server.domain.llm.types import (
     ContextMetadataAuthority,
     ModelContextProfile,
     ModelDescriptor,

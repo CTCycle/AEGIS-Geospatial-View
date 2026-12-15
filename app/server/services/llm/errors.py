@@ -5,7 +5,7 @@ import re
 from typing import Any, Literal
 
 from server.common.time import parse_retry_after
-from server.services.llm.types import FailureCategory
+from server.domain.llm.types import FailureCategory
 
 
 TimeoutOrigin = Literal[

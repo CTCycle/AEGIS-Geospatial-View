@@ -4,7 +4,6 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-CapabilityState = Literal["supported", "unsupported", "unknown"]
 ContextUsageSource = Literal[
     "not_measured",
     "estimated",
@@ -81,8 +80,6 @@ class LLMResult:
     context_usage: dict[str, Any] | None = None
     # JSON-safe provider-native continuation, isolated from observations/traces.
     provider_continuation: dict[str, Any] | None = None
-    # JSON-safe provider-native continuation, isolated from observations/traces.
-    provider_continuation: dict[str, Any] | None = None
 
 
 ###############################################################################
@@ -144,35 +141,6 @@ class LLMToolCall:
     name: str = ""
     arguments: dict[str, Any] | None = None
     parse_error: str | None = None
-
-
-###############################################################################
-@dataclass(frozen=True)
-class LLMToolResult:
-    tool_call_id: str | None = None
-    name: str = ""
-    content: dict[str, Any] | list[Any] | str | int | float | bool | None = field(
-        default_factory=lambda: dict[str, Any]()
-    )
-    error: str | None = None
-    is_error: bool = False
-
-
-###############################################################################
-@dataclass(frozen=True)
-class LLMAssistantToolCallMessage:
-    role: Literal["assistant"] = "assistant"
-    content: str | None = None
-    tool_calls: list[LLMToolCall] = field(default_factory=lambda: list[LLMToolCall]())
-
-
-###############################################################################
-@dataclass(frozen=True)
-class LLMToolResultMessage:
-    role: Literal["tool"] = "tool"
-    tool_call_id: str | None = None
-    name: str = ""
-    content: str = ""
 
 
 ###############################################################################

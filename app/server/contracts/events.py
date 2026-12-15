@@ -67,11 +67,6 @@ RUN_PROGRESS_LABELS: dict[RunProgressStage, str] = {
 
 
 ###############################################################################
-class RunEventPayload(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-
-###############################################################################
 class RunEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

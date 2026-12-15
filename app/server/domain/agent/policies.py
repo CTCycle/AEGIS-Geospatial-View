@@ -10,11 +10,3 @@ class ToolAuthorizationResult:
     allowed: bool
     reason: str | None = None
     metadata: dict[str, Any] = field(default_factory=lambda: dict[str, Any]())
-
-
-###############################################################################
-@dataclass(frozen=True)
-class ToolValidationResult:
-    valid: bool
-    reason: str | None = None
-    metadata: dict[str, Any] = field(default_factory=lambda: dict[str, Any]())

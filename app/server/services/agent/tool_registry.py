@@ -22,7 +22,7 @@ from server.services.agent.policy_engine import (
 )
 from server.services.agent.route_references import place_targets, route_reference_kind
 from server.services.geospatial.runtime_registry import RuntimeRegistry
-from server.services.llm.types import LLMToolDefinition
+from server.domain.llm.types import LLMToolDefinition
 
 if TYPE_CHECKING:
     from server.domain.agent.capability_route import (

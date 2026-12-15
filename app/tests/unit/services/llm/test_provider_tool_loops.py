@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace
 from server.services.llm.errors import LLMRequestSchemaError, LLMProviderRequestError
 from server.services.llm.google_provider import GoogleProvider
-from server.services.llm.types import LLMRequest, LLMToolDefinition
+from server.domain.llm.types import LLMRequest, LLMToolDefinition
 from pydantic import BaseModel
 from tests.conftest import run_async_in_thread
 from server.prompts.providers import build_deepseek_json_schema_instruction

@@ -4,7 +4,7 @@ import pytest
 import json
 from server.services.llm.errors import LLMProviderRequestError, LLMRequestSchemaError
 from server.services.llm.openai_provider import OpenAIProvider
-from server.services.llm.types import LLMRequest, LLMToolDefinition
+from server.domain.llm.types import LLMRequest, LLMToolDefinition
 from server.domain.agent.tool_result import (
     ToolExecutionError,
     ToolExecutionMetadata,

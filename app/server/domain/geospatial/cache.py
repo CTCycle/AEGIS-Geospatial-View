@@ -17,8 +17,3 @@ class CacheLookupStatus(str, Enum):
 class CacheLookup:
     status: CacheLookupStatus
     value: Any | None = None
-
-    # -------------------------------------------------------------------------
-    @property
-    def usable(self) -> bool:
-        return self.status in {CacheLookupStatus.HIT, CacheLookupStatus.STALE}

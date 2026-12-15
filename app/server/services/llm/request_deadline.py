@@ -3,7 +3,7 @@ from __future__ import annotations
 from time import monotonic
 from typing import Any
 
-from server.services.llm.types import LLMRequest
+from server.domain.llm.types import LLMRequest
 
 
 REQUEST_DEADLINE_METADATA_KEY = "deadline_monotonic"

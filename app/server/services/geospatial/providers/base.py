@@ -2,14 +2,10 @@ from __future__ import annotations
 
 from server.common.typing import is_json_array, is_json_object
 
-import hashlib
-import json
-from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, Literal, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from server.contracts.geospatial import ProviderCredentialValidationResult
 from server.domain.geospatial.providers import (
     FeatureRequest,
     ProviderRequest,
@@ -133,21 +129,6 @@ def safe_request_params(params: dict[str, Any]) -> dict[str, Any]:
 
 
 ###############################################################################
-def provider_cache_key(provider_id: str, request: ProviderRequest) -> str:
-    payload = {
-        "provider": str(provider_id).strip().lower(),
-        "capability_id": request.capability_id,
-        "bbox": request.bbox,
-        "zoom": request.zoom,
-        "time": request.time.isoformat() if request.time else None,
-        "params": safe_request_params(request.params),
-    }
-    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
-    digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
-    return f"{payload['provider']}:{request.capability_id}:{digest}"
-
-
-###############################################################################
 def response_without_credentials(response: ProviderResponse) -> ProviderResponse:
     # replace() keeps every other field, so a new one cannot be dropped here.
     return replace(
@@ -222,22 +203,3 @@ class GeospatialProvider(Protocol):
         """Fetch features using the canonical geospatial provider contract."""
         response = await self.fetch(request)
         return response
-
-    # -------------------------------------------------------------------------
-    async def validate_credentials(
-        self, credentials: Mapping[str, str]
-    ) -> ProviderCredentialValidationResult:
-        """Validate provider credentials without persisting them."""
-        return await unsupported_credential_validation(self.provider_id)
-
-
-###############################################################################
-async def unsupported_credential_validation(
-    provider_id: str,
-) -> ProviderCredentialValidationResult:
-    return ProviderCredentialValidationResult(
-        provider_id=provider_id,
-        valid=False,
-        status="unsupported",
-        message="Credential validation is not implemented for this provider.",
-    )

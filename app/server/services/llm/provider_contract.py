@@ -1,15 +1,7 @@
 from __future__ import annotations
 
-from typing import Final, Literal
+from typing import Final
 
-LLMProviderId = Literal[
-    "openai",
-    "google",
-    "deepseek",
-    "opencode",
-    "opencode-go",
-    "ollama",
-]
 
 SUPPORTED_LLM_PROVIDERS: Final[frozenset[str]] = frozenset(
     {

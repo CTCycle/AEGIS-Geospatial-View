@@ -21,10 +21,6 @@ class VisionPolicy(str, Enum):
     FINAL_CHECK = "final_check"
 
 
-VISION_POLICY_VALUES = tuple(item.value for item in VisionPolicy)
-VISION_POLICY_DEFAULT = VisionPolicy.DISABLED.value
-
-
 ###############################################################################
 class VisionState(BaseModel):
     """Minimal persisted vision-usage tracking carried by ``AgentRunState``."""

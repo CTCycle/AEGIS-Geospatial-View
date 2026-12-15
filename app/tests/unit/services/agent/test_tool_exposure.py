@@ -19,7 +19,7 @@ from server.services.agent.tool_definitions import (
     ResolveLocationInput,
 )
 from server.services.agent.tool_registry import ToolRegistry
-from server.services.llm.types import LLMToolDefinition
+from server.domain.llm.types import LLMToolDefinition
 
 
 ###############################################################################

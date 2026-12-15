@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from server.common.time import utc_now
 from server.domain.agent.decision import ResolvedLocation
 from server.domain.agent.capability_route import (
     AgentGoal,
@@ -20,17 +18,7 @@ from server.domain.agent.tool_result import ToolExecutionError
 from server.contracts.geospatial import ClientMapView, MapSession
 from server.contracts.runs import AgentRunState
 
-ChatRole = Literal["user", "assistant", "system", "tool"]
 ModelProviderMode = Literal["local", "cloud"]
-
-
-###############################################################################
-class ChatMessage(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    role: ChatRole
-    content: str
-    created_at: datetime = Field(default_factory=utc_now)
 
 
 ###############################################################################

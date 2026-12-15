@@ -23,7 +23,6 @@ from server.services.geospatial.providers.base import (
     FeatureRequest,
     ProviderResponse,
     ProviderResult,
-    provider_cache_key,
     response_without_credentials,
     safe_request_params,
     ProviderMalformedPayloadError,
@@ -1344,23 +1343,6 @@ def test_provider_registry_prefers_canonical_fetch_features_contract() -> None:
 
     assert response.payload == {"api_key": "<redacted>", "value": 1}
     assert response.attribution == ["Example Attribution"]
-
-
-###############################################################################
-def test_provider_cache_key_uses_safe_stable_request_parts() -> None:
-    request = FeatureRequest(
-        capability_id="layer",
-        bbox=(-1.0, 2.0, 3.0, 4.0),
-        zoom=8,
-        params={"category": "hospital", "api_key": "secret"},
-    )
-
-    key_a = provider_cache_key("Provider", request)
-    key_b = provider_cache_key("provider", request)
-
-    assert key_a == key_b
-    assert "secret" not in key_a
-    assert key_a.startswith("provider:layer:")
 
 
 ###############################################################################

@@ -1,7 +1,7 @@
 from server.services.agent.context_assembler import AgentContextAssembler
 from server.services.agent.agent_state_factory import AgentStateFactory
 from server.services.agent.instruction_state import ConversationInstructionService
-from server.services.llm.types import ModelContextProfile
+from server.domain.llm.types import ModelContextProfile
 from server.services.llm.context_budget import estimate_json_tokens
 
 

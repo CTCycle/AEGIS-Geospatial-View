@@ -38,7 +38,7 @@ from server.services.llm.context_budget import (
     resolve_model_context_profile,
     usable_input_tokens,
 )
-from server.services.llm.types import LLMRequest, LLMToolDefinition, ModelContextProfile
+from server.domain.llm.types import LLMRequest, LLMToolDefinition, ModelContextProfile
 
 # --- test_chat_domain_contract.py ---
 

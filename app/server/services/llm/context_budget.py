@@ -14,7 +14,7 @@ from server.services.llm.multimodal import (
     estimate_image_tokens,
     text_from_multimodal_content,
 )
-from server.services.llm.types import (
+from server.domain.llm.types import (
     ContextMetadataAuthority,
     ContextUsage,
     LLMRequest,

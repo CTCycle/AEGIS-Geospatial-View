@@ -6,10 +6,6 @@ from threading import RLock
 from typing import Any
 
 from server.domain.geospatial.cache import CacheLookup, CacheLookupStatus
-from server.services.geospatial.providers.base import (
-    ProviderRequest,
-    provider_cache_key,
-)
 
 DEFAULT_MAX_ENTRIES = 2048
 
@@ -97,8 +93,3 @@ class GeospatialCache:
         if not normalized:
             raise ValueError("Cache key is required.")
         return normalized
-
-
-###############################################################################
-def cache_key_for_request(provider_id: str, request: ProviderRequest) -> str:
-    return provider_cache_key(provider_id, request)

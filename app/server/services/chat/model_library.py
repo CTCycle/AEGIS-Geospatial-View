@@ -19,7 +19,7 @@ from server.services.llm.context_budget import resolve_model_context_profile
 from server.services.llm.errors import safe_failure_detail
 from server.services.llm.provider_contract import require_canonical_provider
 from server.services.llm.transport import LLMTransportPolicy
-from server.services.llm.types import ModelDescriptor
+from server.domain.llm.types import ModelDescriptor
 
 
 ###############################################################################

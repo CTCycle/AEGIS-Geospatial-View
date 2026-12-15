@@ -1190,12 +1190,6 @@ class AgentRunState(BaseModel):
         )
 
     # -------------------------------------------------------------------------
-    def set_typed_task_state(self, value: AgentTaskState) -> None:
-        """Persist a typed ledger as the checkpoint-compatible JSON object."""
-
-        self.task_state = value.to_payload()
-
-    # -------------------------------------------------------------------------
     def checkpoint(self) -> dict[str, Any]:
         """Return a bounded JSON-safe checkpoint for durable resume."""
 

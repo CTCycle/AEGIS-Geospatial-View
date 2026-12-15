@@ -19,7 +19,7 @@ from server.services.llm.opencode_provider import (
 )
 from server.services.llm.deepseek_provider import DEFAULT_DEEPSEEK_BASE_URL
 from server.services.llm.google_provider import DEFAULT_GOOGLE_BASE_URL
-from server.services.llm.types import ModelContextProfile
+from server.domain.llm.types import ModelContextProfile
 
 
 ###############################################################################

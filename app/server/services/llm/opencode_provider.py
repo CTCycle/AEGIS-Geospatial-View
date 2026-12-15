@@ -22,7 +22,7 @@ from server.services.llm.opencode_models_dev import (
     fetch_models_dev_entries,
 )
 from server.services.llm.transport import LLMTransportPolicy
-from server.services.llm.types import LLMRequest, ModelDescriptor
+from server.domain.llm.types import LLMRequest, ModelDescriptor
 
 ###############################################################################
 OPENCODE_PROVIDER = "opencode"
@@ -184,14 +184,6 @@ OPENCODE_VERIFIED_VISION_MODELS: dict[str, frozenset[str]] = {
     OPENCODE_GO_PROVIDER: frozenset({"deepseek-v4.1-flash"}),
 }
 
-OPENCODE_COMPATIBLE_MODELS: dict[str, frozenset[str]] = {
-    provider: frozenset(
-        model
-        for model, protocol in registry.items()
-        if protocol in SUPPORTED_OPENCODE_PROTOCOLS
-    )
-    for provider, registry in OPENCODE_PROTOCOL_REGISTRY.items()
-}
 
 # Request constraints the provider reported for a model (thinking control or a
 # fixed temperature). They are learned from its own 400 responses and shared

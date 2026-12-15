@@ -7,7 +7,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from server.common.typing import is_json_array, is_json_object
-from server.services.llm.types import (
+from server.domain.llm.types import (
     LLMRequest,
     LLMResult,
     LLMToolDefinition,

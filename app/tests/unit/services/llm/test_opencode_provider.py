@@ -15,7 +15,7 @@ from server.services.llm.opencode_provider import (
 from server.services.llm.errors import LLMProviderRequestError, LLMResponseParsingError
 from server.services.llm.opencode_messages_transport import build_messages_payload
 from server.services.llm.opencode_models_dev import ModelsDevEntry
-from server.services.llm.types import LLMRequest, LLMToolDefinition
+from server.domain.llm.types import LLMRequest, LLMToolDefinition
 
 
 ###############################################################################

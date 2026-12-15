@@ -1,7 +1,7 @@
 from __future__ import annotations
 from server.services.llm.ollama_capability_cache import OllamaToolCapabilityCache
 from server.services.llm.ollama import OllamaProvider
-from server.services.llm.types import LLMToolDefinition, LLMRequest
+from server.domain.llm.types import LLMToolDefinition, LLMRequest
 from time import monotonic
 import pytest
 from server.services.llm.request_deadline import remaining_request_seconds

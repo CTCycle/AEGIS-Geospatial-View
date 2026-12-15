@@ -10,35 +10,12 @@ from server.common.time import utc_now
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.decision import ResolvedLocation
 
-TimeMode = Literal["current", "historical", "forecast"]
 InspectionAssociation = Literal[
     "feature",
     "location",
     "overlay",
     "non_spatial",
 ]
-
-
-###############################################################################
-class ViewportIntent(BaseModel):
-    """Presentation hint for the map viewport selected by the harness."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    scope: Literal[
-        "preserve_current",
-        "building",
-        "street",
-        "neighborhood",
-        "district",
-        "city",
-        "region",
-        "country",
-        "auto",
-    ] = "auto"
-    tighten_relative_to_active: bool = False
-    radius_hint_m: float | None = Field(default=None, gt=0.0)
-    reason: str | None = None
 
 
 GeospatialProviderAutomationSupport = Literal[
@@ -401,16 +378,6 @@ class GeospatialProviderAccountSetupListResponse(BaseModel):
 
 
 ###############################################################################
-class ProviderCredentialValidationResult(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    provider_id: str
-    valid: bool
-    status: Literal["valid", "invalid", "unsupported", "error"]
-    message: str
-
-
-###############################################################################
 class LayerAuditIssue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -643,27 +610,6 @@ class ViewportPolicy(BaseModel):
 
 
 ###############################################################################
-class PresentationPolicy(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    emphasize_overlays: bool = False
-    high_contrast: bool = False
-    show_legend: bool = True
-
-
-###############################################################################
-class ProviderLayerSelection(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    provider_id: str
-    layer_id: str
-    time: str | None = None
-    style: str | None = None
-    format: str | None = None
-    render: dict[str, object] | None = None
-
-
-###############################################################################
 class InspectionField(BaseModel):
     """A bounded, allowlisted scalar exposed by the map inspection UI."""
 
@@ -747,33 +693,6 @@ class OverlayMutationResult(BaseModel):
     unmatched_selectors: list[str] = Field(default_factory=lambda: list[str]())
     ambiguous_selectors: list[str] = Field(default_factory=lambda: list[str]())
     clarification: str | None = None
-
-
-###############################################################################
-class LocationSearchRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    resolved_location: ResolvedLocation
-    action_id: str
-    time_mode: TimeMode = "current"
-    start_time_iso: str | None = None
-    end_time_iso: str | None = None
-    analysis_radius_m: float | None = Field(default=None, gt=0)
-    # Canonical execution evidence.  ``viewport`` remains the display extent;
-    # these fields identify the requested analysis scope and target so provider
-    # adapters and completion checks cannot infer them from a stale viewport.
-    analysis_scope: str | None = None
-    analysis_bbox: list[float] | None = None
-    target_id: str | None = None
-    basemap_id: str
-    overlay_ids: list[str] = Field(default_factory=lambda: list[str]())
-    provider_layer_selections: list[ProviderLayerSelection] = Field(
-        default_factory=lambda: list[ProviderLayerSelection]()
-    )
-    viewport: ViewportPolicy
-    presentation: PresentationPolicy = Field(default_factory=PresentationPolicy)
-    viewport_intent: ViewportIntent | None = None
-    poi_categories: list[str] = Field(default_factory=lambda: list[str]())
 
 
 ###############################################################################

@@ -37,7 +37,7 @@ from server.services.llm.transport import (
     LLMTransportPolicy,
     close_sync_client,
 )
-from server.services.llm.types import (
+from server.domain.llm.types import (
     LLMRequest,
     LLMResult,
     LLMStructuredOutput,

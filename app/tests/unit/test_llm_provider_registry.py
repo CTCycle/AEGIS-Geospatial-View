@@ -21,7 +21,7 @@ from server.services.llm.openai_provider import OpenAIProvider
 from server.services.llm.transport import LLMTransportPolicy
 from server.services.llm.deepseek_provider import DeepSeekProvider
 from pydantic import BaseModel
-from server.services.llm.types import LLMRequest, LLMResult
+from server.domain.llm.types import LLMRequest, LLMResult
 from tests.conftest import run_async_in_thread
 from server.domain.geospatial.providers import provider_execution_scope
 from server.services.geospatial.provider_registry import (

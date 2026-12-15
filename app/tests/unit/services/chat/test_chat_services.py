@@ -6,7 +6,7 @@ from server.services.chat.model_library import (
     ModelLibrarySourceError,
 )
 from server.services.llm.errors import LLMConfigurationError
-from server.services.llm.types import ModelDescriptor
+from server.domain.llm.types import ModelDescriptor
 from typing import Any
 import pytest
 from server.contracts.chat import ModelSettingsUpdateRequest

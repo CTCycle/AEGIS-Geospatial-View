@@ -4,7 +4,7 @@ import pytest
 
 from server.services.llm.errors import LLMRequestSchemaError
 from server.services.llm.openai_provider import OpenAIProvider
-from server.services.llm.types import LLMRequest, LLMToolDefinition
+from server.domain.llm.types import LLMRequest, LLMToolDefinition
 
 
 ###############################################################################

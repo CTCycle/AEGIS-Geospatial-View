@@ -8,7 +8,7 @@ import httpx
 
 from server.common.typing import is_json_object, json_array, json_object
 from server.services.llm.deepseek_provider import DeepSeekProvider
-from server.services.llm.types import LLMRequest, ModelDescriptor
+from server.domain.llm.types import LLMRequest, ModelDescriptor
 
 if TYPE_CHECKING:
     from server.services.llm.opencode_provider import OpenCodeProvider

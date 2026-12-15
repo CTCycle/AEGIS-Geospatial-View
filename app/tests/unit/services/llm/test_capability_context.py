@@ -8,7 +8,7 @@ from server.services.llm.errors import LLMStructuredOutputError
 from server.services.llm.google_provider import GoogleProvider
 from server.services.llm.openai_provider import OpenAIProvider
 from server.services.llm.opencode_provider import OpenCodeProvider
-from server.services.llm.types import (
+from server.domain.llm.types import (
     LLMRequest,
     LLMResult,
     LLMToolDefinition,

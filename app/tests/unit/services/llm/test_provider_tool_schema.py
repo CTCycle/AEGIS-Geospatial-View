@@ -3,7 +3,7 @@ from __future__ import annotations
 from server.services.llm.google_provider import GoogleProvider
 from server.services.llm.ollama import OllamaProvider
 from server.services.llm.openai_provider import OpenAIProvider
-from server.services.llm.types import LLMToolDefinition
+from server.domain.llm.types import LLMToolDefinition
 
 
 ###############################################################################

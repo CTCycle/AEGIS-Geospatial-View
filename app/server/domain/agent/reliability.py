@@ -158,20 +158,6 @@ class AgentExecutionBudget:
         self.max_state_transitions = max_state_transitions
 
     # -------------------------------------------------------------------------
-    def stage_deadline(
-        self, stage: str, *, requested_seconds: float | None = None
-    ) -> float:
-        limit = self.stage_limits.get(stage)
-        if requested_seconds is not None:
-            limit = (
-                requested_seconds if limit is None else min(limit, requested_seconds)
-            )
-        remaining = self.remaining_seconds()
-        if limit is None:
-            return time.monotonic() + remaining
-        return time.monotonic() + min(max(0.0, limit), remaining)
-
-    # -------------------------------------------------------------------------
     def ensure_available(self, stage: str) -> None:
         if self.remaining_seconds() <= 0.0:
             self.terminal_reason = "run_deadline_exhausted"

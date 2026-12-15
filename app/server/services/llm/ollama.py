@@ -31,7 +31,7 @@ from server.services.llm.errors import (
 from server.services.llm.ollama_capability_cache import OllamaToolCapabilityCache
 from server.services.llm.request_deadline import remaining_request_seconds
 from server.services.llm.transport import LLMTransportPolicy
-from server.services.llm.types import (
+from server.domain.llm.types import (
     LLMRequest,
     LLMResult,
     LLMStructuredOutput,
