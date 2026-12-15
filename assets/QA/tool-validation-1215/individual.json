@@ -1,7 +1,10 @@
 {
   "method": "2026-12-15, after 1d4e0597. Production runtime bundle and fresh isolated SQLite. Direct typed handler calls and normalizers, plus route validation. No model or browser here. Calls include intentional negatives. Every input model rejected an extra unknown field. Public services tested without API keys. Times cover handler calls in ms. Paris and London centers (lat,lon) 48.8566,2.3522 and 51.5074,-0.1278.",
+  "schema_recheck": "At 71211f79 all 11 registered tool names, input fields and required flags match this inventory. Current Pydantic models accepted all 24 recorded argument sets, including semantic negatives. This rechecks input contracts only. The direct calls below remain the earlier measurements.",
+  "loop_method": "Independent of the earlier direct checks. Counted trace tool_result and bootstrap route_validation events from 105 unique live runs under runtimes/qa-1215/agent and scen on 2026-12-15. Counts include server calls and retries. Each example identifies a successful model call or accepted route. These historical traces span revisions and do not certify every provider or the latest build.",
   "tools": {
     "route_request": {
+      "loop": {"counts": {"accepted": 87, "discovery_required": 21, "invalid": 2}, "server_calls": 0, "trace": "agent/T_apply_map_plan-1.trace.json", "run_id": "run_0fe886ed3777438fa82afd8cf67c7f33", "check": "Accepted Oslo weather request. Two missing tool calls in other turns recovered on retry."},
       "purpose": "Select one bounded high-level AEGIS capability route.",
       "inputs": {"primary_domain": "required", "secondary_domains": "optional", "task_mode": "required", "presentation": "required", "location_mode": "required", "analysis": "optional", "derived_geometry": "optional", "geometry_operations": "optional", "capability_queries": "required", "explicit_capability_ids": "optional", "clarification_question": "optional", "clarification_options": "optional", "operation": "optional", "target_refs": "optional", "temporal_scope": "optional", "spatial_scope": "optional", "target_area_km2": "optional", "target_requirements": "optional", "filters": "optional", "obligations": "optional"},
       "router": ["accepted", ["openmeteo_weather_forecast", "noaa_radar", "noaa_weather_alerts", "openmeteo_pressure_humidity_wind"]],
@@ -13,6 +16,7 @@
       ]
     },
     "measure_geospatial": {
+      "loop": {"counts": {"success": 1}, "server_calls": 0, "trace": "agent/T_measure_geospatial-1.trace.json", "run_id": "run_4b83a0922d4c434280b7cab362be8e51", "check": "Auckland to Honolulu 7050.4 km, 4380.9 mi, 28.7 degrees NE. Answer rounded correctly. An extra server discovery found no distance capability."},
       "purpose": "Measure resolved locations deterministically: geodesic distance and bearing between them, their extent and area, or the country containing each. Use it instead of estimating.",
       "inputs": {"operation": "required", "location_refs": "required"},
       "dependencies": "Resolved targets, PROJ WGS84 and local Natural Earth polygons",
@@ -25,6 +29,7 @@
       ]
     },
     "search_conversation_history": {
+      "loop": {"counts": {"success": 1}, "server_calls": 0, "trace": "agent/T_search_conversation_history-3.trace.json", "run_id": "run_ffc8f9ae96a44a249bc8609cd8faf277", "check": "Recovered HERON-512 from the first user message after a coordinate question. The search also matched the current question."},
       "purpose": "Search bounded original user and assistant messages in the active conversation. Results are paged and never cross conversation boundaries.",
       "inputs": {"query": "required", "before_turn_index": "optional", "cursor": "optional", "limit": "optional"},
       "dependencies": "Conversation-scoped SQLite. Seeded two conversations mentioning Paris",
@@ -37,6 +42,7 @@
       ]
     },
     "discover_geospatial_capabilities": {
+      "loop": {"counts": {"success": 12, "valid_empty": 43}, "server_calls": 10, "trace": "agent/T_discover_geospatial_capabilities-1.trace.json", "run_id": "run_96471315ab0e4d0bb5576f25c0fe1c96", "check": "USGS, EMSC and GDACS matched the three returned earthquake sources."},
       "purpose": "Discover eligible geospatial capabilities from the validated route and catalog. Use describe_geospatial_capability for the full execution contract. For an inventory request, follow each next_cursor until it is null before presenting the list as complete.",
       "inputs": {"query": "optional", "capability_ids": "optional", "provider_id": "optional", "cursor": "optional", "limit": "optional"},
       "dependencies": "Catalog and enabled runtime profiles",
@@ -48,6 +54,7 @@
       ]
     },
     "describe_geospatial_capability": {
+      "loop": {"counts": {"success": 93, "failed": 1}, "server_calls": 0, "trace": "agent/T_describe_geospatial_capability-1.trace.json", "run_id": "run_6841c3a2bb8240dabca10563bea90864", "check": "USGS parameter description matches the manifest. No data retrieval."},
       "purpose": "Describe one shortlisted capability, including its execution contract and bounded argument schema.",
       "inputs": {"capability_id": "required"},
       "dependencies": "Validated shortlist and catalog",
@@ -59,6 +66,7 @@
       ]
     },
     "apply_map_plan": {
+      "loop": {"counts": {"success": 70, "failed": 2}, "server_calls": 8, "trace": "agent/T_apply_map_plan-2.trace.json", "run_id": "run_98bdbdc79e5f4053ab877c83c68e0908", "check": "Satellite basemap and retained hidden weather layer verified in browser. Separate S10_chain turn 3 removed quakes instead of filtering."},
       "purpose": "Prepare a typed map candidate from resolved location and valid evidence. Use only the enumerated canonical basemap IDs and exact evidence references from successful tool results.",
       "inputs": {"actions": "required"},
       "dependencies": "Resolved locations and local OpenStreetMap basemap descriptor. Tiles require network in browser",
@@ -70,6 +78,7 @@
       ]
     },
     "transform_evidence": {
+      "loop": {"counts": {"success": 6}, "server_calls": 0, "trace": "agent/T_transform_evidence-1.trace.json", "run_id": "run_73cbc20f455c4a5d9cfe5de956e38b25", "check": "Lyon 10 km buffer area 314.033 square km within 0.05% of pi times radius squared."},
       "purpose": "Run operations in order on stored evidence: attribute_filter (eq, neq, in, contains, gt, gte, lt, lte), temporal_filter, spatial_filter, sort (largest first), limit, field_projection, aggregate, grid_aggregate, distance_from, country_tag, area, buffer, spatial_join, overlay. ref scopes area/buffer to one input; buffer location_ref buffers a resolved place, an input named by its target_id.",
       "inputs": {"evidence_refs": "optional", "operations": "required"},
       "dependencies": "Local geospatial stack, scoped evidence database, optional network for place labels",
@@ -82,6 +91,7 @@
       ]
     },
     "inspect_evidence": {
+      "loop": {"counts": {"success": 1}, "server_calls": 0, "trace": "scen/S10_chain-2.trace.json", "run_id": "run_601a362136d643ec8254ebadcf6e1c6d", "check": "Iceland magnitude argmax 4.0 at 66.73 N, 18.735 W and 0.3 km depth matched reply without refetch. T_inspect_evidence used transform instead."},
       "purpose": "Inspect bounded metadata, statistics (min, max and the record at each extreme) or record pages from stored evidence. Set sort_by on a page to read the top records by one field without creating derived evidence. values_at reads raster imagery values at points.",
       "inputs": {"evidence_ref": "required", "view": "required", "fields": "optional", "cursor": "optional", "limit": "optional", "sort_by": "optional", "descending": "optional", "points": "optional"},
       "dependencies": "Scoped evidence database. Raster point queries depend on their layer provider",
@@ -93,6 +103,7 @@
       ]
     },
     "resolve_geospatial_location": {
+      "loop": {"counts": {"success": 96, "failed": 3}, "server_calls": 0, "trace": "agent/T_transform_evidence-1.trace.json", "run_id": "run_73cbc20f455c4a5d9cfe5de956e38b25", "check": "Lyon city point 45.7578137 N, 4.8320114 E lies within the returned city bounds. Ambiguous Springfield produced a clarification."},
       "purpose": "Resolve a user-requested geographic target. Use this before capability discovery or execution whenever the route requires a location; it returns the server-owned concrete point/bbox.",
       "inputs": {"query": "optional", "target_id": "optional", "expected_location_type": "optional", "candidate_id": "optional"},
       "dependencies": "Local coordinate parsing or public Nominatim",
@@ -104,6 +115,7 @@
       ]
     },
     "execute_geospatial_capability": {
+      "loop": {"counts": {"success": 78, "failed": 24, "partial": 2, "valid_empty": 3}, "server_calls": 1, "trace": "agent/T_apply_map_plan-1.trace.json", "run_id": "run_0fe886ed3777438fa82afd8cf67c7f33", "check": "Open-Meteo temperature 0.0 C at 20:30 CET matches answer and layer field. Feature name incorrectly said wind. Provider outcomes vary."},
       "purpose": "Execute one shortlisted geospatial capability using the resolved server-owned extent. Use only after location and shortlist prerequisites are satisfied; success or valid_empty satisfies the matching provider-data obligation.",
       "inputs": {"capability_id": "required", "operation": "optional", "location_ref": "optional", "evidence_refs": "optional", "filters": "optional", "arguments": "optional"},
       "dependencies": "Live public Open-Meteo in this case. Provider and credentials vary by capability",
@@ -115,6 +127,7 @@
       ]
     },
     "discover_geospatial_provider_layers": {
+      "loop": {"counts": {"success": 1}, "server_calls": 0, "trace": "agent/T_discover_geospatial_provider_layers-1.trace.json", "run_id": "run_b4859b4da74547f9a9a3ffe182fb2c66", "check": "Five identifiers listed from ten GIBS snow cover layers. No map requested."},
       "purpose": "Discover bounded provider-native layer metadata for an explicitly routed provider when the manifest catalog is insufficient.",
       "inputs": {"provider_id": "required", "query": "optional", "cursor": "optional", "limit": "optional", "refresh": "optional"},
       "dependencies": "Public NASA GIBS layer service in this case. Other services vary",
