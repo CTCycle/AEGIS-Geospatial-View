@@ -15,6 +15,7 @@ from server.contracts.geospatial import (
 from server.services.geospatial.cache import CacheLookupStatus, GeospatialCache
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
+    ProviderInvalidQueryError,
     ProviderRequest,
     ProviderResponse,
     ProviderUnavailableError,
@@ -38,6 +39,10 @@ GIBS_USER_AGENT = {"User-Agent": "AEGIS/1.0"}
 # A daily layer whose newest image is older than this has stopped publishing
 # current imagery; near-real-time products lag by about a day.
 STALE_DAILY_LAYER_DAYS = 3
+PARTIAL_LATEST_DAY_NOTE = (
+    "The newest published day is often only partly filled and can render mostly "
+    "empty; an earlier day is more complete."
+)
 
 
 ###############################################################################
@@ -53,6 +58,38 @@ class ParsedGIBSLayer:
     time_extent: str | None = None
     default_time: str | None = None
     tile_matrix_sets: set[str] = field(default_factory=lambda: set[str]())
+
+
+###############################################################################
+def _query_words(query: str | None) -> list[str]:
+    """Split a free-text layer query into lowercase words; underscores separate."""
+
+    return [word for word in re.split(r"[\W_]+", str(query or "").casefold()) if word]
+
+
+###############################################################################
+def _rank_layers(
+    layers: list[GeospatialProviderLayerDescriptor], words: list[str]
+) -> list[GeospatialProviderLayerDescriptor]:
+    """Keep layers containing every query word, best matches first.
+
+    A word found in the identifier or title counts more than one found only in
+    the abstract; an exact identifier match always leads.
+    """
+
+    scored: list[tuple[int, GeospatialProviderLayerDescriptor]] = []
+    joined = " ".join(words)
+    for layer in layers:
+        head = " ".join(_query_words(f"{layer.layer_id} {layer.title}"))
+        text = f"{head} {' '.join(_query_words(layer.abstract))}"
+        if not all(word in text for word in words):
+            continue
+        score = sum(2 for word in words if word in head) + len(words)
+        if " ".join(_query_words(layer.layer_id)) == joined:
+            score += 1000
+        scored.append((score, layer))
+    scored.sort(key=lambda item: -item[0])
+    return [layer for _, layer in scored]
 
 
 ###############################################################################
@@ -114,14 +151,9 @@ class NASAGIBSProvider(GeospatialProvider):
             )
 
         layers = self._merge_layer_descriptors(wmts, wms)
-        query_text = str(query or "").strip().casefold()
-        if query_text:
-            layers = [
-                layer
-                for layer in layers
-                if query_text
-                in f"{layer.layer_id} {layer.title} {layer.abstract or ''}".casefold()
-            ]
+        words = _query_words(query)
+        if words:
+            layers = _rank_layers(layers, words)
         return layers[: max(1, min(int(limit), 250))]
 
     # -------------------------------------------------------------------------
@@ -160,13 +192,45 @@ class NASAGIBSProvider(GeospatialProvider):
         )
         layer = await self.describe_layer(layer_id)
         render = layer.render
-        if render is not None and request.time is not None:
-            render = render.model_copy(update={"time": request.time.date().isoformat()})
+        request_time = request.time
+        end_value = request.params.get("end_time_iso")
+        if request_time is not None and end_value:
+            try:
+                end = datetime.fromisoformat(str(end_value).replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ProviderInvalidQueryError(
+                    "The end time must be ISO-8601."
+                ) from exc
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=UTC)
+            start = (
+                request_time.replace(tzinfo=UTC)
+                if request_time.tzinfo is None
+                else request_time
+            )
+            if end < start:
+                raise ProviderInvalidQueryError(
+                    "The end time is before the start time; give a start no later "
+                    "than the end."
+                )
+        # A layer without a time dimension is a static product: a requested date
+        # cannot select anything, so it is neither shown nor reported as observed.
+        static_layer = not layer.time_extent and not layer.default_time
+        if static_layer:
+            request_time = None
+        if render is not None and request_time is not None:
+            render = render.model_copy(update={"time": request_time.date().isoformat()})
         warnings = list(layer.warnings)
         coverage: dict[str, object] | None = None
         result_status: Literal["ok", "valid_empty"] = "ok"
-        if request.time is not None:
-            coverage = self._time_coverage(layer, request.time.date())
+        if static_layer and request.time is not None:
+            coverage = {"temporal_scope_satisfied": False}
+            warnings.append(
+                "This layer is a static product without dates; the requested time "
+                "was ignored."
+            )
+        elif request_time is not None:
+            coverage = self._time_coverage(layer, request_time.date())
             if coverage is not None and coverage["temporal_scope_satisfied"] is False:
                 # A date the layer does not publish (not yet, or never) has no
                 # tiles: an honest empty result, not a map that renders blank.
@@ -179,7 +243,14 @@ class NASAGIBSProvider(GeospatialProvider):
                 warnings.append(
                     f"No imagery is published for {coverage['time']}{latest}."
                 )
-        else:
+            elif (
+                coverage is not None
+                and layer.default_time
+                and request_time.date().isoformat() == layer.default_time[:10]
+                and (layer.time_extent or "").split(",")[-1].strip().endswith("/P1D")
+            ):
+                warnings.append(PARTIAL_LATEST_DAY_NOTE)
+        elif not static_layer:
             coverage = self._staleness(layer, datetime.now(UTC).date())
             if coverage is not None:
                 # "Current" imagery from a daily layer weeks behind is not
@@ -188,7 +259,7 @@ class NASAGIBSProvider(GeospatialProvider):
                 warnings.append(
                     f"No current imagery is published; the latest available date "
                     f"is {coverage['latest_available_date']}, "
-                    f"{coverage['days_behind']} days ago."
+                    f"{coverage['days_behind']} days ago. {PARTIAL_LATEST_DAY_NOTE}"
                 )
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -205,8 +276,8 @@ class NASAGIBSProvider(GeospatialProvider):
             # The day the imagery shows: the requested one, or the layer's
             # newest when no date was asked for.
             observation_time=(
-                request.time.date().isoformat()
-                if request.time is not None
+                request_time.date().isoformat()
+                if request_time is not None
                 else (layer.default_time or "")[:10] or None
             ),
         )
@@ -414,6 +485,15 @@ class NASAGIBSProvider(GeospatialProvider):
                 parsed = self._merge_parsed_layers(
                     wmts_layers[layer_id], wms_layers[layer_id]
                 )
+                # Only the protocol that will serve the tiles decides the image
+                # format; the union would advertise PNG for a JPEG-only WMTS layer.
+                parsed.formats = set(
+                    (
+                        wmts_layers[layer_id]
+                        if preferred_mode == "wmts"
+                        else wms_layers[layer_id]
+                    ).formats
+                )
             render = self._build_render_descriptor(
                 parsed, preferred_mode=preferred_mode
             )
@@ -427,7 +507,8 @@ class NASAGIBSProvider(GeospatialProvider):
                     source_protocol=render.source_protocol
                     if render
                     else "provider-api",
-                    data_format=next(iter(sorted(parsed.formats)), "image/png"),
+                    data_format=(render.format if render else None)
+                    or next(iter(sorted(parsed.formats)), "image/png"),
                     geometry_type="raster-grid",
                     queryable=False,
                     crs=sorted(parsed.crs),

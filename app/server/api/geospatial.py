@@ -120,7 +120,8 @@ async def proxy_capability_tile(
         raise_service_http_error(exc)
     return Response(
         content=body,
-        media_type="image/png",
+        # Some sources (true-colour imagery, Esri) serve JPEG for a .png route.
+        media_type="image/jpeg" if body.startswith(b"\xff\xd8\xff") else "image/png",
         headers={"Cache-Control": "private, max-age=60"},
     )
 

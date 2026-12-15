@@ -3,6 +3,7 @@ import { LngLatBoundsLike, Map, Marker, StyleSpecification } from 'maplibre-gl';
 import type { GeoJSON } from 'geojson';
 
 import {
+  BASEMAP_SOURCE_MAX_ZOOM,
   DEFAULT_BASE_ATTRIBUTION,
   DEFAULT_BASE_TILE_MAX_ZOOM,
   DEFAULT_BASE_TILE_PROXY_URL,
@@ -246,7 +247,7 @@ export const buildStyle = (mapSession?: MapSession): StyleSpecification => {
         type: 'raster',
         tiles: baseTileUrl ? [baseTileUrl] : [],
         tileSize: 256,
-        maxzoom: DEFAULT_BASE_TILE_MAX_ZOOM,
+        maxzoom: BASEMAP_SOURCE_MAX_ZOOM[mapSession?.basemap_id ?? ''] ?? DEFAULT_BASE_TILE_MAX_ZOOM,
         attribution: basemap?.attribution || DEFAULT_BASE_ATTRIBUTION,
       },
     },

@@ -171,6 +171,12 @@ describe('map-preview-rendering', () => {
     expect(paintOf('osm_default')).toEqual({});
   });
 
+  it('caps the source zoom of basemaps whose tiles stop below the default', () => {
+    const sourceMax = (basemapId: string) => (buildStyle({ basemap_id: basemapId } as never).sources['basemap'] as { maxzoom?: number }).maxzoom;
+    expect(sourceMax('osm_terrain')).toBe(17);
+    expect(sourceMax('osm_default')).toBe(19);
+  });
+
   it('does not silently substitute OSM when a non-OSM descriptor is unavailable', () => {
     const style = buildStyle({
       basemap_id: 'esri_world_imagery',

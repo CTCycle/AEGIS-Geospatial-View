@@ -75,5 +75,7 @@ export const DEFAULT_BASE_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}
 export const DEFAULT_BASE_TILE_PROXY_URL = `${API_BASE_URL}/geospatial/tiles/osm_default/{z}/{x}/{y}.png`;
 export const DEFAULT_BASE_ATTRIBUTION = '© OpenStreetMap contributors';
 export const DEFAULT_BASE_TILE_MAX_ZOOM = 19;
+// Basemaps whose tile server stops below the default: MapLibre overzooms the last level.
+export const BASEMAP_SOURCE_MAX_ZOOM: Readonly<Record<string, number>> = { osm_terrain: 17 };
 export const DEFAULT_MAP_FIT_MAX_ZOOM = 18;
 export const DEFAULT_SATELLITE_MAP_FIT_MAX_ZOOM = 17;

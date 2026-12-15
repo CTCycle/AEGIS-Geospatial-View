@@ -586,3 +586,87 @@ def test_wikidata_provider_reports_current_place_facts_with_their_dates() -> Non
     )
     assert unlinked.result_status == "valid_empty"
     assert len(requested) == 1
+
+
+###############################################################################
+def _gibs_provider(
+    wmts_xml: str = WMTS_XML, wms_xml: str = WMS_XML
+) -> NASAGIBSProvider:
+    async def fetcher(url: str, headers: dict[str, str] | None) -> str:
+        del headers
+        return wmts_xml if "wmts" in url else wms_xml
+
+    return NASAGIBSProvider(fetcher=fetcher)
+
+
+###############################################################################
+def test_nasa_gibs_list_layers_matches_by_words_best_first() -> None:
+    provider = _gibs_provider()
+
+    by_words = run_async_in_thread(provider.list_layers(query="terra ndvi vegetation"))
+    by_id = run_async_in_thread(provider.list_layers(query="MODIS_Terra_NDVI_8Day"))
+    missing = run_async_in_thread(provider.list_layers(query="terra snow cover"))
+
+    assert [layer.layer_id for layer in by_words] == ["MODIS_Terra_NDVI_8Day"]
+    assert [layer.layer_id for layer in by_id] == ["MODIS_Terra_NDVI_8Day"]
+    assert missing == []
+
+
+###############################################################################
+def test_nasa_gibs_jpeg_only_wmts_layer_is_not_described_as_png() -> None:
+    layer = run_async_in_thread(
+        _gibs_provider(WMTS_XML.replace("image/png", "image/jpeg")).describe_layer(
+            "MODIS_Terra_NDVI_8Day"
+        )
+    )
+
+    assert layer.render is not None
+    assert layer.render.format == "image/jpeg"
+    assert layer.data_format == "image/jpeg"
+    assert layer.render.tile_url_template is not None
+    assert layer.render.tile_url_template.endswith(".jpg")
+
+
+###############################################################################
+def test_nasa_gibs_rejects_an_end_before_the_start() -> None:
+    from server.services.geospatial.providers.base import ProviderInvalidQueryError
+
+    with pytest.raises(ProviderInvalidQueryError):
+        run_async_in_thread(
+            _gibs_provider().fetch(
+                ProviderRequest(
+                    capability_id="MODIS_Terra_NDVI_8Day",
+                    time=datetime(2026, 6, 15, tzinfo=UTC),
+                    params={"end_time_iso": "2026-06-10T00:00:00Z"},
+                )
+            )
+        )
+
+
+###############################################################################
+def test_nasa_gibs_static_layer_does_not_invent_an_observation_date() -> None:
+    static_xml = WMTS_XML.replace(
+        WMTS_XML[WMTS_XML.index("<Dimension>") : WMTS_XML.index("</Dimension>") + 12],
+        "",
+    )
+    response = run_async_in_thread(
+        _gibs_provider(
+            static_xml,
+            WMS_XML.replace(
+                WMS_XML[
+                    WMS_XML.index("<Dimension") : WMS_XML.index("</Dimension>") + 12
+                ],
+                "",
+            ),
+        ).fetch(
+            ProviderRequest(
+                capability_id="MODIS_Terra_NDVI_8Day",
+                time=datetime(2020, 1, 1, tzinfo=UTC),
+            )
+        )
+    )
+
+    assert response.observation_time is None
+    assert response.payload["render"]["time"] is None
+    assert response.coverage == {"temporal_scope_satisfied": False}
+    assert response.warnings

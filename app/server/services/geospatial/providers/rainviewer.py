@@ -111,6 +111,17 @@ class RainViewerProvider(GeospatialProvider):
         temporal_mode = (
             str(request.params.get("temporal_mode") or "").strip().casefold()
         )
+        # The free API exposes only the recent frames, never a chosen past time.
+        asks_other_time = request.time is not None or temporal_mode not in {
+            "",
+            "current",
+        }
+        warnings = list(warnings or [])
+        if asks_other_time:
+            warnings.append(
+                "RainViewer shows only the latest observed radar frame; the "
+                "requested time was not applied."
+            )
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
@@ -126,12 +137,13 @@ class RainViewerProvider(GeospatialProvider):
             },
             result_type="raster",
             attribution=[str(metadata.get("attribution") or "© RainViewer")],
-            warnings=warnings or [],
+            warnings=warnings,
             stale=stale,
             observation_time=observation_time,
             coverage={
                 "spatial_scope_satisfied": has_resolved_location,
-                "temporal_scope_satisfied": temporal_mode == "current",
+                "temporal_scope_satisfied": not asks_other_time
+                and temporal_mode == "current",
             },
         )
 

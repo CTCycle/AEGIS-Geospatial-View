@@ -1122,3 +1122,91 @@ async def test_weather_grid_carries_a_requested_hourly_variable_to_the_provider_
         feature["cloud_cover_mean"] == 20 for feature in result.payload["features"]
     )
     assert result.units["cloud_cover_mean"] == "%"
+
+
+###############################################################################
+def test_rainviewer_discloses_a_requested_time_it_cannot_honour() -> None:
+    provider = RainViewerProvider(service=_RainViewerService())  # type: ignore[arg-type]
+
+    response = run_async_in_thread(
+        provider.fetch(
+            ProviderRequest(
+                capability_id="rainviewer_precipitation_radar",
+                time=datetime(2026, 12, 1, tzinfo=UTC),
+                params={"temporal_mode": "historical"},
+            )
+        )
+    )
+
+    assert response.coverage is not None
+    assert response.coverage["temporal_scope_satisfied"] is False
+    assert any("not applied" in warning for warning in response.warnings)
+
+
+###############################################################################
+def test_eea_noise_is_valid_empty_outside_the_service_bounds() -> None:
+    from server.services.geospatial.providers.eea import EEAProvider
+
+    metadata = {"bounds": [-35, 24, 45, 72], "url": "https://eea.test/wms"}
+
+    def fetch(**params: object):
+        return run_async_in_thread(
+            EEAProvider().fetch(
+                ProviderRequest(
+                    capability_id="eea_noise_end2022",
+                    params={"metadata": metadata, **params},
+                )
+            )
+        )
+
+    assert fetch(latitude=48.85, longitude=2.35).result_status == "ok"
+    tokyo = fetch(latitude=35.68, longitude=139.69)
+    assert tokyo.result_status == "valid_empty"
+    assert tokyo.coverage == {"spatial_scope_satisfied": False}
+    assert tokyo.warnings
+
+
+###############################################################################
+def test_jrc_rejects_a_reversed_time_window_and_warns_outside_the_record() -> None:
+    capability = "jrc_surface_water_change"
+    from server.services.geospatial.providers.base import ProviderInvalidQueryError
+    from server.services.geospatial.providers.jrc import JRCSurfaceWaterProvider
+
+    provider = JRCSurfaceWaterProvider()
+    with pytest.raises(ProviderInvalidQueryError):
+        run_async_in_thread(
+            provider.fetch(
+                ProviderRequest(
+                    capability_id=capability,
+                    time=datetime(2020, 1, 1, tzinfo=UTC),
+                    params={"end_time_iso": "2010-01-01T00:00:00Z"},
+                )
+            )
+        )
+    future = run_async_in_thread(
+        provider.fetch(
+            ProviderRequest(
+                capability_id=capability, time=datetime(2030, 1, 1, tzinfo=UTC)
+            )
+        )
+    )
+    assert future.coverage is not None
+    assert future.coverage["temporal_scope_satisfied"] is False
+    assert future.warnings
+
+
+###############################################################################
+def test_worldcover_warns_when_asked_for_another_year() -> None:
+    from server.services.geospatial.providers.esa import ESAProvider
+
+    response = run_async_in_thread(
+        ESAProvider().fetch(
+            ProviderRequest(
+                capability_id="esa_worldcover",
+                time=datetime(2030, 1, 1, tzinfo=UTC),
+                params={"metadata": {"source_protocol": "WMS"}},
+            )
+        )
+    )
+    assert response.coverage == {"temporal_scope_satisfied": False}
+    assert response.warnings

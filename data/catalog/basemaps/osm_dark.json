@@ -1,7 +1,7 @@
 {
   "id": "osm_dark",
   "name": "Dark Basemap",
-  "provider": "cartodb_tiles",
+  "provider": "osm_tiles",
   "type": "tile",
   "description": "Dark-themed OpenStreetMap basemap designed for high-contrast thematic overlays.",
   "capabilities": [

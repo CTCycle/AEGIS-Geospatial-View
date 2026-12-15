@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from server.common.typing import is_json_object
 
-from typing import Any
+from typing import Any, cast
 
 from server.services.geospatial.cache import CacheLookupStatus, GeospatialCache
 from server.services.geospatial.providers.base import (
@@ -40,6 +40,24 @@ class EEAProvider(GeospatialProvider):
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         metadata = _metadata(request)
         payload = self._descriptor_payload(request, metadata)
+        if _outside_bounds(request, metadata.get("bounds")):
+            # The service has no data outside Europe: an honest empty result
+            # instead of an overlay that renders blank.
+            return ProviderResponse(
+                capability_id=request.capability_id,
+                provider_id=self.provider_id,
+                payload=payload,
+                result_type="raster",
+                result_status="valid_empty",
+                attribution=[
+                    str(metadata.get("attribution") or "European Environment Agency")
+                ],
+                warnings=[
+                    "The EEA END-2022 noise maps cover only EU/EEA countries "
+                    f"(bounds {metadata.get('bounds')}); the requested place is outside."
+                ],
+                coverage={"spatial_scope_satisfied": False},
+            )
         if request.params.get("live_validate"):
             return await self._validated_response(request, metadata, payload)
         return self._response(request, metadata, payload)
@@ -159,3 +177,23 @@ class EEAProvider(GeospatialProvider):
 def _metadata(request: ProviderRequest) -> dict[str, Any]:
     value = request.params.get("metadata")
     return dict(value) if is_json_object(value) else {}
+
+
+###############################################################################
+def _outside_bounds(request: ProviderRequest, bounds: Any) -> bool:
+    """True when the requested area or point does not touch the service bounds."""
+
+    values = cast(list[Any], bounds) if isinstance(bounds, list) else []
+    if len(values) != 4:
+        return False
+    west, south, east, north = (float(value) for value in values)
+    if request.bbox is not None:
+        b_west, b_south, b_east, b_north = request.bbox
+        return b_east < west or b_west > east or b_north < south or b_south > north
+    latitude = request.params.get("latitude")
+    longitude = request.params.get("longitude")
+    if not isinstance(latitude, (int, float)) or not isinstance(
+        longitude, (int, float)
+    ):
+        return False
+    return not (west <= longitude <= east and south <= latitude <= north)

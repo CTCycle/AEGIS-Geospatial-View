@@ -47,14 +47,24 @@ class JRCSurfaceWaterProvider:
             )
         name, label = layer
         start, end = _window(request)
+        if start is not None and end is not None and end < start:
+            raise ProviderInvalidQueryError(
+                "The end time is before the start time; give a start no later "
+                "than the end."
+            )
         covered = start is None or (
             start <= JRC_PERIOD[1] and (end is None or end >= JRC_PERIOD[0])
         )
-        warnings = (
-            ["The surface-water record starts in 1984; earlier years are not covered."]
-            if covered and start is not None and start < JRC_PERIOD[0]
-            else []
-        )
+        warnings: list[str] = []
+        if not covered:
+            warnings.append(
+                "The surface-water record covers 1984-2024 only; the requested "
+                "period is outside it and the whole-period composite is shown."
+            )
+        elif start is not None and start < JRC_PERIOD[0]:
+            warnings.append(
+                "The surface-water record starts in 1984; earlier years are not covered."
+            )
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,

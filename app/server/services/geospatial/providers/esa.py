@@ -16,6 +16,8 @@ from server.services.geospatial.providers.http import (
     fetch_json_url,
 )
 
+WORLDCOVER_YEAR = 2021
+
 
 ###############################################################################
 class ESAProvider(GeospatialProvider):
@@ -153,14 +155,24 @@ class ESAProvider(GeospatialProvider):
         stale: bool = False,
         warnings: list[str] | None = None,
     ) -> ProviderResponse:
+        warnings = list(warnings or [])
+        coverage: dict[str, Any] | None = None
+        if request.time is not None and request.time.year != WORLDCOVER_YEAR:
+            # A single static map: a requested date cannot select another year.
+            warnings.append(
+                f"WorldCover is a static {WORLDCOVER_YEAR} map; the requested "
+                "time was not applied."
+            )
+            coverage = {"temporal_scope_satisfied": False}
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
             payload=payload,
             result_type="raster",
             attribution=[str(metadata.get("attribution") or "ESA WorldCover")],
-            warnings=warnings or [],
+            warnings=warnings,
             stale=stale,
+            coverage=coverage,
         )
 
 
