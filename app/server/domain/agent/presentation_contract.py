@@ -223,6 +223,8 @@ class CompletionSummary(BaseModel):
         default_factory=lambda: list[ObligationOutcome](), max_length=32
     )
     map_state: MapState = "none"
+    # Layers of the verified map, so an answer cannot claim one that is gone.
+    map_layers: list[str] = Field(default_factory=lambda: list[str](), max_length=16)
     presentation_findings: list[str] = Field(
         default_factory=lambda: list[str](), max_length=8
     )
@@ -323,6 +325,7 @@ class CompletionSummary(BaseModel):
 
         return {
             "map_state": self.map_state,
+            **({"map_layers": self.map_layers} if self.map_state == "rendered" else {}),
             "obligations": [
                 {
                     key: value

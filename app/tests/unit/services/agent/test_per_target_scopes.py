@@ -691,6 +691,20 @@ def test_the_answer_says_which_source_ran_when_another_was_named() -> None:
 
 
 ###############################################################################
+def test_the_final_answer_is_told_which_layers_the_verified_map_shows() -> None:
+    state = _state(_compound_route())
+    state.active_map_session = _map(_markers("18.3 °C"))
+    state.render_verified = True
+
+    summary = build_completion_summary(state, {})
+
+    shown = [
+        item.label for item in state.active_map_session.overlay_collection.instances
+    ]
+    assert summary.model_view()["map_layers"] == shown
+
+
+###############################################################################
 def test_imagery_served_by_an_equivalent_for_a_missing_date_is_disclosed() -> None:
     state = _state(_compound_route())
     state.tool_results = [

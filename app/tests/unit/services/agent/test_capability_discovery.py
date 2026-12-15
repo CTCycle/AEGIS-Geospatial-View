@@ -365,6 +365,7 @@ def test_named_sources_that_did_not_run_are_reported(
         ("earthquake data sources", "usgs_earthquakes"),
         ("earthquakes past 30 days", "usgs_earthquakes"),
         ("eurostat house price index", "eurostat_housing_market"),
+        ("earthquakes magnitude 4 5 or greater", "usgs_earthquakes"),
     ],
 )
 def test_an_extra_word_does_not_hide_a_source(query: str, capability_id: str) -> None:

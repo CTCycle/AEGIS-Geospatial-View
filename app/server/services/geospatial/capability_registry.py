@@ -267,6 +267,18 @@ _ROUTING_CONTEXT_TOKENS = _GENERIC_QUERY_TOKENS | {
     "vehicle",
     "vehicles",
     "visualize",
+    # "Magnitude 4.5 or greater" states a filter, not a subject.
+    "above",
+    "below",
+    "between",
+    "greater",
+    "higher",
+    "least",
+    "less",
+    "lower",
+    "more",
+    "or",
+    "than",
 }
 
 _ROUTING_CANONICAL_TERMS = {

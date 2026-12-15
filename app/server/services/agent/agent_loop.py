@@ -2040,7 +2040,8 @@ class AgentLoop:
                         "observation_type": "completion_summary",
                         "instruction": (
                             "Answer only from this summary: disclose unmet obligations, "
-                            "describe the map only if map_state is rendered, use given values."
+                            "describe the map only if map_state is rendered and as showing only "
+                            "its map_layers, use given values."
                         ),
                         **self.completion_summary(state).model_view(),
                     },

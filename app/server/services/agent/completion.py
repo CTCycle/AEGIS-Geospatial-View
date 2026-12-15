@@ -2059,6 +2059,15 @@ def build_completion_summary(
     return CompletionSummary(
         obligations=outcomes,
         map_state=map_state,
+        map_layers=[
+            str(instance.label or instance.capability_id)
+            for instance in (
+                state.active_map_session.overlay_collection.instances
+                if state.active_map_session is not None
+                else []
+            )
+            if instance.visible
+        ][:16],
         presentation_findings=findings,
         substitutions=_substitutions(state),
         truncations=_truncations(state),

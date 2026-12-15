@@ -1967,6 +1967,54 @@ def test_a_view_correction_keeps_the_rejected_plans_layer_removal() -> None:
 
 ###############################################################################
 @pytest.mark.asyncio
+async def test_data_beside_a_place_is_framed_together_with_its_centre() -> None:
+    # The gauges of New Orleans all lie east of the city centre.
+    state = _state()
+    state.location_refs = {
+        "town": ResolvedLocation(
+            label="Town", latitude=47.38, longitude=8.45, location_type="city"
+        )
+    }
+    route = CapabilityRoute(
+        primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+        task_mode="execute",
+        presentation="map",
+        location_mode="target",
+        target_refs=["Town"],
+        capability_queries=["hospitals"],
+    )
+    state.route = route
+    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+
+    result = await _service().apply(
+        MapPlan(
+            expected_collection_revision=0,
+            actions=[
+                AddEvidenceLayerAction(
+                    action="add_evidence_layer",
+                    evidence_ref="evidence:hospitals",
+                    capability_id="places:hospitals",
+                ),
+                SetViewportAction(
+                    action="set_viewport",
+                    strategy="fit_evidence",
+                    evidence_refs=["evidence:hospitals"],
+                ),
+            ],
+        ),
+        state,
+        ToolExecutionContext(conversation_id="conversation-1"),
+    )
+
+    assert result.status == "success", result.error
+    assert state.prepared_map_session is not None
+    view = state.prepared_map_session.viewport.bbox
+    assert view is not None
+    assert view[0] < 8.45 and view[2] >= 8.60
+
+
+###############################################################################
+@pytest.mark.asyncio
 async def test_marking_a_distant_place_moves_the_map_subject_with_the_view() -> None:
     rome = ResolvedLocation(label="Rome, Italy", latitude=41.893, longitude=12.483)
     state = _marking_state({"Rome": rome})

@@ -23,6 +23,10 @@
       "europe",
       "mediterranean"
     ],
+    "variables": [
+      "magnitude",
+      "depth"
+    ],
     "action_tags": [
       "earthquake",
       "hazard",

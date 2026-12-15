@@ -33,6 +33,7 @@ from server.domain.agent.map_plan import (
     SetLayerVisibilityAction,
     SetViewportAction,
 )
+from server.domain.agent.presentation_contract import AREA_LOCATION_TYPES
 from server.domain.agent.tool_result import (
     ToolExecutionError,
     ToolExecutionMetadata,
@@ -45,6 +46,7 @@ from server.services.agent.completion import (
     evidence_numbers,
     geometry_result,
     layer_edit_count,
+    presentation_contract,
 )
 from server.services.agent.final_answer_check import value_is_supported
 from server.services.agent.route_references import place_targets
@@ -472,6 +474,18 @@ class MapPlanService:
                         if len(resolved_targets) > 1
                         else [(matches[-1].longitude, matches[-1].latitude)]
                     )
+                ],
+            )
+            # Data around a place can lie to one side of its centre. The browser
+            # check needs the centre in view, so the view takes it in here.
+            contract = presentation_contract(state, candidate)
+            candidate = viewport_covering_points(
+                candidate,
+                [
+                    (target.longitude, target.latitude)
+                    for target in (contract.targets if contract is not None else [])
+                    if not target.is_global
+                    and target.location_type not in AREA_LOCATION_TYPES
                 ],
             )
             outside = targets_outside_view(state, session_view_bbox(candidate))

@@ -20,6 +20,10 @@
       "seismic",
       "hazard"
     ],
+    "variables": [
+      "magnitude",
+      "depth"
+    ],
     "action_tags": [
       "earthquake",
       "hazard",
