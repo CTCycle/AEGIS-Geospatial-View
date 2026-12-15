@@ -713,7 +713,7 @@ class _Agent:
             type=RunEventType.COMPLETED,
             payload={"state": "completed"},
         )
-        self.runs.mark_completed(run_id)
+        self.runs.mark_completed_if_current(run_id, run.active_run_version)
 
 
 ###############################################################################

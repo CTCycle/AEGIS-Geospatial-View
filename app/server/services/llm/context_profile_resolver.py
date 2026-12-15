@@ -10,7 +10,6 @@ from server.repositories.model_settings import ModelSettingsRepository
 from server.services.chat.model_library import ChatModelLibraryService
 from server.services.llm.context_budget import (
     normalize_model_context_profile,
-    profile_to_request_metadata,
     resolve_model_context_profile,
 )
 from server.services.llm.opencode_provider import (
@@ -186,18 +185,6 @@ class ModelContextProfileResolver:
             profile=profile,
         )
         return profile
-
-    # -------------------------------------------------------------------------
-    def request_metadata(self, provider: str, model: str) -> dict[str, Any]:
-        profile = self.resolve(provider, model)
-        if profile is None:
-            return {}
-        return profile_to_request_metadata(profile)
-
-    # -------------------------------------------------------------------------
-    def selected_request_metadata(self, provider: str, model: str) -> dict[str, Any]:
-        profile = self.resolve_selected(provider, model)
-        return profile_to_request_metadata(profile) if profile is not None else {}
 
     # -------------------------------------------------------------------------
     def invalidate(self) -> None:

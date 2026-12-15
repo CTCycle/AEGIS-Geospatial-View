@@ -107,11 +107,6 @@ class ConversationRepository:
         return record
 
     # -------------------------------------------------------------------------
-    def list_conversations(self) -> list[ConversationRecord]:
-        with self._session_factory() as session:
-            return list(session.execute(select(ConversationRecord)).scalars().all())
-
-    # -------------------------------------------------------------------------
     def list_conversation_page(
         self,
         *,
@@ -222,42 +217,6 @@ class ConversationRepository:
             "has_more": has_more,
             "total": total,
         }
-
-    # -------------------------------------------------------------------------
-    def list_conversations_page(
-        self,
-        *,
-        query: str | None = None,
-        owner_user_id: str | None = None,
-        cursor: str | None = None,
-        limit: int = 20,
-    ) -> dict[str, Any]:
-        """Explicit plural alias used by API composition code."""
-
-        return self.list_conversation_page(
-            query=query,
-            owner_user_id=owner_user_id,
-            cursor=cursor,
-            limit=limit,
-        )
-
-    # -------------------------------------------------------------------------
-    def search_conversations(
-        self,
-        query: str,
-        *,
-        owner_user_id: str | None = None,
-        cursor: str | None = None,
-        limit: int = 20,
-    ) -> dict[str, Any]:
-        """Search conversation titles and original messages."""
-
-        return self.list_conversation_page(
-            query=query,
-            owner_user_id=owner_user_id,
-            cursor=cursor,
-            limit=limit,
-        )
 
     # -------------------------------------------------------------------------
     @staticmethod

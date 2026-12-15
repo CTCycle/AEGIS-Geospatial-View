@@ -97,11 +97,6 @@ class RealtimeConnectionRegistry:
             return_exceptions=True,
         )
 
-    # -------------------------------------------------------------------------
-    async def count(self) -> int:
-        async with self._lock:
-            return len(self._connections)
-
 
 ###############################################################################
 class RealtimeConnection:

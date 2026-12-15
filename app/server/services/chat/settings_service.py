@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 from typing import cast
 
 from server.common.typing import is_json_object, json_array
@@ -180,16 +179,6 @@ class ChatSettingsService:
             credential_presence,
             credential_health,
         )
-
-    # -------------------------------------------------------------------------
-    def credential_identity(self, provider: str) -> str:
-        """Stable digest of the stored (encrypted) key, never the secret itself."""
-
-        digest = hashlib.sha256()
-        for item in self.credentials_repo.list_active():
-            if item.provider == provider:
-                digest.update(f"{item.label}:{item.encrypted_value}".encode("utf-8"))
-        return digest.hexdigest()[:24]
 
     # -------------------------------------------------------------------------
     def get_ollama_url(self) -> str:

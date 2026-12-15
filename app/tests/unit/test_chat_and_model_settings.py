@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+from dataclasses import replace
 from pydantic import ValidationError
 from server.contracts.chat import (
     ModelSettingsUpdateRequest,
@@ -29,7 +31,6 @@ from server.services.llm.context_budget import (
     apply_reported_usage,
     calculate_context_usage_percent,
     compute_context_usage,
-    compute_ollama_context_usage,
     estimate_message_tokens,
     merge_provider_context_usage,
     normalize_model_context_profile,
@@ -479,7 +480,9 @@ def test_static_catalog_profile_is_exact_and_provider_scoped() -> None:
 def test_model_name_alone_never_creates_a_local_context_cap() -> None:
     assert resolve_model_context_profile("ollama", "qwen3.5:2b") is None
 
-    usage = compute_ollama_context_usage(_request("hello", model="qwen3.5:2b"))
+    usage = compute_context_usage(
+        _request("hello", model="qwen3.5:2b"), provider="ollama"
+    )
     assert usage.selected_context_window is None
     assert usage.usage_percent is None
     assert usage.usage_source == "estimated"
@@ -488,7 +491,7 @@ def test_model_name_alone_never_creates_a_local_context_cap() -> None:
 
 ###############################################################################
 def test_provider_metadata_supplies_the_local_cap_and_schema_reservation() -> None:
-    usage = compute_ollama_context_usage(
+    request = replace(
         _request(
             "x" * 5000,
             model="local-alias",
@@ -498,11 +501,12 @@ def test_provider_metadata_supplies_the_local_cap_and_schema_reservation() -> No
                 "context_profile_source": "ollama_show_model_info",
             },
         ),
-        response_schema={
+        response_json_schema={
             "type": "object",
             "properties": {"answer": {"type": "string"}},
         },
     )
+    usage = compute_context_usage(request, provider="ollama")
 
     assert usage.selected_context_window == 40_960
     assert usage.response_schema_tokens > 0

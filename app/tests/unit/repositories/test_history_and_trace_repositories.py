@@ -214,7 +214,7 @@ def test_run_control_is_one_fresh_query_that_never_scans_events() -> None:
     assert len(statements) == 1
     assert "agent_run_events" not in statements[0]
 
-    runs.request_cancel(run.run_id)
+    runs.request_cancel_once(run.run_id)
     cancelled = runs.get_run_control(run.run_id)
     assert cancelled is not None and cancelled.cancel_requested_at is not None
     assert runs.get_run_control("run_missing") is None
@@ -245,7 +245,7 @@ def test_conversation_page_searches_original_messages_and_uses_keyset_cursor() -
     listed.extend(item["conversation_id"] for item in next_page["conversations"])
     assert set(listed) == {first.id, second.id, third.id}
 
-    searched = conversations.search_conversations("hydrograph")
+    searched = conversations.list_conversation_page(query="hydrograph")
     assert [item["conversation_id"] for item in searched["conversations"]] == [
         second.id
     ]

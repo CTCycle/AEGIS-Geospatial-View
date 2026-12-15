@@ -659,20 +659,6 @@ def apply_reported_usage(
 
 
 ###############################################################################
-def compute_ollama_context_usage(
-    request: LLMRequest,
-    *,
-    response_schema: object | None = None,
-) -> ContextUsage:
-    effective = (
-        replace(request, response_json_schema=response_schema)
-        if response_schema is not None
-        else request
-    )
-    return compute_context_usage(effective, provider="ollama")
-
-
-###############################################################################
 def _message_blocks(
     messages: list[dict[str, Any]],
 ) -> list[tuple[list[int], list[dict[str, Any]]]]:

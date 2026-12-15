@@ -23,9 +23,3 @@ def remaining_request_seconds(request: LLMRequest) -> float | None:
     if deadline != deadline or deadline in {float("inf"), float("-inf")}:
         return None
     return deadline - monotonic()
-
-
-###############################################################################
-def request_is_expired(request: LLMRequest) -> bool:
-    remaining = remaining_request_seconds(request)
-    return remaining is not None and remaining <= 0.0

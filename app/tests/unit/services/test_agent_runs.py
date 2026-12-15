@@ -317,7 +317,7 @@ def test_event_repository_rejects_run_and_conversation_mismatch(
             )
         )
 
-    assert repo.get_last_sequence("run_1") == 0
+    assert repo.list_events("run_1") == []
 
 
 ###############################################################################
@@ -709,11 +709,11 @@ def test_cancellation_is_terminal_and_blocks_later_steering(run_repositories) ->
         )
     )
 
-    cancel = run_async_in_thread(
-        lifecycle.cancel_run(conversation.conversation_id, run.run_id)
+    cancel, _ = run_async_in_thread(
+        lifecycle.cancel_run_with_status(conversation.conversation_id, run.run_id)
     )
-    duplicate_cancel = run_async_in_thread(
-        lifecycle.cancel_run(conversation.conversation_id, run.run_id)
+    duplicate_cancel, _ = run_async_in_thread(
+        lifecycle.cancel_run_with_status(conversation.conversation_id, run.run_id)
     )
 
     assert cancel.state == "cancelled"
@@ -798,7 +798,7 @@ def test_cancel_run_cancels_the_matching_in_flight_task(run_repositories) -> Non
         )
         await orchestrator.started.wait()
 
-        response = await lifecycle.cancel_run(
+        response, _ = await lifecycle.cancel_run_with_status(
             conversation.conversation_id,
             run.run_id,
         )

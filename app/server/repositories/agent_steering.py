@@ -20,31 +20,6 @@ class AgentSteeringRepository:
         self._session_factory = database.session
 
     # -------------------------------------------------------------------------
-    def append_steering_message(
-        self,
-        run_id: str,
-        content: str,
-        client_mutation_id: str | None,
-        run_version: int,
-    ) -> SteeringMessageRecord:
-        if client_mutation_id:
-            existing = self.find_by_client_mutation_id(run_id, client_mutation_id)
-            if existing is not None:
-                return existing
-        with self._session_factory() as session:
-            record = AgentSteeringMessageRecord(
-                id=f"steer_{uuid4().hex}",
-                run_id=run_id,
-                run_version=run_version,
-                content=content,
-                client_mutation_id=client_mutation_id,
-            )
-            session.add(record)
-            session.commit()
-            session.refresh(record)
-            return self._to_domain(record)
-
-    # -------------------------------------------------------------------------
     def append_and_update_run(
         self,
         *,

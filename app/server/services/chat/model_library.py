@@ -183,17 +183,6 @@ class ChatModelLibraryService:
         return None
 
     # -------------------------------------------------------------------------
-    @staticmethod
-    def _positive_int(value: object) -> int | None:
-        if value is None or not isinstance(value, (str, int, float)):
-            return None
-        try:
-            parsed = int(value)
-        except TypeError, ValueError:
-            return None
-        return parsed if parsed > 0 else None
-
-    # -------------------------------------------------------------------------
     def list_models(
         self,
         *,

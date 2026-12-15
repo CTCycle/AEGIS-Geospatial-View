@@ -80,35 +80,27 @@ class _FakeRunRepository:
         )
 
     # -------------------------------------------------------------------------
-    def mark_started(self, run_id: str) -> AgentRunSnapshot:
-        assert run_id == self.snapshot.run_id
-        self.snapshot = self.snapshot.model_copy(
-            update={"state": AgentRunState.RUNNING}
-        )
-        return self.snapshot
-
-    # -------------------------------------------------------------------------
     def mark_started_if_current(
         self, run_id: str, expected_run_version: int
     ) -> tuple[AgentRunSnapshot, bool]:
         assert expected_run_version == self.snapshot.active_run_version
-        return self.mark_started(run_id), True
-
-    # -------------------------------------------------------------------------
-    def mark_completed(self, run_id: str) -> AgentRunSnapshot:
         assert run_id == self.snapshot.run_id
-        self.completed = True
         self.snapshot = self.snapshot.model_copy(
-            update={"state": AgentRunState.COMPLETED}
+            update={"state": AgentRunState.RUNNING}
         )
-        return self.snapshot
+        return self.snapshot, True
 
     # -------------------------------------------------------------------------
     def mark_completed_if_current(
         self, run_id: str, expected_run_version: int
     ) -> tuple[AgentRunSnapshot, bool]:
         assert expected_run_version == self.snapshot.active_run_version
-        return self.mark_completed(run_id), True
+        assert run_id == self.snapshot.run_id
+        self.completed = True
+        self.snapshot = self.snapshot.model_copy(
+            update={"state": AgentRunState.COMPLETED}
+        )
+        return self.snapshot, True
 
     # -------------------------------------------------------------------------
     def prepare_render(
@@ -130,19 +122,6 @@ class _FakeRunRepository:
         return self.snapshot, True
 
     # -------------------------------------------------------------------------
-    def mark_failed(self, run_id: str, code: str, message: str) -> AgentRunSnapshot:
-        assert run_id == self.snapshot.run_id
-        self.failed = (code, message)
-        self.snapshot = self.snapshot.model_copy(
-            update={
-                "state": AgentRunState.FAILED,
-                "error_code": code,
-                "error_message": message,
-            }
-        )
-        return self.snapshot
-
-    # -------------------------------------------------------------------------
     def mark_failed_if_current(
         self,
         run_id: str,
@@ -152,19 +131,24 @@ class _FakeRunRepository:
         **_kwargs,
     ) -> tuple[AgentRunSnapshot, bool]:
         assert expected_run_version == self.snapshot.active_run_version
-        return self.mark_failed(run_id, code, message), True
+        assert run_id == self.snapshot.run_id
+        self.failed = (code, message)
+        self.snapshot = self.snapshot.model_copy(
+            update={
+                "state": AgentRunState.FAILED,
+                "error_code": code,
+                "error_message": message,
+            }
+        )
+        return self.snapshot, True
 
     # -------------------------------------------------------------------------
-    def request_cancel(self, run_id: str) -> AgentRunSnapshot:
+    def request_cancel_once(self, run_id: str) -> tuple[AgentRunSnapshot, bool]:
         assert run_id == self.snapshot.run_id
         self.snapshot = self.snapshot.model_copy(
             update={"state": AgentRunState.CANCELLED}
         )
-        return self.snapshot
-
-    # -------------------------------------------------------------------------
-    def request_cancel_once(self, run_id: str) -> tuple[AgentRunSnapshot, bool]:
-        return self.request_cancel(run_id), True
+        return self.snapshot, True
 
 
 ###############################################################################

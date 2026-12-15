@@ -242,50 +242,6 @@ def test_location_resolver_accepts_localized_hierarchical_city_boundary_target()
 
 
 ###############################################################################
-def test_location_resolver_resolves_same_level_peer_targets_independently() -> None:
-    calls: list[str] = []
-
-    ###############################################################################
-    class _Peers:
-        # -------------------------------------------------------------------------
-        async def extract_coordinates(self, **kwargs):  # noqa: ANN003, ANN201
-            calls.append(kwargs["address"])
-            return {
-                "Paris": {
-                    "display_name": "Paris, France",
-                    "lat": 48.8566,
-                    "lon": 2.3522,
-                    "type": "city",
-                    "address": {"city": "Paris", "country": "France"},
-                },
-                "London": {
-                    "display_name": "London, United Kingdom",
-                    "lat": 51.5074,
-                    "lon": -0.1278,
-                    "type": "city",
-                    "address": {"city": "London", "country": "United Kingdom"},
-                },
-            }.get(kwargs["address"])
-
-    resolver = LocationResolver(nominatim_service=_Peers())
-
-    async def _run() -> None:
-        result = await resolver.resolve_location_targets(
-            [
-                LocationSignal(signal_type="city", raw_value="Paris", source="model"),
-                LocationSignal(signal_type="city", raw_value="London", source="model"),
-            ],
-            {},
-        )
-        assert isinstance(result, dict)
-        assert result["paris"].longitude == 2.3522
-        assert result["london"].longitude == -0.1278
-
-    run_async_in_thread(_run())
-    assert calls == ["Paris", "London"]
-
-
-###############################################################################
 def test_location_resolver_prefers_specific_city_signal_over_country() -> None:
 
     calls: list[dict[str, object]] = []
@@ -1240,23 +1196,16 @@ def _previous_place_case(
         ("main station", "station", ("Rome", "Italy"), "Rome"),
     ],
 )
-@pytest.mark.parametrize("entry_point", ["signals", "targets"])
 def test_location_resolver_inherits_previous_place_only_for_references(
     value: str,
     signal_type: str,
     active: tuple[str, str],
     expected_city: str | None,
-    entry_point: str,
 ) -> None:
     resolver, signal, memory, calls = _previous_place_case(value, signal_type, *active)
 
     async def _run() -> None:
-        if entry_point == "signals":
-            result = await resolver.resolve_location_signals([signal], memory)
-        else:
-            targets = await resolver.resolve_location_targets([signal], memory)
-            assert isinstance(targets, dict) and len(targets) == 1
-            result = next(iter(targets.values()))
+        result = await resolver.resolve_location_signals([signal], memory)
         assert isinstance(result, ResolvedLocation)
         assert len(calls) == 1
         assert calls[0]["city"] == expected_city
@@ -1266,28 +1215,21 @@ def test_location_resolver_inherits_previous_place_only_for_references(
     run_async_in_thread(_run())
 
 
-@pytest.mark.parametrize("entry_point", ["signals", "targets"])
-def test_location_resolver_deictic_signal_makes_landmark_inherit_active_city(
-    entry_point: str,
-) -> None:
+def test_location_resolver_deictic_signal_makes_landmark_inherit_active_city() -> None:
     resolver, signal, memory, calls = _previous_place_case(
         "Colosseum", "landmark", "Rome", "Italy"
     )
     signals = [signal, LocationSignal(signal_type="deictic", raw_value="there")]
 
     async def _run() -> None:
-        if entry_point == "signals":
-            result = await resolver.resolve_location_signals(signals, memory)
-        else:
-            result = await resolver.resolve_location_targets(signals, memory)
+        result = await resolver.resolve_location_signals(signals, memory)
         assert not isinstance(result, ClarificationRequest)
         assert calls[0]["city"] == "Rome"
 
     run_async_in_thread(_run())
 
 
-@pytest.mark.parametrize("entry_point", ["signals", "targets"])
-def test_location_resolver_explicit_parent_is_not_duplicated(entry_point: str) -> None:
+def test_location_resolver_explicit_parent_is_not_duplicated() -> None:
     resolver, signal, memory, calls = _previous_place_case(
         "Colosseum", "landmark", "Rome", "Italy"
     )
@@ -1303,10 +1245,7 @@ def test_location_resolver_explicit_parent_is_not_duplicated(entry_point: str) -
     ]
 
     async def _run() -> None:
-        if entry_point == "signals":
-            result = await resolver.resolve_location_signals(signals, memory)
-        else:
-            result = await resolver.resolve_location_targets(signals, memory)
+        result = await resolver.resolve_location_signals(signals, memory)
         assert not isinstance(result, ClarificationRequest)
         assert len(calls) == 1
         assert calls[0]["city"] == "Rome"

@@ -6,7 +6,7 @@ from server.common.typing import is_json_object, json_object
 
 from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from server.contracts.events import (
@@ -129,18 +129,6 @@ class AgentRunEventRepository:
                 statement.order_by(AgentRunEventRecord.sequence.desc()).limit(1)
             )
         return self._to_domain(record) if record is not None else None
-
-    # -------------------------------------------------------------------------
-    def get_last_sequence(self, run_id: str) -> int:
-        with self._session_factory() as session:
-            return int(
-                session.scalar(
-                    select(
-                        func.coalesce(func.max(AgentRunEventRecord.sequence), 0)
-                    ).where(AgentRunEventRecord.run_id == run_id)
-                )
-                or 0
-            )
 
     # -------------------------------------------------------------------------
     def get_latest_checkpoint_state(

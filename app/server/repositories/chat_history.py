@@ -5,7 +5,7 @@ from server.common.typing import is_json_object
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import desc, func, select, update
+from sqlalchemy import func, select, update
 
 from server.domain.agent.conversation import ConversationState
 from server.repositories.database.sqlite import SQLiteRepository
@@ -187,12 +187,6 @@ class ChatHistoryRepository:
         return structured_payload
 
     # -------------------------------------------------------------------------
-    def _last_assistant_payload(self, conversation_id: str) -> dict[str, Any] | None:
-        row = self.get_last_assistant_message(conversation_id)
-        payload = row.get("structured_payload") if row else None
-        return payload if is_json_object(payload) else None
-
-    # -------------------------------------------------------------------------
     def count_messages(self, conversation_id: str) -> int:
         with self._session_factory() as session:
             value = session.scalar(
@@ -237,24 +231,6 @@ class ChatHistoryRepository:
             }
             for row in rows
         ]
-
-    # -------------------------------------------------------------------------
-    def get_last_assistant_message(self, conversation_id: str) -> dict[str, Any] | None:
-        with self._session_factory() as session:
-            row = (
-                session.execute(
-                    select(ChatMessageRecord)
-                    .where(
-                        ChatMessageRecord.conversation_id == conversation_id,
-                        ChatMessageRecord.role == "assistant",
-                    )
-                    .order_by(desc(ChatMessageRecord.turn_index))
-                    .limit(1)
-                )
-                .scalars()
-                .first()
-            )
-        return self._to_message_dict(row) if row is not None else None
 
     # -------------------------------------------------------------------------
     def find_message_by_request_id(

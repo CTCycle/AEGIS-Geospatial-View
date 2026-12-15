@@ -571,98 +571,6 @@ class LocationResolver:
         )
 
     # -------------------------------------------------------------------------
-    async def resolve_location_targets(
-        self,
-        location_signals: list[LocationSignal],
-        memory_snapshot: dict[str, Any],
-    ) -> dict[str, ResolvedLocation] | ClarificationRequest:
-        """Resolve independent same-level targets without collapsing them.
-
-        A single-target request returns a clarification for two same-level
-        places. Comparisons and combined map requests use a bounded multi-target
-        form instead: the most specific level is treated
-        as the target level, each target is geocoded once, and lower-specificity
-        signals remain parent context.  A hierarchical request such as
-        ``EUR in Rome`` therefore still returns one target, while ``Paris and
-        London`` returns two resolved locations.
-        """
-
-        explicit = [
-            signal
-            for signal in location_signals
-            if signal.signal_type not in {"coordinates", *self.DEICTIC_SIGNAL_TYPES}
-            and signal.raw_value.strip()
-        ]
-        if not explicit:
-            result = await self.resolve_location_signals(
-                location_signals,
-                memory_snapshot,
-            )
-            if isinstance(result, ResolvedLocation):
-                return {self._normalize_text(result.label): result}
-            return result
-
-        context_signals = [
-            *explicit,
-            *self._memory_parent_signals(
-                memory_snapshot,
-                explicit,
-                has_deictic_signal=self._has_deictic_signal(location_signals),
-            ),
-        ]
-        highest = max(
-            self.SPECIFICITY_BY_SIGNAL_TYPE.get(signal.signal_type, 0)
-            for signal in context_signals
-        )
-        target_signals = self._dedupe_signals(
-            [
-                signal
-                for signal in context_signals
-                if self.SPECIFICITY_BY_SIGNAL_TYPE.get(signal.signal_type, 0) == highest
-            ]
-        )
-        if len(target_signals) <= 1:
-            result = await self.resolve_location_signals(
-                location_signals,
-                memory_snapshot,
-            )
-            if isinstance(result, ResolvedLocation):
-                key = self._normalize_text(
-                    (target_signals[0].normalized_value or target_signals[0].raw_value)
-                    if target_signals
-                    else result.label
-                )
-                return {key: result}
-            return result
-
-        resolved: dict[str, ResolvedLocation] = {}
-        parent_signals = [
-            signal
-            for signal in context_signals
-            if self.SPECIFICITY_BY_SIGNAL_TYPE.get(signal.signal_type, 0) < highest
-        ]
-        for target in target_signals:
-            candidate = await self._resolve_signal(
-                target,
-                context_signals=parent_signals,
-            )
-            if isinstance(candidate, ClarificationRequest):
-                return candidate
-            if candidate is None:
-                return ClarificationRequest(
-                    question=(
-                        f"Which {target.signal_type} do you mean by "
-                        f"{target.normalized_value or target.raw_value}?"
-                    ),
-                    reason="A requested peer target could not be resolved.",
-                    missing_fields=["location"],
-                )
-            resolved[
-                self._normalize_text(target.normalized_value or target.raw_value)
-            ] = candidate
-        return resolved
-
-    # -------------------------------------------------------------------------
     async def _resolve_same_level_relationship(
         self, signals: Sequence[LocationSignal]
     ) -> ResolvedLocation | ClarificationRequest | None:
@@ -698,19 +606,6 @@ class LocationResolver:
             if all(self._same_resolved_location(first, item) for item in resolved[1:]):
                 return first
         return None
-
-    # -------------------------------------------------------------------------
-    def score_location_matches(
-        self, location_signals: Sequence[LocationSignal]
-    ) -> list[LocationSignal]:
-        return sorted(
-            location_signals,
-            key=lambda item: (
-                self.SPECIFICITY_BY_SIGNAL_TYPE.get(item.signal_type, 0),
-                item.confidence,
-            ),
-            reverse=True,
-        )
 
     # -------------------------------------------------------------------------
     def _dedupe_signals(

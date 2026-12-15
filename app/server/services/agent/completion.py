@@ -615,30 +615,6 @@ class CompletionEvaluator:
             updated.append(item)
         return updated
 
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _has_renderable_output(map_session: MapSession) -> bool:
-        instances = map_session.overlay_collection.instances
-        if not instances:
-            # Empty provider results can still render a valid analysis area.
-            return bool(map_session.bounds or map_session.viewport)
-        for instance in instances:
-            mode = str(instance.rendering_mode).casefold()
-            descriptor = instance.descriptor
-            render_status = str(
-                descriptor.get("render_status") or descriptor.get("renderStatus") or ""
-            ).casefold()
-            result_type = str(
-                descriptor.get("result_type") or descriptor.get("resultType") or ""
-            ).casefold()
-            if (
-                mode not in {"metadata-only", "metadata_only"}
-                and result_type != "metadata"
-                and render_status not in {"unavailable", "invalid", "error", "failed"}
-            ):
-                return True
-        return False
-
 
 ###############################################################################
 def _native_flag(name: str) -> str:

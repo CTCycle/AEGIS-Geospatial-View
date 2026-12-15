@@ -478,7 +478,6 @@ class SearchConversationHistoryInput(StrictToolInput):
 
 # Keep the shorter spelling available to composition code while retaining a
 # descriptive schema/class name in generated tool definitions.
-HistorySearchInput = SearchConversationHistoryInput
 
 
 ###############################################################################
@@ -513,7 +512,6 @@ __all__ = [
     "ExecuteCapabilityInput",
     "ExecuteCapabilityToolInput",
     "EvidenceOperation",
-    "HistorySearchInput",
     "InspectEvidenceInput",
     "MeasureGeospatialInput",
     "ProviderLayerDiscoveryInput",

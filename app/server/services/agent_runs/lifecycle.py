@@ -297,15 +297,6 @@ class RunLifecycleService:
             await self.render_completion_service.shutdown()
 
     # -------------------------------------------------------------------------
-    async def cancel_run(
-        self, conversation_id: str, run_id: str
-    ) -> AgentRunCancelResponse:
-        response, _transitioned = await self.cancel_run_with_status(
-            conversation_id, run_id
-        )
-        return response
-
-    # -------------------------------------------------------------------------
     async def cancel_run_with_status(
         self, conversation_id: str, run_id: str
     ) -> tuple[AgentRunCancelResponse, bool]:

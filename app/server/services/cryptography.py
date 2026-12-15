@@ -79,36 +79,6 @@ class CredentialEncryptionService:
         return decrypted.decode("utf-8")
 
     # -------------------------------------------------------------------------
-    def decrypt_with_key_version(
-        self, encrypted_value: str, key_version: int | str
-    ) -> str:
-        material = self._material
-        assert material is not None
-        if key_version == material.key_version:
-            return self.decrypt(encrypted_value)
-        if not isinstance(self._material_repo, CredentialEncryptionMaterialRepository):
-            raise ValueError(
-                f"Encryption material for version {key_version} is not available."
-            )
-        if not isinstance(key_version, int):
-            raise ValueError(
-                f"Encryption material for version {key_version} is not available."
-            )
-        material = self._material_repo.get_material_by_version(key_version)
-        if material is None:
-            raise ValueError(
-                f"Encryption material for version {key_version} is not available."
-            )
-        fernet = _load_fernet_from_material(material.key_material)
-        try:
-            decrypted = fernet.decrypt(encrypted_value.encode("utf-8"))
-        except InvalidToken as exc:
-            raise ValueError(
-                "Credential cannot be decrypted with the stored key version."
-            ) from exc
-        return decrypted.decode("utf-8")
-
-    # -------------------------------------------------------------------------
     def mask(self, encrypted_value: str | None) -> str | None:
         if not encrypted_value:
             return None

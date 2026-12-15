@@ -714,35 +714,6 @@ class AgentRunRepository:
         return event
 
     # -------------------------------------------------------------------------
-    def set_state(self, run_id: str, state: AgentRunState) -> AgentRunSnapshot:
-        with self._session_factory() as session:
-            record = self._require_run(session, run_id)
-            record.state = state.value
-            session.commit()
-            session.refresh(record)
-            return self._to_snapshot(record)
-
-    # -------------------------------------------------------------------------
-    def request_cancel(self, run_id: str) -> AgentRunSnapshot:
-        with self._session_factory() as session:
-            record = self._require_run(session, run_id)
-            record.state = AgentRunState.CANCELLED.value
-            record.active_slot = None
-            record.cancel_requested_at = record.cancel_requested_at or datetime.now(UTC)
-            record.completed_at = record.completed_at or datetime.now(UTC)
-            if record.presentation_status == "pending":
-                record.presentation_status = "failed"
-            finalized_presentation = _finalize_pending_presentation(
-                record.presentation_json,
-                status="failed",
-            )
-            if finalized_presentation is not None:
-                record.presentation_json = finalized_presentation
-            session.commit()
-            session.refresh(record)
-            return self._to_snapshot(record)
-
-    # -------------------------------------------------------------------------
     def request_cancel_once(self, run_id: str) -> tuple[AgentRunSnapshot, bool]:
         """Transition a non-terminal run to cancelled at most once."""
         with self._session_factory() as session:
@@ -1788,33 +1759,6 @@ class AgentRunRepository:
             return self._to_snapshot(record), int(updated.rowcount) == 1
 
     # -------------------------------------------------------------------------
-    def update_aggregated_request(
-        self,
-        run_id: str,
-        aggregated_request: str,
-        next_version: int,
-    ) -> AgentRunSnapshot:
-        with self._session_factory() as session:
-            record = self._require_run(session, run_id)
-            record.aggregated_request = aggregated_request
-            record.active_run_version = next_version
-            record.state = AgentRunState.UPDATING.value
-            session.commit()
-            session.refresh(record)
-            return self._to_snapshot(record)
-
-    # -------------------------------------------------------------------------
-    def mark_started(self, run_id: str) -> AgentRunSnapshot:
-        with self._session_factory() as session:
-            record = self._require_run(session, run_id)
-            record.state = AgentRunState.RUNNING.value
-            record.started_at = record.started_at or datetime.now(UTC)
-            record.observed_by_worker_version = record.active_run_version
-            session.commit()
-            session.refresh(record)
-            return self._to_snapshot(record)
-
-    # -------------------------------------------------------------------------
     def mark_started_if_current(
         self, run_id: str, expected_run_version: int
     ) -> tuple[AgentRunSnapshot, bool]:
@@ -1847,39 +1791,6 @@ class AgentRunRepository:
             session.commit()
             record = self._require_run(session, run_id)
             return self._to_snapshot(record), int(updated.rowcount or 0) == 1
-
-    # -------------------------------------------------------------------------
-    def mark_completed(self, run_id: str) -> AgentRunSnapshot:
-        with self._session_factory() as session:
-            record = self._require_run(session, run_id)
-            record.state = AgentRunState.COMPLETED.value
-            record.active_slot = None
-            record.completed_at = datetime.now(UTC)
-            session.commit()
-            session.refresh(record)
-            return self._to_snapshot(record)
-
-    # -------------------------------------------------------------------------
-    def mark_failed(self, run_id: str, code: str, message: str) -> AgentRunSnapshot:
-        with self._session_factory() as session:
-            record = self._require_run(session, run_id)
-            record.state = AgentRunState.FAILED.value
-            record.active_slot = None
-            record.error_code = code
-            record.error_message = message
-            record.completed_at = datetime.now(UTC)
-            if record.presentation_status == "pending":
-                record.presentation_status = "failed"
-            finalized_presentation = _finalize_pending_presentation(
-                record.presentation_json,
-                status=record.presentation_status,
-                error_code=code,
-            )
-            if finalized_presentation is not None:
-                record.presentation_json = finalized_presentation
-            session.commit()
-            session.refresh(record)
-            return self._to_snapshot(record)
 
     # -------------------------------------------------------------------------
     @staticmethod
