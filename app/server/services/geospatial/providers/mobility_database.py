@@ -221,12 +221,13 @@ class MobilityDatabaseProvider(GeospatialProvider):
                     "id",
                     "name",
                     "provider",
+                    "dataType",
                     "countryCode",
                     "subdivisionName",
                     "municipality",
                 )
             ).casefold()
-            if query not in haystack:
+            if not all(term in haystack for term in query.split()):
                 return False
         if bbox:
             item_bbox = json_object(item.get("bbox"))

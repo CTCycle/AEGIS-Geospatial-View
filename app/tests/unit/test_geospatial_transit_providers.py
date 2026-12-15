@@ -540,13 +540,14 @@ def test_mobility_database_separates_realtime_urls_and_flags_truncation(
         f"mdb-1,gtfs,Roma,https://x.test/static.zip,https://m.test/latest.zip,{box}",
         f"mdb-2,gtfs_rt,Roma,https://x.test/rt.pb,,{box}",
         f"mdb-3,gtfs,Roma Nord,https://x.test/n.zip,,{box}",
+        f"mdb-4,gbfs,Roma,https://x.test/bikes,,{box}",
     ]
     response = run_async_in_thread(
         _mobility_provider(tmp_path, rows).fetch(
             ProviderRequest(
                 capability_id="mobility_database_feeds",
                 bbox=(12.2, 41.7, 12.8, 42.1),
-                params={"limit": 2},
+                params={"limit": 2, "query": "GTFS Roma"},
             )
         )
     )
