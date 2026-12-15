@@ -171,32 +171,6 @@ class LLMRequestSchemaError(LLMStructuredOutputError):
 
 
 ###############################################################################
-class LLMResponseParsingError(LLMStructuredOutputError):
-    """Raised when a provider response cannot satisfy the requested schema."""
-
-    # -------------------------------------------------------------------------
-    def __init__(
-        self,
-        *,
-        provider: str,
-        model: str,
-        stage: str,
-        detail: str,
-        code: str = "response_parsing_failed",
-        context_usage: dict[str, Any] | None = None,
-    ) -> None:
-        super().__init__(
-            category="response_parsing",
-            provider=provider,
-            model=model,
-            stage=stage,
-            code=code,
-            detail=detail,
-            context_usage=context_usage,
-        )
-
-
-###############################################################################
 class LLMProviderRequestError(RuntimeError):
     """Safe, structured provider failure without response-body or credential leakage."""
 

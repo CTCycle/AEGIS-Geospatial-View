@@ -321,7 +321,6 @@ def _latest_context_usage(
             "reported_output_tokens",
             "reserved_output_tokens",
             "tool_schema_tokens",
-            "response_schema_tokens",
             "safety_margin_tokens",
             "usage_source",
             "usable_prompt_budget_tokens",

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
 from pydantic import ValidationError
 from server.contracts.chat import (
     ModelSettingsUpdateRequest,
@@ -27,11 +26,9 @@ from tests.e2e.helpers.model_capability_metadata import (
 from server.prompts.context import build_compacted_history_summary
 from server.services.llm.errors import LLMContextLimitError
 from server.services.llm.context_budget import (
-    RESPONSE_SCHEMA_EMBEDDED_METADATA_KEY,
     apply_reported_usage,
     calculate_context_usage_percent,
     compute_context_usage,
-    estimate_message_tokens,
     merge_provider_context_usage,
     normalize_model_context_profile,
     prepare_request,
@@ -490,26 +487,19 @@ def test_model_name_alone_never_creates_a_local_context_cap() -> None:
 
 
 ###############################################################################
-def test_provider_metadata_supplies_the_local_cap_and_schema_reservation() -> None:
-    request = replace(
-        _request(
-            "x" * 5000,
-            model="local-alias",
-            metadata={
-                "context_window_tokens": 40_960,
-                "maximum_output_tokens": 4096,
-                "context_profile_source": "ollama_show_model_info",
-            },
-        ),
-        response_json_schema={
-            "type": "object",
-            "properties": {"answer": {"type": "string"}},
+def test_provider_metadata_supplies_the_local_cap_and_output_reservation() -> None:
+    request = _request(
+        "x" * 5000,
+        model="local-alias",
+        metadata={
+            "context_window_tokens": 40_960,
+            "maximum_output_tokens": 4096,
+            "context_profile_source": "ollama_show_model_info",
         },
     )
     usage = compute_context_usage(request, provider="ollama")
 
     assert usage.selected_context_window == 40_960
-    assert usage.response_schema_tokens > 0
     assert usage.reserved_output_tokens == 4096
     assert usage.context_profile_source == "ollama_show_model_info"
     assert usage.usable_prompt_budget_tokens == 36_352
@@ -603,9 +593,7 @@ def test_provider_usage_cannot_erase_canonical_model_limit() -> None:
 
 
 ###############################################################################
-def test_complete_request_counts_messages_tools_and_response_schema_before_compaction() -> (
-    None
-):
+def test_complete_request_counts_messages_and_tools_before_compaction() -> None:
     tool = LLMToolDefinition(
         name="execute",
         description="Execute a geospatial operation.",
@@ -619,10 +607,6 @@ def test_complete_request_counts_messages_tools_and_response_schema_before_compa
         model="bounded-model",
         messages=[{"role": "user", "content": "Find the target."}],
         tools=[tool],
-        response_json_schema={
-            "type": "object",
-            "properties": {"answer": {"type": "string"}},
-        },
         metadata={
             "context_window_tokens": 2048,
             "maximum_output_tokens": 256,
@@ -633,36 +617,9 @@ def test_complete_request_counts_messages_tools_and_response_schema_before_compa
     usage = compute_context_usage(request, provider="test")
 
     assert usage.tool_schema_tokens > 0
-    assert usage.response_schema_tokens > 0
     assert usage.estimated_input_tokens > usage.current_conversation_tokens
     assert usage.usable_prompt_budget_tokens == 1280
     assert usage.usage_percent is not None
-
-
-###############################################################################
-def test_embedded_response_schema_is_counted_once_as_a_message() -> None:
-    messages = [
-        {"role": "system", "content": "Extract the requested object."},
-        {
-            "role": "system",
-            "content": '{"type":"object","properties":{"answer":{"type":"string"}}}',
-        },
-        {"role": "user", "content": "Hello"},
-    ]
-    request = LLMRequest(
-        model="deepseek-v4-flash",
-        messages=messages,
-        response_json_schema={
-            "type": "object",
-            "properties": {"answer": {"type": "string"}},
-        },
-        metadata={RESPONSE_SCHEMA_EMBEDDED_METADATA_KEY: True},
-    )
-
-    usage = compute_context_usage(request, provider="opencode-go")
-
-    assert usage.response_schema_tokens == 0
-    assert usage.estimated_input_tokens == estimate_message_tokens(messages)
 
 
 ###############################################################################

@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-from server.common.typing import is_json_array, is_json_object, json_array, json_object
+from server.common.typing import is_json_array, is_json_object, json_array
 
 import asyncio
 import json
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any
 
 import httpx
-from openai import AsyncOpenAI, OpenAI
+from openai import AsyncOpenAI
 
 from server.services.llm.base import (
     LLMProvider,
@@ -21,26 +21,20 @@ from server.services.llm.context_budget import (
     apply_reported_usage,
     compute_context_usage,
     prepare_request,
-    RESPONSE_SCHEMA_EMBEDDED_METADATA_KEY,
 )
 from server.services.llm.multimodal import normalize_image_content_for_openai_chat
-from server.prompts.providers import build_deepseek_json_schema_instruction
 from server.services.llm.errors import (
     LLMProviderRequestError,
-    LLMResponseParsingError,
     LLMStructuredOutputError,
 )
 from server.services.llm.response_serialization import dump_response_payload
 from server.services.llm.request_deadline import remaining_request_seconds
 from server.services.llm.transport import (
     LLMTransportPolicy,
-    close_sync_client,
 )
 from server.domain.llm.types import (
     LLMRequest,
     LLMResult,
-    LLMStructuredOutput,
-    LLMTextStream,
     LLMToolCall,
     LLMToolDefinition,
     ModelDescriptor,
@@ -53,7 +47,6 @@ RETIRED_DEEPSEEK_MODELS = frozenset({"deepseek-chat", "deepseek-reasoner"})
 ###############################################################################
 class DeepSeekProvider(LLMProvider):
     provider_name = "deepseek"
-    STRUCTURED_FUNCTION_NAME = "submit_structured_response"
 
     # -------------------------------------------------------------------------
     def __init__(
@@ -66,31 +59,12 @@ class DeepSeekProvider(LLMProvider):
         self.api_key = api_key
         self.base_url = (base_url or DEFAULT_DEEPSEEK_BASE_URL).rstrip("/")
         self.transport_policy = transport_policy or LLMTransportPolicy()
-        self._declared_model_capabilities: dict[str, dict[str, bool]] = {}
+        self._declared_tool_support: dict[str, bool] = {}
 
     # -------------------------------------------------------------------------
     def _request_headers(self, request: LLMRequest | None = None) -> dict[str, str]:
         _ = request
         return {}
-
-    # -------------------------------------------------------------------------
-    def _client(
-        self,
-        request: LLMRequest | None = None,
-        *,
-        stage: str = "chat",
-    ) -> Any:
-        kwargs: dict[str, Any] = {
-            "api_key": self.api_key,
-            "base_url": self.base_url,
-            "timeout": self.transport_policy.timeout_for(stage),
-            "max_retries": 0,
-            "http_client": httpx.Client(**self.transport_policy.httpx_options(stage)),
-        }
-        headers = self._request_headers(request)
-        if headers:
-            kwargs["default_headers"] = headers
-        return OpenAI(**kwargs)
 
     # -------------------------------------------------------------------------
     def _async_client(
@@ -112,19 +86,6 @@ class DeepSeekProvider(LLMProvider):
         if headers:
             kwargs["default_headers"] = headers
         return AsyncOpenAI(**kwargs)
-
-    # -------------------------------------------------------------------------
-    def _client_for_request(self, request: LLMRequest, *, stage: str = "chat") -> Any:
-        client = self._client(request, stage=stage)
-        remaining = remaining_request_seconds(request)
-        if remaining is None:
-            return client
-        if remaining <= 0:
-            raise TimeoutError("The bounded LLM request deadline has expired.")
-        with_options = getattr(client, "with_options", None)
-        if callable(with_options):
-            return with_options(timeout=remaining)
-        return client
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -201,35 +162,17 @@ class DeepSeekProvider(LLMProvider):
             if is_json_object(item) and str(item.get("id") or "").strip()
         ]
         for model in models:
-            declared = {
-                key: value
-                for key, value in model.metadata.items()
-                if key in {"supports_tools", "supports_structured_output"}
-                and isinstance(value, bool)
-            }
-            if declared:
-                self._declared_model_capabilities[model.name.lower()] = declared
+            supports_tools = model.metadata.get("supports_tools")
+            if isinstance(supports_tools, bool):
+                self._declared_tool_support[model.name.lower()] = supports_tools
         return models
 
     # -------------------------------------------------------------------------
     def supports_tools(self, model: str) -> bool | None:
         if model.strip().lower() in RETIRED_DEEPSEEK_MODELS:
             return False
-        declared = self._declared_model_capabilities.get(model.strip().lower(), {}).get(
-            "supports_tools"
-        )
-        if isinstance(declared, bool):
-            return declared
-        return True if model.strip().lower().startswith("deepseek-") else None
-
-    # -------------------------------------------------------------------------
-    def supports_structured_output(self, model: str) -> bool | None:
-        if model.strip().lower() in RETIRED_DEEPSEEK_MODELS:
-            return False
-        declared = self._declared_model_capabilities.get(model.strip().lower(), {}).get(
-            "supports_structured_output"
-        )
-        if isinstance(declared, bool):
+        declared = self._declared_tool_support.get(model.strip().lower())
+        if declared is not None:
             return declared
         return True if model.strip().lower().startswith("deepseek-") else None
 
@@ -262,126 +205,17 @@ class DeepSeekProvider(LLMProvider):
         }
 
     # -------------------------------------------------------------------------
-    def chat(
-        self,
-        request: LLMRequest,
-        *,
-        tools: Sequence[LLMToolDefinition] | None = None,
-        tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
-    ) -> LLMResult:
-        self._validate_model_selection(request)
-        native_tools = list(tools or request.tools or [])
-        schema = response_json_schema or request.response_json_schema
-        metadata = dict(request.metadata)
-        if schema and not native_tools:
-            metadata[RESPONSE_SCHEMA_EMBEDDED_METADATA_KEY] = True
-        effective_request = replace(
-            request,
-            tools=native_tools or None,
-            response_json_schema=schema,
-            metadata=metadata,
-        )
-        if schema and not native_tools:
-            effective_request = replace(
-                effective_request,
-                messages=self._messages_with_json_schema(
-                    effective_request.messages, schema
-                ),
-            )
-        effective_request = prepare_request(
-            effective_request, provider=self.provider_name
-        )
-        usage = compute_context_usage(effective_request, provider=self.provider_name)
-        try:
-            self._validate_request_capabilities(effective_request)
-        except LLMStructuredOutputError as exc:
-            exc.context_usage = usage.to_dict()
-            raise
-        kwargs: dict[str, Any] = {}
-        max_tokens = self._request_max_tokens(effective_request)
-        if max_tokens is not None:
-            kwargs["max_tokens"] = max_tokens
-        kwargs.update(self._request_thinking_options(effective_request))
-        if native_tools:
-            kwargs["tools"] = [
-                self.tool_to_openai_schema(tool) for tool in native_tools
-            ]
-            effective_choice = self._effective_tool_choice(
-                tool_choice or request.tool_choice or "auto", native_tools
-            )
-            if effective_choice is not None:
-                kwargs["tool_choice"] = effective_choice
-        if schema and not native_tools:
-            kwargs["response_format"] = {"type": "json_object"}
-        client: Any | None = None
-        try:
-            client = self._client_for_request(effective_request, stage="chat")
-            if client is None:
-                raise RuntimeError("DeepSeek client was not initialized.")
-            kwargs.update(
-                model=effective_request.model,
-                messages=self.normalize_tool_messages(effective_request.messages),
-                temperature=effective_request.temperature,
-                stream=False,
-            )
-            response = client.chat.completions.create(**kwargs)
-            if _is_reasoning_only(response):
-                response = client.chat.completions.create(**kwargs)
-        except LLMProviderRequestError:
-            raise
-        except Exception as exc:
-            raise LLMProviderRequestError.from_exception(
-                exc,
-                provider=self.provider_name,
-                model=request.model,
-                stage="chat",
-                context_usage=usage.to_dict(),
-            ) from exc
-        finally:
-            if client is not None:
-                close_sync_client(client)
-        raw = dump_response_payload(response)
-        usage = apply_reported_usage(usage, raw)
-        content, tool_calls = self._parse_choice(response)
-        return LLMResult(
-            content=content,
-            raw=raw,
-            tool_calls=tool_calls,
-            finish_reason=self._finish_reason(response),
-            context_usage=usage.to_dict(),
-        )
-
-    # -------------------------------------------------------------------------
     async def achat(
         self,
         request: LLMRequest,
         *,
         tools: Sequence[LLMToolDefinition] | None = None,
         tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
     ) -> LLMResult:
         self._validate_model_selection(request)
         native_tools = list(tools or request.tools or [])
-        schema = response_json_schema or request.response_json_schema
-        metadata = dict(request.metadata)
-        if schema and not native_tools:
-            metadata[RESPONSE_SCHEMA_EMBEDDED_METADATA_KEY] = True
-        effective_request = replace(
-            request,
-            tools=native_tools or None,
-            response_json_schema=schema,
-            metadata=metadata,
-        )
-        if schema and not native_tools:
-            effective_request = replace(
-                effective_request,
-                messages=self._messages_with_json_schema(
-                    effective_request.messages, schema
-                ),
-            )
         effective_request = prepare_request(
-            effective_request, provider=self.provider_name
+            replace(request, tools=native_tools or None), provider=self.provider_name
         )
         usage = compute_context_usage(effective_request, provider=self.provider_name)
         try:
@@ -403,8 +237,6 @@ class DeepSeekProvider(LLMProvider):
             )
             if effective_choice is not None:
                 kwargs["tool_choice"] = effective_choice
-        if schema and not native_tools:
-            kwargs["response_format"] = {"type": "json_object"}
         client: Any | None = None
         started = time.perf_counter()
         try:
@@ -457,65 +289,6 @@ class DeepSeekProvider(LLMProvider):
         )
 
     # -------------------------------------------------------------------------
-    def stream_chat(self, request: LLMRequest) -> Iterable[str]:
-        self._validate_model_selection(request)
-        request = prepare_request(request, provider=self.provider_name)
-        usage = compute_context_usage(request, provider=self.provider_name)
-        stream: LLMTextStream
-
-        def iterate() -> Iterable[str]:
-            nonlocal usage
-            client: Any | None = None
-            try:
-                client = self._client_for_request(request, stage="stream")
-                if client is None:
-                    raise RuntimeError("DeepSeek client was not initialized.")
-                max_tokens = self._request_max_tokens(request)
-                response_stream = client.chat.completions.create(
-                    model=request.model,
-                    messages=self.normalize_tool_messages(request.messages),
-                    temperature=request.temperature,
-                    stream=True,
-                    stream_options={"include_usage": True},
-                    **({"max_tokens": max_tokens} if max_tokens is not None else {}),
-                )
-                for chunk in response_stream:
-                    remaining = remaining_request_seconds(request)
-                    if remaining is not None and remaining <= 0:
-                        raise TimeoutError(
-                            "The bounded LLM request deadline has expired."
-                        )
-                    usage = apply_reported_usage(
-                        usage,
-                        dump_response_payload(chunk),
-                    )
-                    stream.context_usage = usage.to_dict()
-                    delta = (
-                        chunk.choices[0].delta
-                        if getattr(chunk, "choices", None)
-                        else None
-                    )
-                    text = getattr(delta, "content", None)
-                    if isinstance(text, str) and text:
-                        yield text
-            except LLMProviderRequestError:
-                raise
-            except Exception as exc:
-                raise LLMProviderRequestError.from_exception(
-                    exc,
-                    provider=self.provider_name,
-                    model=request.model,
-                    stage="stream",
-                    context_usage=usage.to_dict(),
-                ) from exc
-            finally:
-                if client is not None:
-                    close_sync_client(client)
-
-        stream = LLMTextStream(iterate(), context_usage=usage.to_dict())
-        return stream
-
-    # -------------------------------------------------------------------------
     def _effective_tool_choice(
         self, tool_choice: str, native_tools: Sequence[LLMToolDefinition]
     ) -> str | None:
@@ -531,353 +304,10 @@ class DeepSeekProvider(LLMProvider):
         if (
             tool_choice == "required"
             and len(native_tools) == 1
-            and self._uses_structured_function_transport()
+            and self.provider_name in {"opencode", "opencode-go"}
         ):
             return None
         return tool_choice
-
-    # -------------------------------------------------------------------------
-    def _uses_structured_function_transport(self) -> bool:
-        return self.provider_name in {"opencode", "opencode-go"}
-
-    # -------------------------------------------------------------------------
-    def _structured_function_schema(self, schema: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "type": "function",
-            "function": {
-                "name": self.STRUCTURED_FUNCTION_NAME,
-                "description": (
-                    "Return exactly one top-level JSON object whose properties are "
-                    "the extraction fields. Never wrap the arguments under "
-                    "provider_contract, token, result, or any other key."
-                ),
-                "parameters": schema,
-                "strict": True,
-            },
-        }
-
-    # -------------------------------------------------------------------------
-    def _parse_structured_payload(
-        self,
-        response: Any,
-        schema: type[Any],
-        request: LLMRequest,
-        usage: Any,
-    ) -> LLMStructuredOutput:
-        content, tool_calls = self._parse_choice(response)
-        if self._uses_structured_function_transport() and tool_calls:
-            if content.strip():
-                raise LLMResponseParsingError(
-                    provider=self.provider_name,
-                    model=request.model,
-                    stage="structured_output",
-                    code="structured_invalid_payload",
-                    detail="The provider returned both structured function arguments and content.",
-                    context_usage=usage.to_dict(),
-                )
-            if len(tool_calls) != 1:
-                raise LLMResponseParsingError(
-                    provider=self.provider_name,
-                    model=request.model,
-                    stage="structured_output",
-                    code="structured_invalid_payload",
-                    detail="The provider returned multiple structured native-response functions.",
-                    context_usage=usage.to_dict(),
-                )
-            call = tool_calls[0]
-            if call.name != self.STRUCTURED_FUNCTION_NAME or not call.arguments:
-                raise LLMResponseParsingError(
-                    provider=self.provider_name,
-                    model=request.model,
-                    stage="structured_output",
-                    code="structured_invalid_payload",
-                    detail="The provider returned an unexpected structured native-response function.",
-                    context_usage=usage.to_dict(),
-                )
-            loaded: object = call.arguments
-        else:
-            try:
-                loaded = json.loads(content or "{}")
-            except (TypeError, json.JSONDecodeError) as exc:
-                raise LLMResponseParsingError(
-                    provider=self.provider_name,
-                    model=request.model,
-                    stage="structured_output",
-                    code="structured_invalid_payload",
-                    detail="The provider returned invalid JSON for the structured native response.",
-                    context_usage=usage.to_dict(),
-                ) from exc
-        if not is_json_object(loaded):
-            raise LLMResponseParsingError(
-                provider=self.provider_name,
-                model=request.model,
-                stage="structured_output",
-                code="structured_invalid_payload",
-                detail="The provider returned a JSON value instead of an object.",
-                context_usage=usage.to_dict(),
-            )
-        validator = getattr(schema, "model_validate", None)
-        if not callable(validator):
-            return LLMStructuredOutput(
-                loaded,
-                context_usage=usage.to_dict(),
-                provided_fields=loaded.keys(),
-            )
-        try:
-            validated = validator(loaded)
-        except Exception as exc:  # noqa: BLE001
-            validation_errors = getattr(exc, "errors", None)
-            invalid_paths: list[str] = []
-            if callable(validation_errors):
-                try:
-                    error_items: object = validation_errors()
-                    if not isinstance(error_items, list):
-                        error_items = []
-                    for raw_item in cast(list[object], error_items):
-                        if not is_json_object(raw_item):
-                            continue
-                        item = raw_item
-                        raw_location = item.get("loc")
-                        location_parts: Sequence[object] = (
-                            cast(Sequence[object], raw_location)
-                            if isinstance(raw_location, (list, tuple))
-                            else ()
-                        )
-                        location = ".".join(
-                            str(part) for part in location_parts
-                        ).strip()
-                        error_type = str(item.get("type") or "invalid").strip()
-                        if location:
-                            invalid_paths.append(f"{location} ({error_type})")
-                except Exception:  # noqa: BLE001
-                    invalid_paths = []
-            detail = (
-                "The provider response did not match the requested extraction schema."
-            )
-            if invalid_paths:
-                detail += " Invalid fields: " + ", ".join(invalid_paths[:8]) + "."
-            raise LLMResponseParsingError(
-                provider=self.provider_name,
-                model=request.model,
-                stage="structured_output",
-                code="structured_invalid_payload",
-                detail=detail,
-                context_usage=usage.to_dict(),
-            ) from exc
-        dumper = getattr(validated, "model_dump", None)
-        payload = json_object(dumper(mode="json")) if callable(dumper) else loaded
-        return LLMStructuredOutput(
-            payload,
-            context_usage=usage.to_dict(),
-            provided_fields=loaded.keys(),
-        )
-
-    # -------------------------------------------------------------------------
-    def structured_output(
-        self, request: LLMRequest, schema: type[Any]
-    ) -> dict[str, Any]:
-        self._validate_model_selection(request)
-        model_json_schema = getattr(schema, "model_json_schema", None)
-        json_schema = (
-            json_object(model_json_schema()) if callable(model_json_schema) else {}
-        )
-        metadata = dict(request.metadata)
-        metadata[RESPONSE_SCHEMA_EMBEDDED_METADATA_KEY] = True
-        function_transport = self._uses_structured_function_transport()
-        request = prepare_request(
-            replace(
-                request,
-                response_json_schema=None if function_transport else json_schema,
-                messages=(
-                    list(request.messages)
-                    if function_transport
-                    else self._messages_with_json_schema(request.messages, json_schema)
-                ),
-                metadata=metadata,
-            ),
-            provider=self.provider_name,
-        )
-        usage = compute_context_usage(request, provider=self.provider_name)
-        try:
-            self._validate_request_capabilities(
-                replace(request, response_json_schema=json_schema)
-            )
-        except LLMStructuredOutputError as exc:
-            if exc.code == "model_structured_output_unsupported":
-                exc.code = "structured_schema_unsupported"
-            exc.context_usage = usage.to_dict()
-            raise
-        client: Any | None = None
-        try:
-            client = self._client_for_request(request, stage="structured_output")
-            if client is None:
-                raise RuntimeError("DeepSeek client was not initialized.")
-            max_tokens = self._request_max_tokens(request)
-            request_kwargs: dict[str, Any] = {
-                "model": request.model,
-                "messages": self.normalize_tool_messages(request.messages),
-                "temperature": request.temperature,
-                "stream": False,
-            }
-            if function_transport:
-                # OpenCode Go's thinking-mode models reject every explicit
-                # ``tool_choice`` value (including the otherwise standard
-                # forced-function object).  Supplying exactly one structured
-                # function leaves the provider no other tool to select while
-                # preserving its supported Chat Completions transport.  The
-                # response parser remains strict about the function name,
-                # cardinality, and typed payload.
-                request_kwargs["tools"] = [
-                    self._structured_function_schema(json_schema)
-                ]
-            else:
-                request_kwargs["response_format"] = {"type": "json_object"}
-            if max_tokens is not None:
-                request_kwargs["max_tokens"] = max_tokens
-            request_kwargs.update(self._request_thinking_options(request))
-            response = client.chat.completions.create(**request_kwargs)
-        except LLMProviderRequestError as exc:
-            if exc.code == "provider_timeout":
-                exc.code = "structured_timeout"
-            raise
-        except Exception as exc:
-            error = LLMProviderRequestError.from_exception(
-                exc,
-                provider=self.provider_name,
-                model=request.model,
-                stage="structured_output",
-                context_usage=usage.to_dict(),
-            )
-            if error.code == "provider_timeout":
-                error.code = "structured_timeout"
-            raise error from exc
-        finally:
-            if client is not None:
-                close_sync_client(client)
-        raw = dump_response_payload(response)
-        usage = apply_reported_usage(usage, raw)
-        return self._parse_structured_payload(response, schema, request, usage)
-
-    # -------------------------------------------------------------------------
-    async def astructured_output(
-        self, request: LLMRequest, schema: type[Any]
-    ) -> dict[str, Any]:
-        self._validate_model_selection(request)
-        model_json_schema = getattr(schema, "model_json_schema", None)
-        json_schema = (
-            json_object(model_json_schema()) if callable(model_json_schema) else {}
-        )
-        metadata = dict(request.metadata)
-        metadata[RESPONSE_SCHEMA_EMBEDDED_METADATA_KEY] = True
-        function_transport = self._uses_structured_function_transport()
-        request = prepare_request(
-            replace(
-                request,
-                response_json_schema=None if function_transport else json_schema,
-                messages=(
-                    list(request.messages)
-                    if function_transport
-                    else self._messages_with_json_schema(request.messages, json_schema)
-                ),
-                metadata=metadata,
-            ),
-            provider=self.provider_name,
-        )
-        usage = compute_context_usage(request, provider=self.provider_name)
-        try:
-            self._validate_request_capabilities(
-                replace(request, response_json_schema=json_schema)
-            )
-        except LLMStructuredOutputError as exc:
-            if exc.code == "model_structured_output_unsupported":
-                exc.code = "structured_schema_unsupported"
-            exc.context_usage = usage.to_dict()
-            raise
-        max_tokens = self._request_max_tokens(request)
-        client: Any | None = None
-        started = time.perf_counter()
-        try:
-            client = self._async_client(request, stage="structured_output")
-            request_client: Any = client
-            remaining = remaining_request_seconds(request)
-            if remaining is not None:
-                if remaining <= 0:
-                    raise TimeoutError("The bounded LLM request deadline has expired.")
-                with_options = getattr(client, "with_options", None)
-                if callable(with_options):
-                    request_client = with_options(timeout=remaining)
-            request_kwargs: dict[str, Any] = {
-                "model": request.model,
-                "messages": self.normalize_tool_messages(request.messages),
-                "temperature": request.temperature,
-                "stream": False,
-            }
-            if function_transport:
-                request_kwargs["tools"] = [
-                    self._structured_function_schema(json_schema)
-                ]
-            else:
-                request_kwargs["response_format"] = {"type": "json_object"}
-            if max_tokens is not None:
-                request_kwargs["max_tokens"] = max_tokens
-            request_kwargs.update(self._request_thinking_options(request))
-            response = await request_client.chat.completions.create(**request_kwargs)
-        except asyncio.CancelledError:
-            raise
-        except LLMProviderRequestError as exc:
-            if exc.code == "provider_timeout":
-                exc.code = "structured_timeout"
-            raise
-        except Exception as exc:
-            error = LLMProviderRequestError.from_exception(
-                exc,
-                provider=self.provider_name,
-                model=request.model,
-                stage="structured_output",
-                context_usage=usage.to_dict(),
-                elapsed_ms=max(0, int((time.perf_counter() - started) * 1000)),
-            )
-            if error.code == "provider_timeout":
-                error.code = "structured_timeout"
-            raise error from exc
-        finally:
-            if client is not None:
-                try:
-                    await client.close()
-                except Exception:
-                    pass
-        raw = dump_response_payload(response)
-        usage = apply_reported_usage(usage, raw)
-        return self._parse_structured_payload(response, schema, request, usage)
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _messages_with_json_schema(
-        messages: list[dict[str, Any]], schema: dict[str, Any]
-    ) -> list[dict[str, Any]]:
-        return [
-            *messages,
-            {
-                "role": "system",
-                "content": build_deepseek_json_schema_instruction(schema),
-            },
-        ]
-
-    # -------------------------------------------------------------------------
-    def embeddings(self, *, model: str, input_text: str) -> list[float]:
-        _ = input_text
-        raise LLMProviderRequestError(
-            provider=self.provider_name,
-            model=model,
-            stage="embeddings",
-            code="provider_capability_unsupported",
-            category="model_capability",
-            retryable=False,
-        )
-
-    # -------------------------------------------------------------------------
-    def health_check(self) -> dict[str, Any]:
-        return {"ok": True, "detail": "configured"}
 
     # -------------------------------------------------------------------------
     @staticmethod

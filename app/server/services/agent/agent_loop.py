@@ -280,7 +280,6 @@ class AgentProvider(Protocol):
         *,
         tools: Sequence[LLMToolDefinition] | None = None,
         tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
     ) -> LLMResult: ...
 
     # -------------------------------------------------------------------------

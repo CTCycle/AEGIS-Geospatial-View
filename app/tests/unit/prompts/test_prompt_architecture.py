@@ -5,7 +5,6 @@ from server.prompts.agent import (
     build_native_context_messages,
 )
 from server.prompts.context import build_compacted_history_summary
-from server.prompts.providers import build_deepseek_json_schema_instruction
 
 
 ###############################################################################
@@ -46,6 +45,3 @@ def test_native_context_projection_carries_canonical_state_and_observations() ->
 ###############################################################################
 def test_shared_prompt_helpers_render_without_unresolved_placeholders() -> None:
     assert "{summary}" not in build_compacted_history_summary("older turn")
-    assert "{schema_json}" not in build_deepseek_json_schema_instruction(
-        {"type": "object"}
-    )

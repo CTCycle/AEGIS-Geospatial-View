@@ -13,7 +13,6 @@ class LLMTransportPolicy:
 
     request_timeout_seconds: float = 30.0
     catalog_timeout_seconds: float = 5.0
-    stream_timeout_seconds: float = 60.0
     structured_timeout_seconds: float = 90.0
     max_attempts: int = 2
     retry_backoff_base_seconds: float = 0.25
@@ -32,7 +31,6 @@ class LLMTransportPolicy:
         for name in (
             "request_timeout_seconds",
             "catalog_timeout_seconds",
-            "stream_timeout_seconds",
             "structured_timeout_seconds",
         ):
             value = float(getattr(self, name))
@@ -73,7 +71,6 @@ class LLMTransportPolicy:
         )
         return cls(
             request_timeout_seconds=model_timeout,
-            stream_timeout_seconds=model_timeout,
             max_attempts=max_attempts,
             retry_backoff_base_seconds=_non_negative_float(
                 getattr(settings, "retry_backoff_base_seconds", None),
@@ -106,8 +103,6 @@ class LLMTransportPolicy:
     def timeout_for(self, stage: str) -> float:
         if stage == "catalog":
             return self.catalog_timeout_seconds
-        if stage == "stream":
-            return self.stream_timeout_seconds
         if stage == "structured_output":
             return self.structured_timeout_seconds
         return self.request_timeout_seconds

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -212,8 +211,6 @@ def build_messages_payload(**kwargs: Any) -> dict[str, Any]:
     thinking = json_object(json_object(kwargs.get("extra_body")).get("thinking"))
     if thinking.get("type") == "disabled":
         payload["thinking"] = {"type": "disabled"}
-    if kwargs.get("stream"):
-        payload["stream"] = True
     return payload
 
 
@@ -273,38 +270,8 @@ def completion_from_message(body: dict[str, Any]) -> _Payload:
 
 
 ###############################################################################
-def _raise_for_status(response: httpx.Response) -> None:
-    if response.status_code >= 400:
-        raise _MessagesHTTPError(response.status_code, response.text)
-
-
-###############################################################################
-def _stream_chunks(lines: Iterator[str]) -> Iterator[_Payload]:
-    usage: dict[str, Any] = {}
-    for line in lines:
-        if not line.startswith("data:"):
-            continue
-        try:
-            event = json_object(json.loads(line[5:].strip()))
-        except json.JSONDecodeError:
-            continue
-        kind = event.get("type")
-        if kind == "error":
-            raise _MessagesHTTPError(500, json.dumps(event.get("error")))
-        if kind == "message_start":
-            usage.update(json_object(json_object(event.get("message")).get("usage")))
-        elif kind == "message_delta":
-            usage.update(json_object(event.get("usage")))
-        elif kind == "content_block_delta":
-            delta = json_object(event.get("delta"))
-            if delta.get("type") == "text_delta" and delta.get("text"):
-                yield _Payload({"choices": [{"delta": {"content": delta["text"]}}]})
-    yield _Payload({"choices": [], "usage": _usage(usage)})
-
-
-###############################################################################
-class _Completions:
-    """Chat Completions-shaped facade over OpenCode's Messages endpoint."""
+class _MessagesClient:
+    """Async SDK-shaped client surface over OpenCode's Messages endpoint."""
 
     # -------------------------------------------------------------------------
     def __init__(
@@ -313,6 +280,8 @@ class _Completions:
         request: LLMRequest | None,
         stage: str,
     ) -> None:
+        self.chat = self
+        self.completions = self
         self._url = f"{transport.base_url}/messages"
         self._headers = {
             **transport._request_headers(request),  # pyright: ignore[reportPrivateUsage]
@@ -324,76 +293,18 @@ class _Completions:
         self._options: dict[str, Any] = transport.transport_policy.httpx_options(stage)
 
     # -------------------------------------------------------------------------
-    def with_timeout(self, timeout: float) -> None:
-        self._options = {**self._options, "timeout": timeout}
-
-    # -------------------------------------------------------------------------
-    def create(self, **kwargs: Any) -> Any:
-        payload = build_messages_payload(**kwargs)
-        if payload.get("stream"):
-            return self._stream(payload)
-        with httpx.Client(**self._options) as client:
-            response = client.post(self._url, headers=self._headers, json=payload)
-        _raise_for_status(response)
-        return completion_from_message(json_object(response.json()))
-
-    # -------------------------------------------------------------------------
-    def _stream(self, payload: dict[str, Any]) -> Iterator[_Payload]:
-        with httpx.Client(**self._options) as client:
-            with client.stream(
-                "POST", self._url, headers=self._headers, json=payload
-            ) as response:
-                if response.status_code >= 400:
-                    response.read()
-                    _raise_for_status(response)
-                yield from _stream_chunks(response.iter_lines())
-
-    # -------------------------------------------------------------------------
-    async def acreate(self, **kwargs: Any) -> Any:
-        payload = build_messages_payload(**kwargs)
-        async with httpx.AsyncClient(**self._options) as client:
-            response = await client.post(self._url, headers=self._headers, json=payload)
-        _raise_for_status(response)
-        return completion_from_message(json_object(response.json()))
-
-
-###############################################################################
-class _MessagesClient:
-    """Drop-in for the SDK client surface DeepSeekProvider consumes."""
-
-    # -------------------------------------------------------------------------
-    def __init__(self, completions: _Completions) -> None:
-        self.chat = self
-        self.completions = completions
-
-    # -------------------------------------------------------------------------
     def with_options(self, *, timeout: float) -> "_MessagesClient":
-        self.completions.with_timeout(timeout)
-        return self
-
-    # -------------------------------------------------------------------------
-    def close(self) -> None:
-        return None
-
-
-###############################################################################
-class _AsyncMessagesClient:
-    """Async counterpart; ``chat.completions.create`` is awaitable."""
-
-    # -------------------------------------------------------------------------
-    def __init__(self, completions: _Completions) -> None:
-        self.chat = self
-        self.completions = self
-        self._completions = completions
-
-    # -------------------------------------------------------------------------
-    def with_options(self, *, timeout: float) -> "_AsyncMessagesClient":
-        self._completions.with_timeout(timeout)
+        self._options = {**self._options, "timeout": timeout}
         return self
 
     # -------------------------------------------------------------------------
     async def create(self, **kwargs: Any) -> Any:
-        return await self._completions.acreate(**kwargs)
+        payload = build_messages_payload(**kwargs)
+        async with httpx.AsyncClient(**self._options) as client:
+            response = await client.post(self._url, headers=self._headers, json=payload)
+        if response.status_code >= 400:
+            raise _MessagesHTTPError(response.status_code, response.text)
+        return completion_from_message(json_object(response.json()))
 
     # -------------------------------------------------------------------------
     async def close(self) -> None:
@@ -404,8 +315,8 @@ class _AsyncMessagesClient:
 class _OpenCodeMessagesTransport(DeepSeekProvider):
     """Anthropic Messages serialization with OpenCode identity and headers.
 
-    Reuses the Chat Completions orchestration (tools, structured function,
-    streaming, usage accounting) and swaps only the wire format.
+    Reuses the Chat Completions orchestration (tools, usage accounting) and
+    swaps only the wire format.
     """
 
     # -------------------------------------------------------------------------
@@ -423,14 +334,10 @@ class _OpenCodeMessagesTransport(DeepSeekProvider):
         return self._parent._request_headers(request)  # pyright: ignore[reportPrivateUsage]
 
     # -------------------------------------------------------------------------
-    def _client(self, request: LLMRequest | None = None, *, stage: str = "chat") -> Any:
-        return _MessagesClient(_Completions(self, request, stage))
-
-    # -------------------------------------------------------------------------
     def _async_client(
         self, request: LLMRequest | None = None, *, stage: str = "chat"
     ) -> Any:
-        return _AsyncMessagesClient(_Completions(self, request, stage))
+        return _MessagesClient(self, request, stage)
 
     # -------------------------------------------------------------------------
     def list_models(self) -> list[ModelDescriptor]:
@@ -439,10 +346,6 @@ class _OpenCodeMessagesTransport(DeepSeekProvider):
     # -------------------------------------------------------------------------
     def supports_tools(self, model: str) -> bool | None:
         return self._parent.supports_tools(model)
-
-    # -------------------------------------------------------------------------
-    def supports_structured_output(self, model: str) -> bool | None:
-        return self._parent.supports_structured_output(model)
 
     # -------------------------------------------------------------------------
     def supports_vision(self, model: str) -> bool | None:

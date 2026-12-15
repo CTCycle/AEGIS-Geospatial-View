@@ -1,5 +1,5 @@
 from __future__ import annotations
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from typing import Any
 import pytest
 from server.services.llm.base import LLMProvider
@@ -33,50 +33,14 @@ class _StubProvider(LLMProvider):
         return []
 
     # -------------------------------------------------------------------------
-    def chat(
-        self,
-        request: LLMRequest,
-        *,
-        tools: Sequence[LLMToolDefinition] | None = None,
-        tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
-    ) -> LLMResult:
-        return LLMResult(content="")
-
-    # -------------------------------------------------------------------------
-    def stream_chat(self, request: LLMRequest) -> Iterable[str]:
-        return iter(())
-
-    # -------------------------------------------------------------------------
-    def structured_output(
-        self, request: LLMRequest, schema: type[object]
-    ) -> dict[str, Any]:
-        return {}
-
-    # -------------------------------------------------------------------------
     async def achat(
         self,
         request: LLMRequest,
         *,
         tools: Sequence[LLMToolDefinition] | None = None,
         tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
     ) -> LLMResult:
         return LLMResult(content="")
-
-    # -------------------------------------------------------------------------
-    async def astructured_output(
-        self, request: LLMRequest, schema: type[object]
-    ) -> dict[str, Any]:
-        return {}
-
-    # -------------------------------------------------------------------------
-    def embeddings(self, *, model: str, input_text: str) -> list[float]:
-        return []
-
-    # -------------------------------------------------------------------------
-    def health_check(self) -> dict[str, Any]:
-        return {"ok": True}
 
     # -------------------------------------------------------------------------
     def supports_vision(self, model: str) -> bool | None:

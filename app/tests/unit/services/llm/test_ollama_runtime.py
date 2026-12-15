@@ -70,7 +70,6 @@ def test_ollama_uses_show_capabilities_when_present() -> None:
 
     assert provider.supports_tools("llama") is True
     assert provider._tool_support_source("llama") == "ollama_show"
-    assert provider.supports_structured_output("llama") is True
     assert "structured_output" in provider.get_model_capabilities("llama")
 
 
@@ -157,8 +156,8 @@ def test_ollama_uses_tool_support_cached_from_runtime_without_a_probe() -> None:
 def test_ollama_structured_requests_allow_the_longer_local_inference_window() -> None:
     provider = OllamaProvider(base_url="http://ollama.test")
 
-    assert provider._STRUCTURED_REQUEST_TIMEOUT_SECONDS == 90
-    assert provider._DEFAULT_REQUEST_TIMEOUT_SECONDS == 30
+    assert provider.transport_policy.timeout_for("structured_output") == 90
+    assert provider.transport_policy.timeout_for("chat") == 30
 
 
 ###############################################################################
@@ -312,17 +311,11 @@ class _Provider(OllamaProvider):
     def __init__(self) -> None:
         super().__init__(base_url="http://ollama-deadline.test")
         self.post_calls = 0
-        self.stream_calls = 0
 
     # -------------------------------------------------------------------------
     def _post_json(self, path: str, payload: dict, **kwargs):  # noqa: ANN003, ANN201
         self.post_calls += 1
         return {}
-
-    # -------------------------------------------------------------------------
-    def _stream_post(self, path: str, payload: dict, **kwargs):  # noqa: ANN003, ANN201
-        self.stream_calls += 1
-        yield {}
 
 
 ###############################################################################
@@ -341,11 +334,8 @@ def test_expired_ollama_request_never_starts_transport() -> None:
 
     with pytest.raises(TimeoutError):
         provider._post_json_for_request("/api/chat", {}, request)
-    with pytest.raises(TimeoutError):
-        list(provider._stream_post_for_request("/api/chat", {}, request))
 
     assert provider.post_calls == 0
-    assert provider.stream_calls == 0
 
 
 ###############################################################################
@@ -368,7 +358,6 @@ def test_transport_policy_controls_timeout_retry_proxy_and_environment() -> None
     policy = LLMTransportPolicy(
         request_timeout_seconds=11.0,
         catalog_timeout_seconds=3.0,
-        stream_timeout_seconds=19.0,
         structured_timeout_seconds=23.0,
         max_attempts=4,
         retry_backoff_base_seconds=0.5,
@@ -379,7 +368,6 @@ def test_transport_policy_controls_timeout_retry_proxy_and_environment() -> None
 
     assert policy.timeout_for("chat") == 11.0
     assert policy.timeout_for("catalog") == 3.0
-    assert policy.timeout_for("stream") == 19.0
     assert policy.timeout_for("structured_output") == 23.0
     assert policy.retry_delay(1) == 0.5
     assert policy.retry_delay(4) == 1.5
@@ -414,7 +402,6 @@ def test_transport_policy_can_be_built_from_native_execution_settings() -> None:
     )
 
     assert policy.request_timeout_seconds == 7.5
-    assert policy.stream_timeout_seconds == 7.5
     assert policy.max_attempts == 3
     assert policy.retry_delay(1) == 0.0
 

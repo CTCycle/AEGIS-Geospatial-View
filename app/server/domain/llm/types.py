@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -58,7 +57,6 @@ class LLMRequest:
     provider_session_id: str | None = None
     tools: list["LLMToolDefinition"] | None = None
     tool_choice: Literal["auto", "none", "required"] | str | None = "auto"
-    response_json_schema: dict[str, Any] | None = None
     metadata: dict[str, Any] = field(default_factory=lambda: dict[str, Any]())
 
     # -------------------------------------------------------------------------
@@ -80,50 +78,6 @@ class LLMResult:
     context_usage: dict[str, Any] | None = None
     # JSON-safe provider-native continuation, isolated from observations/traces.
     provider_continuation: dict[str, Any] | None = None
-
-
-###############################################################################
-class LLMStructuredOutput(dict[str, Any]):
-    """Validated structured data with invocation-local provider telemetry."""
-
-    # -------------------------------------------------------------------------
-    def __init__(
-        self,
-        payload: dict[str, Any],
-        *,
-        context_usage: dict[str, Any] | None = None,
-        provided_fields: Iterable[str] | None = None,
-    ) -> None:
-        super().__init__(payload)
-        self.context_usage = dict(context_usage) if context_usage is not None else None
-        self.provided_fields = (
-            frozenset(str(field) for field in provided_fields)
-            if provided_fields is not None
-            else None
-        )
-
-
-###############################################################################
-class LLMTextStream(Iterator[str]):
-    """Text iterator carrying usage for the request that produced the stream."""
-
-    # -------------------------------------------------------------------------
-    def __init__(
-        self,
-        chunks: Iterable[str],
-        *,
-        context_usage: dict[str, Any] | None = None,
-    ) -> None:
-        self._iterator = iter(chunks)
-        self.context_usage = dict(context_usage) if context_usage is not None else None
-
-    # -------------------------------------------------------------------------
-    def __iter__(self) -> "LLMTextStream":
-        return self
-
-    # -------------------------------------------------------------------------
-    def __next__(self) -> str:
-        return next(self._iterator)
 
 
 ###############################################################################
@@ -156,7 +110,6 @@ class ContextUsage:
     reported_output_tokens: int | None = None
     reserved_output_tokens: int = 0
     tool_schema_tokens: int = 0
-    response_schema_tokens: int = 0
     safety_margin_tokens: int = 512
     usage_source: ContextUsageSource = "estimated"
     usable_prompt_budget_tokens: int | None = None
@@ -193,7 +146,6 @@ class ContextUsage:
             "model": self.model,
             "reserved_output_tokens": self.reserved_output_tokens,
             "tool_schema_tokens": self.tool_schema_tokens,
-            "response_schema_tokens": self.response_schema_tokens,
             "safety_margin_tokens": self.safety_margin_tokens,
             "usage_source": self.usage_source,
             "usable_prompt_budget_tokens": self.usable_prompt_budget_tokens,

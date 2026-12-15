@@ -2,6 +2,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 import pytest
 import json
+from tests.conftest import run_async_in_thread
 from server.services.llm.errors import LLMProviderRequestError, LLMRequestSchemaError
 from server.services.llm.openai_provider import OpenAIProvider
 from server.domain.llm.types import LLMRequest, LLMToolDefinition
@@ -271,7 +272,7 @@ class _Completions:
         self.calls: list[dict[str, object]] = []
 
     # -------------------------------------------------------------------------
-    def create(self, **kwargs):  # noqa: ANN003, ANN201
+    async def create(self, **kwargs):  # noqa: ANN003, ANN201
         self.calls.append(kwargs)
         message = SimpleNamespace(
             content="",
@@ -297,6 +298,10 @@ class _OpenAICompatibleClient:
     def __init__(self) -> None:
         self.completions = _Completions()
         self.chat = SimpleNamespace(completions=self.completions)
+
+    # -------------------------------------------------------------------------
+    async def close(self) -> None:
+        return None
 
 
 ###############################################################################
@@ -333,10 +338,12 @@ def test_deepseek_and_opencode_chat_contracts_are_chat_completions_native(
         client = _OpenAICompatibleClient()
         monkeypatch.setattr(
             provider,
-            "_client",
+            "_async_client",
             lambda _request=None, *, stage="chat", client=client: client,
         )
-        result = provider.chat(_request(provider.provider_name, model))
+        result = run_async_in_thread(
+            provider.achat(_request(provider.provider_name, model))
+        )
         call = client.completions.calls[0]
         assert call["tools"][0]["type"] == "function"
         assert call["tool_choice"] == "auto"
@@ -374,7 +381,7 @@ def test_ollama_chat_contract_emits_native_tools_and_parses_results() -> None:
             }
 
     provider = _Provider(base_url="http://ollama.test")
-    result = provider.chat(_request("ollama", "llama3.2"))
+    result = run_async_in_thread(provider.achat(_request("ollama", "llama3.2")))
     assert captured["path"] == "/api/chat"
     assert captured["payload"]["tools"][0]["function"]["name"] == "resolve_location"
     assert result.tool_calls[0].arguments == {"query": "Zurich"}
@@ -402,24 +409,6 @@ def test_provider_contract_error_remains_structured() -> None:
 
 
 # --- test_llm_request_contract.py ---
-
-
-###############################################################################
-def test_llm_request_preserves_tools_and_schema_for_provider_validation() -> None:
-    tool = LLMToolDefinition(
-        name="lookup",
-        description="Lookup",
-        parameters_json_schema={"type": "object", "properties": {}},
-    )
-
-    request = LLMRequest(
-        model="test-model",
-        messages=[{"role": "user", "content": "hi"}],
-        tools=[tool],
-        response_json_schema={"type": "object", "properties": {}},
-    )
-    assert request.tools == [tool]
-    assert request.response_json_schema == {"type": "object", "properties": {}}
 
 
 # --- test_native_tool_parse_errors.py ---

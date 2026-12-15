@@ -1,26 +1,20 @@
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 
 import httpx
 import pytest
-from pydantic import BaseModel
 
+from tests.conftest import run_async_in_thread
 from server.services.llm.opencode_provider import (
     OPENCODE_GO_PROVIDER,
     OPENCODE_PROVIDER,
     OpenCodeProvider,
 )
-from server.services.llm.errors import LLMProviderRequestError, LLMResponseParsingError
+from server.services.llm.errors import LLMProviderRequestError
 from server.services.llm.opencode_messages_transport import build_messages_payload
 from server.services.llm.opencode_models_dev import ModelsDevEntry
 from server.domain.llm.types import LLMRequest, LLMToolDefinition
-
-
-###############################################################################
-class _StructuredPayload(BaseModel):
-    answer: str
 
 
 ###############################################################################
@@ -46,34 +40,11 @@ class _Completions:
         self.error = error
 
     # -------------------------------------------------------------------------
-    def create(self, **kwargs):  # noqa: ANN003, ANN201
+    async def create(self, **kwargs):  # noqa: ANN003, ANN201
         self.calls.append(kwargs)
         if self.error is not None:
             raise self.error
-        if kwargs.get("stream") is True:
-            return [
-                SimpleNamespace(
-                    choices=[SimpleNamespace(delta=SimpleNamespace(content="streamed"))]
-                )
-            ]
-        if kwargs.get("tools"):
-            message = SimpleNamespace(
-                content=None,
-                tool_calls=[
-                    SimpleNamespace(
-                        id="structured-call",
-                        function=SimpleNamespace(
-                            name="submit_structured_response",
-                            arguments=json.dumps({"answer": "structured"}),
-                        ),
-                    )
-                ],
-            )
-        else:
-            message = SimpleNamespace(
-                content=json.dumps({"answer": "structured"}),
-                tool_calls=[],
-            )
+        message = SimpleNamespace(content="answer", tool_calls=[])
         return SimpleNamespace(
             choices=[SimpleNamespace(message=message, finish_reason="stop")]
         )
@@ -91,6 +62,10 @@ class _Client:
     def with_options(self, **kwargs):  # noqa: ANN003, ANN201
         self.timeout_options.append(kwargs)
         return self
+
+    # -------------------------------------------------------------------------
+    async def close(self) -> None:
+        return None
 
 
 ###############################################################################
@@ -137,9 +112,7 @@ def test_go_uses_go_endpoint_without_inferred_tool_capabilities() -> None:
         provider.protocol_for_model("deepseek-v4.1-flash") == "openai-chat-completions"
     )
     assert provider.supports_tools("deepseek-v4.1-flash") is None
-    assert provider.supports_structured_output("deepseek-v4.1-flash") is True
     assert provider.supports_tools("deepseek-v4-flash") is None
-    assert provider.supports_structured_output("deepseek-v4-flash") is True
     assert provider.supports_tools("minimax-m3") is None
 
 
@@ -313,71 +286,11 @@ def test_opencode_normalizes_nested_documented_limits(monkeypatch) -> None:
 
 
 ###############################################################################
-def test_structured_output_uses_single_function_mode(monkeypatch) -> None:
-    client = _Client()
-    provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
-    monkeypatch.setattr(
-        provider,
-        "_client",
-        lambda _request=None, **_kwargs: client,
-    )
-    request = LLMRequest(
-        model="deepseek-v4-flash",
-        provider_session_id="conversation-1",
-        messages=[
-            {"role": "system", "content": "Extract the answer."},
-            {"role": "user", "content": "Hello"},
-        ],
-        metadata={"max_tokens": 123},
-    )
-
-    result = provider.structured_output(request, schema=_StructuredPayload)
-
-    assert result == {"answer": "structured"}
-    call = client.completions.calls[0]
-    assert len(call["tools"]) == 1
-    assert call["tools"][0]["function"]["name"] == "submit_structured_response"
-    assert (
-        call["tools"][0]["function"]["parameters"]
-        == _StructuredPayload.model_json_schema()
-    )
-    assert "response_format" not in call
-    assert "tool_choice" not in call
-    assert call["max_tokens"] == 123
-    assert result.context_usage["response_schema_tokens"] == 0
-
-
-###############################################################################
-def test_structured_output_forwards_explicit_thinking_mode(monkeypatch) -> None:
-    client = _Client()
-    provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
-    monkeypatch.setattr(
-        provider,
-        "_client",
-        lambda _request=None, **_kwargs: client,
-    )
-    request = LLMRequest(
-        model="deepseek-v4-flash",
-        provider_session_id="conversation-1",
-        messages=[{"role": "user", "content": "Hello"}],
-        metadata={"thinking_mode": "disabled"},
-    )
-
-    provider.structured_output(request, schema=_StructuredPayload)
-
-    assert client.completions.calls[0]["extra_body"] == {
-        "thinking": {"type": "disabled"}
-    }
-
-
-###############################################################################
 def test_chat_forwards_bounded_output_tokens(monkeypatch) -> None:
     client = _Client()
     provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
     monkeypatch.setattr(
-        provider,
-        "_client",
-        lambda _request=None, **_kwargs: client,
+        provider, "_async_client", lambda _request=None, **_kwargs: client
     )
     request = LLMRequest(
         model="deepseek-v4-flash",
@@ -386,7 +299,7 @@ def test_chat_forwards_bounded_output_tokens(monkeypatch) -> None:
         metadata={"max_tokens": 77},
     )
 
-    provider.chat(request)
+    run_async_in_thread(provider.achat(request))
 
     assert client.completions.calls[0]["max_tokens"] == 77
 
@@ -401,7 +314,9 @@ def test_lone_required_tool_omits_tool_choice_on_opencode(
 ) -> None:
     client = _Client()
     provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
-    monkeypatch.setattr(provider, "_client", lambda _request=None, **_kwargs: client)
+    monkeypatch.setattr(
+        provider, "_async_client", lambda _request=None, **_kwargs: client
+    )
     request = LLMRequest(
         model="deepseek-v4-flash",
         provider_session_id="conversation-1",
@@ -410,31 +325,11 @@ def test_lone_required_tool_omits_tool_choice_on_opencode(
     )
     tools = [LLMToolDefinition(name, "d", {"type": "object"}) for name in tool_names]
 
-    provider.chat(request, tools=tools, tool_choice="required")
+    run_async_in_thread(provider.achat(request, tools=tools, tool_choice="required"))
 
     call = client.completions.calls[0]
     assert call.get("tool_choice") == expected
     assert call["extra_body"] == {"thinking": {"type": "disabled"}}
-
-
-###############################################################################
-def test_stream_forwards_bounded_output_tokens(monkeypatch) -> None:
-    client = _Client()
-    provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
-    monkeypatch.setattr(
-        provider,
-        "_client",
-        lambda _request=None, **_kwargs: client,
-    )
-    request = LLMRequest(
-        model="deepseek-v4-flash",
-        provider_session_id="conversation-1",
-        messages=[{"role": "user", "content": "Hello"}],
-        metadata={"max_tokens": 88},
-    )
-
-    assert list(provider.stream_chat(request)) == ["streamed"]
-    assert client.completions.calls[0]["max_tokens"] == 88
 
 
 ###############################################################################
@@ -444,20 +339,20 @@ def test_bounded_deadline_is_forwarded_without_the_old_thirty_second_cap(
     client = _Client()
     provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
     monkeypatch.setattr(
-        provider,
-        "_client",
-        lambda _request=None, **_kwargs: client,
+        provider, "_async_client", lambda _request=None, **_kwargs: client
     )
     monkeypatch.setattr(
         "server.services.llm.deepseek_provider.remaining_request_seconds",
         lambda request: 47.5,
     )
 
-    provider._client_for_request(
-        LLMRequest(
-            model="deepseek-v4-flash",
-            provider_session_id="conversation-1",
-            messages=[{"role": "user", "content": "Hello"}],
+    run_async_in_thread(
+        provider.achat(
+            LLMRequest(
+                model="deepseek-v4-flash",
+                provider_session_id="conversation-1",
+                messages=[{"role": "user", "content": "Hello"}],
+            )
         )
     )
 
@@ -469,9 +364,7 @@ def test_timeout_failure_keeps_preflight_context_usage(monkeypatch) -> None:
     client = _Client(TimeoutError("completion timed out"))
     provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
     monkeypatch.setattr(
-        provider,
-        "_client",
-        lambda _request=None, **_kwargs: client,
+        provider, "_async_client", lambda _request=None, **_kwargs: client
     )
     request = LLMRequest(
         model="deepseek-v4-flash",
@@ -481,13 +374,12 @@ def test_timeout_failure_keeps_preflight_context_usage(monkeypatch) -> None:
     )
 
     with pytest.raises(LLMProviderRequestError) as error:
-        provider.structured_output(request, schema=_StructuredPayload)
+        run_async_in_thread(provider.achat(request))
 
-    assert error.value.code == "structured_timeout"
+    assert error.value.code == "provider_timeout"
     assert error.value.retryable is False
     assert error.value.context_usage is not None
     assert error.value.context_usage["estimated_input_tokens"] > 0
-    assert error.value.context_usage["response_schema_tokens"] == 0
 
 
 ###############################################################################
@@ -541,10 +433,9 @@ def test_opencode_routes_responses_models_to_responses_transport(monkeypatch) ->
     ###############################################################################
     class _Responses:
         # -------------------------------------------------------------------------
-        def structured_output(self, request, schema):  # noqa: ANN001
+        async def achat(self, request, **_kwargs):  # noqa: ANN001, ANN003, ANN202
             captured["request"] = request
-            captured["schema"] = schema
-            return {"answer": "responses"}
+            return "responses-result"
 
     provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
     monkeypatch.setattr(provider, "_responses", lambda: _Responses())
@@ -554,9 +445,7 @@ def test_opencode_routes_responses_models_to_responses_transport(monkeypatch) ->
         provider_session_id="conversation-responses",
     )
 
-    assert provider.structured_output(request, schema=_StructuredPayload) == {
-        "answer": "responses"
-    }
+    assert run_async_in_thread(provider.achat(request)) == "responses-result"
     routed = captured["request"]
     assert routed.provider == OPENCODE_GO_PROVIDER
     assert routed.provider_session_id == "conversation-responses"
@@ -574,42 +463,9 @@ def test_opencode_rejects_unimplemented_transport_without_guessing() -> None:
     )
 
     with pytest.raises(LLMProviderRequestError) as error:
-        provider.structured_output(request, schema=_StructuredPayload)
+        run_async_in_thread(provider.achat(request))
 
     assert error.value.code == "provider_transport_unsupported"
-
-
-###############################################################################
-def test_opencode_structured_wrapper_rejects_multiple_payloads() -> None:
-    provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
-    function = SimpleNamespace(
-        name="submit_structured_response",
-        arguments=json.dumps({"answer": "structured"}),
-    )
-    response = SimpleNamespace(
-        choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(
-                    content='{"answer":"duplicate"}',
-                    tool_calls=[SimpleNamespace(id="one", function=function)],
-                )
-            )
-        ]
-    )
-
-    with pytest.raises(LLMResponseParsingError) as error:
-        provider._parse_structured_payload(  # pyright: ignore[reportPrivateUsage]
-            response,
-            _StructuredPayload,
-            LLMRequest(
-                model="deepseek-v4-flash",
-                provider_session_id="conversation-1",
-                messages=[],
-            ),
-            SimpleNamespace(to_dict=lambda: {}),
-        )
-
-    assert error.value.code == "structured_invalid_payload"
 
 
 ###############################################################################
@@ -674,12 +530,12 @@ def test_messages_payload_maps_tools_images_and_turn_roles() -> None:
 
 
 ###############################################################################
-def test_messages_models_run_structured_output_through_the_messages_endpoint(
+def test_messages_models_run_tool_calls_through_the_messages_endpoint(
     monkeypatch,
 ) -> None:
     captured: dict[str, object] = {}
 
-    def fake_post(self, url, **kwargs):  # noqa: ANN001, ANN003, ANN202
+    async def fake_post(self, url, **kwargs):  # noqa: ANN001, ANN003, ANN202
         captured["url"] = url
         captured["headers"] = kwargs["headers"]
         captured["json"] = kwargs["json"]
@@ -693,52 +549,57 @@ def test_messages_models_run_structured_output_through_the_messages_endpoint(
                     {
                         "type": "tool_use",
                         "id": "toolu_1",
-                        "name": "submit_structured_response",
-                        "input": {"answer": "structured"},
+                        "name": "lookup",
+                        "input": {"q": "Rome"},
                     }
                 ],
             },
             request=httpx.Request("POST", url),
         )
 
-    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
 
-    result = provider.structured_output(
-        LLMRequest(
-            model="qwen3.8-max",
-            provider_session_id="conversation-1",
-            messages=[{"role": "user", "content": "Hello"}],
-        ),
-        schema=_StructuredPayload,
+    result = run_async_in_thread(
+        provider.achat(
+            LLMRequest(
+                model="qwen3.8-max",
+                provider_session_id="conversation-1",
+                messages=[{"role": "user", "content": "Hello"}],
+            ),
+            tools=[LLMToolDefinition("lookup", "d", {"type": "object"})],
+        )
     )
 
-    assert result == {"answer": "structured"}
+    assert result.tool_calls[0].arguments == {"q": "Rome"}
+    assert result.finish_reason == "tool_calls"
     assert captured["url"] == "https://opencode.ai/zen/go/v1/messages"
     assert captured["headers"]["x-api-key"] == "test-key"
     assert captured["headers"]["x-opencode-session"] == "conversation-1"
-    assert captured["json"]["tools"][0]["name"] == "submit_structured_response"
+    assert captured["json"]["tools"][0]["name"] == "lookup"
     assert result.context_usage["reported_input_tokens"] == 7
 
 
 ###############################################################################
 def test_messages_error_keeps_status_and_provider_detail(monkeypatch) -> None:
-    def fake_post(self, url, **kwargs):  # noqa: ANN001, ANN003, ANN202
+    async def fake_post(self, url, **kwargs):  # noqa: ANN001, ANN003, ANN202
         return httpx.Response(
             400,
             text="prompt is too long for this model",
             request=httpx.Request("POST", url),
         )
 
-    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
 
     with pytest.raises(LLMProviderRequestError) as error:
-        provider.chat(
-            LLMRequest(
-                model="minimax-m3",
-                provider_session_id="conversation-1",
-                messages=[{"role": "user", "content": "Hello"}],
+        run_async_in_thread(
+            provider.achat(
+                LLMRequest(
+                    model="minimax-m3",
+                    provider_session_id="conversation-1",
+                    messages=[{"role": "user", "content": "Hello"}],
+                )
             )
         )
 
@@ -756,17 +617,19 @@ def test_rejected_thinking_control_is_dropped_and_remembered_for_the_model(
     original_create = client.completions.create
     attempts: list[dict[str, object]] = []
 
-    def create(**kwargs):  # noqa: ANN003, ANN202
+    async def create(**kwargs):  # noqa: ANN003, ANN202
         attempts.append(kwargs)
         if len(attempts) == 1:
             raise RuntimeError(
                 "400: this is a thinking-only model; cannot disable thinking"
             )
-        return original_create(**kwargs)
+        return await original_create(**kwargs)
 
     client.completions.create = create
     provider = OpenCodeProvider(api_key="test-key", provider_name=OPENCODE_GO_PROVIDER)
-    monkeypatch.setattr(provider, "_client", lambda _request=None, **_kwargs: client)
+    monkeypatch.setattr(
+        provider, "_async_client", lambda _request=None, **_kwargs: client
+    )
     request = LLMRequest(
         model="deepseek-v4-flash",
         provider_session_id="conversation-1",
@@ -774,10 +637,8 @@ def test_rejected_thinking_control_is_dropped_and_remembered_for_the_model(
         metadata={"thinking_mode": "disabled"},
     )
 
-    assert provider.structured_output(request, schema=_StructuredPayload) == {
-        "answer": "structured"
-    }
-    provider.structured_output(request, schema=_StructuredPayload)
+    assert run_async_in_thread(provider.achat(request)).content == "answer"
+    run_async_in_thread(provider.achat(request))
 
     assert attempts[0]["extra_body"] == {"thinking": {"type": "disabled"}}
     assert "extra_body" not in attempts[1]

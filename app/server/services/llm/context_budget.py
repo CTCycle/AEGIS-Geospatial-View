@@ -30,7 +30,6 @@ UNKNOWN_MODEL_INPUT_CEILING = 32_768
 # every small change in prompt length.
 OLLAMA_CONTEXT_ALLOCATION_STEP = 8_192
 OLLAMA_INPUT_ESTIMATE_HEADROOM_DIVISOR = 4  # +25% over the estimated input
-RESPONSE_SCHEMA_EMBEDDED_METADATA_KEY = "_response_schema_embedded_in_messages"
 _LOGGER = logging.getLogger(__name__)
 _CONTEXT_WINDOW_ALIASES = (
     "context_window_tokens",
@@ -381,7 +380,7 @@ def output_reserve_tokens(
 def _context_components(
     request: LLMRequest,
     profile: ModelContextProfile | None,
-) -> tuple[int, int, int, int, int | None]:
+) -> tuple[int, int, int, int | None]:
     metadata = _request_metadata(request)
     expected_output = _expected_output_tokens(request, profile)
     tool_tokens = (
@@ -389,18 +388,13 @@ def _context_components(
         if request.tools
         else 0
     )
-    schema_tokens = (
-        0
-        if request.metadata.get(RESPONSE_SCHEMA_EMBEDDED_METADATA_KEY) is True
-        else estimate_json_tokens(request.response_json_schema)
-    )
     model_limit = profile.context_window_tokens if profile is not None else None
     usable = usable_input_tokens(
         model_limit,
         expected_output,
         input_ceiling=_positive_int(metadata.get("application_input_token_ceiling")),
     )
-    return expected_output, tool_tokens, schema_tokens, CONTEXT_HEADROOM_TOKENS, usable
+    return expected_output, tool_tokens, CONTEXT_HEADROOM_TOKENS, usable
 
 
 ###############################################################################
@@ -432,10 +426,10 @@ def compute_context_usage(request: LLMRequest, *, provider: str) -> ContextUsage
     normalized = provider
     profile = _profile_for_request(normalized, request)
     message_tokens = estimate_message_tokens(request.messages)
-    expected_output, tool_tokens, schema_tokens, safety_margin, usable = (
-        _context_components(request, profile)
+    expected_output, tool_tokens, safety_margin, usable = _context_components(
+        request, profile
     )
-    estimated = message_tokens + tool_tokens + schema_tokens
+    estimated = message_tokens + tool_tokens
     limit = profile.context_window_tokens if profile is not None else None
     selected_window = limit
     if (
@@ -464,7 +458,6 @@ def compute_context_usage(request: LLMRequest, *, provider: str) -> ContextUsage
         reserved_output_tokens=expected_output,
         expected_output_tokens=expected_output,
         tool_schema_tokens=tool_tokens,
-        response_schema_tokens=schema_tokens,
         safety_margin_tokens=safety_margin,
         usable_prompt_budget_tokens=usable,
         current_conversation_tokens=message_tokens,
@@ -828,7 +821,7 @@ def prepare_request(request: LLMRequest, *, provider: str) -> LLMRequest:
         return request
     message_budget = max(
         0,
-        usable - usage.tool_schema_tokens - usage.response_schema_tokens,
+        usable - usage.tool_schema_tokens,
     )
     messages, compacted = _compact_messages(request.messages, message_budget)
     if not messages:

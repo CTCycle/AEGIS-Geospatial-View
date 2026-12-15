@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 from server.common.typing import is_json_array, is_json_object
@@ -63,61 +63,18 @@ class LLMProvider(ABC):
 
     # -------------------------------------------------------------------------
     @abstractmethod
-    def chat(
-        self,
-        request: LLMRequest,
-        *,
-        tools: Sequence[LLMToolDefinition] | None = None,
-        tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
-    ) -> LLMResult: ...
-
-    # -------------------------------------------------------------------------
-    @abstractmethod
-    def stream_chat(self, request: LLMRequest) -> Iterable[str]: ...
-
-    # -------------------------------------------------------------------------
-    @abstractmethod
-    def structured_output(
-        self, request: LLMRequest, schema: type[object]
-    ) -> dict[str, Any]: ...
-
-    # -------------------------------------------------------------------------
-    @abstractmethod
     async def achat(
         self,
         request: LLMRequest,
         *,
         tools: Sequence[LLMToolDefinition] | None = None,
         tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
     ) -> LLMResult:
         """Execute the provider's canonical asynchronous chat protocol."""
         raise NotImplementedError
 
     # -------------------------------------------------------------------------
-    @abstractmethod
-    async def astructured_output(
-        self, request: LLMRequest, schema: type[object]
-    ) -> dict[str, Any]:
-        """Execute the provider's canonical asynchronous structured protocol."""
-        raise NotImplementedError
-
-    # -------------------------------------------------------------------------
-    @abstractmethod
-    def embeddings(self, *, model: str, input_text: str) -> list[float]: ...
-
-    # -------------------------------------------------------------------------
-    @abstractmethod
-    def health_check(self) -> dict[str, Any]: ...
-
-    # -------------------------------------------------------------------------
     def supports_tools(self, model: str) -> bool | None:
-        _ = model
-        return None
-
-    # -------------------------------------------------------------------------
-    def supports_structured_output(self, model: str) -> bool | None:
         _ = model
         return None
 
@@ -133,19 +90,7 @@ class LLMProvider(ABC):
         return None
 
     # -------------------------------------------------------------------------
-    @staticmethod
-    def normalize_tool_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return messages
-
-    # -------------------------------------------------------------------------
     def _validate_request_capabilities(self, request: LLMRequest) -> None:
-        if request.tools and request.response_json_schema is not None:
-            raise LLMRequestSchemaError(
-                provider=self.provider_name,
-                model=request.model,
-                stage="request_validation",
-                detail="Native tools cannot be combined with a structured response schema.",
-            )
         for tool in request.tools or []:
             if not tool.name.strip() or not self._is_json_schema(
                 tool.parameters_json_schema
@@ -156,15 +101,6 @@ class LLMProvider(ABC):
                     stage="tool_definition",
                     detail="A native tool definition has an invalid name or parameters schema.",
                 )
-        if request.response_json_schema is not None and not self._is_json_schema(
-            request.response_json_schema
-        ):
-            raise LLMRequestSchemaError(
-                provider=self.provider_name,
-                model=request.model,
-                stage="response_schema",
-                detail="The structured response schema is not a JSON object.",
-            )
         request_tool_state = request.metadata.get("supports_tools")
         supports_tools = (
             request_tool_state
@@ -181,27 +117,6 @@ class LLMProvider(ABC):
                 detail=(
                     f"Model '{request.model}' for provider '{self.provider_name}' "
                     "does not support native tools."
-                ),
-            )
-        request_structured_state = request.metadata.get("supports_structured_output")
-        supports_structured_output = (
-            request_structured_state
-            if isinstance(request_structured_state, bool)
-            else self.supports_structured_output(request.model)
-        )
-        if (
-            request.response_json_schema is not None
-            and supports_structured_output is False
-        ):
-            raise LLMStructuredOutputError(
-                category="model_capability",
-                provider=self.provider_name,
-                model=request.model,
-                stage="structured_output",
-                code="model_structured_output_unsupported",
-                detail=(
-                    f"Model '{request.model}' for provider '{self.provider_name}' "
-                    "does not support structured output."
                 ),
             )
         if request.metadata.get("requires_vision") is True:

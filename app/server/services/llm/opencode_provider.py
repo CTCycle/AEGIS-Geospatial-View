@@ -227,11 +227,6 @@ class _OpenCodeResponsesTransport(OpenAIProvider):
         return True
 
     # -------------------------------------------------------------------------
-    def supports_structured_output(self, model: str) -> bool | None:
-        _ = model
-        return True
-
-    # -------------------------------------------------------------------------
     def supports_vision(self, model: str) -> bool | None:
         return bool(self._parent.supports_vision(model))
 
@@ -351,19 +346,7 @@ class OpenCodeProvider(DeepSeekProvider):
     def supports_tools(self, model: str) -> bool | None:
         if self.protocol_for_model(model) not in SUPPORTED_OPENCODE_PROTOCOLS:
             return False
-        declared = self._declared_model_capabilities.get(model.strip().lower(), {}).get(
-            "supports_tools"
-        )
-        return declared if isinstance(declared, bool) else None
-
-    # -------------------------------------------------------------------------
-    def supports_structured_output(self, model: str) -> bool | None:
-        if self.protocol_for_model(model) not in SUPPORTED_OPENCODE_PROTOCOLS:
-            return False
-        declared = self._declared_model_capabilities.get(model.strip().lower(), {}).get(
-            "supports_structured_output"
-        )
-        return declared if isinstance(declared, bool) else True
+        return self._declared_tool_support.get(model.strip().lower())
 
     # -------------------------------------------------------------------------
     def supports_vision(self, model: str) -> bool | None:
@@ -416,14 +399,9 @@ class OpenCodeProvider(DeepSeekProvider):
             if str(raw_item.get("id") or "").strip():
                 models.append(self._model_descriptor(raw_item))
         for model in models:
-            declared = {
-                key: value
-                for key, value in model.metadata.items()
-                if key in {"supports_tools", "supports_structured_output"}
-                and isinstance(value, bool)
-            }
-            if declared:
-                self._declared_model_capabilities[model.name.lower()] = declared
+            supports_tools = model.metadata.get("supports_tools")
+            if isinstance(supports_tools, bool):
+                self._declared_tool_support[model.name.lower()] = supports_tools
             protocol = model.metadata.get("protocol")
             if isinstance(protocol, str):
                 self._declared_model_protocols[model.name.lower()] = protocol
@@ -603,19 +581,6 @@ class OpenCodeProvider(DeepSeekProvider):
         return True
 
     # -------------------------------------------------------------------------
-    def _with_constraints(
-        self, request: LLMRequest, call: Callable[[LLMRequest], Any]
-    ) -> Any:
-        for _ in range(len(_CONSTRAINTS)):
-            constrained = self._constrained(request)
-            try:
-                return call(constrained)
-            except LLMProviderRequestError as exc:
-                if not self._learn_constraint(exc, constrained):
-                    raise
-        return call(self._constrained(request))
-
-    # -------------------------------------------------------------------------
     async def _awith_constraints(
         self, request: LLMRequest, call: Callable[[LLMRequest], Awaitable[Any]]
     ) -> Any:
@@ -629,18 +594,6 @@ class OpenCodeProvider(DeepSeekProvider):
         return await call(self._constrained(request))
 
     # -------------------------------------------------------------------------
-    def chat(self, request: LLMRequest, **kwargs: Any):  # type: ignore[no-untyped-def]
-        transport, routed = self._route(request)
-        if transport is not self:
-            return transport.chat(routed, **kwargs)
-        return self._with_constraints(
-            request,
-            lambda constrained: super(OpenCodeProvider, self).chat(
-                constrained, **kwargs
-            ),
-        )
-
-    # -------------------------------------------------------------------------
     async def achat(self, request: LLMRequest, **kwargs: Any):  # type: ignore[no-untyped-def]
         transport, routed = self._route(request)
         if transport is not self:
@@ -649,37 +602,6 @@ class OpenCodeProvider(DeepSeekProvider):
             request,
             lambda constrained: super(OpenCodeProvider, self).achat(
                 constrained, **kwargs
-            ),
-        )
-
-    # -------------------------------------------------------------------------
-    def stream_chat(self, request: LLMRequest):  # type: ignore[no-untyped-def]
-        transport, routed = self._route(request)
-        if transport is self:
-            return super().stream_chat(self._constrained(request))
-        return transport.stream_chat(routed)
-
-    # -------------------------------------------------------------------------
-    def structured_output(self, request: LLMRequest, schema: type[Any]):
-        transport, routed = self._route(request)
-        if transport is not self:
-            return transport.structured_output(routed, schema)
-        return self._with_constraints(
-            request,
-            lambda constrained: super(OpenCodeProvider, self).structured_output(
-                constrained, schema
-            ),
-        )
-
-    # -------------------------------------------------------------------------
-    async def astructured_output(self, request: LLMRequest, schema: type[Any]):
-        transport, routed = self._route(request)
-        if transport is not self:
-            return await transport.astructured_output(routed, schema)
-        return await self._awith_constraints(
-            request,
-            lambda constrained: super(OpenCodeProvider, self).astructured_output(
-                constrained, schema
             ),
         )
 

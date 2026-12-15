@@ -5,10 +5,10 @@ from server.common.typing import is_json_array, is_json_object, json_array, json
 import asyncio
 import json
 import logging
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from html.parser import HTMLParser
-from typing import Any, TextIO
+from typing import Any
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 from server.services.llm.base import (
@@ -25,7 +25,6 @@ from server.services.llm.context_budget import (
 from server.services.llm.multimodal import normalize_image_content_for_ollama
 from server.services.llm.errors import (
     LLMProviderRequestError,
-    LLMResponseParsingError,
     LLMStructuredOutputError,
 )
 from server.services.llm.ollama_capability_cache import OllamaToolCapabilityCache
@@ -34,8 +33,6 @@ from server.services.llm.transport import LLMTransportPolicy
 from server.domain.llm.types import (
     LLMRequest,
     LLMResult,
-    LLMStructuredOutput,
-    LLMTextStream,
     LLMToolCall,
     LLMToolDefinition,
     ModelDescriptor,
@@ -93,11 +90,6 @@ class _OllamaLibraryParser(HTMLParser):
 ###############################################################################
 class OllamaProvider(LLMProvider):
     provider_name = "ollama"
-
-    # Local structured native responses can include the full agent schema and
-    # needs more time than lightweight health, capability, and chat probes.
-    _DEFAULT_REQUEST_TIMEOUT_SECONDS = 30
-    _STRUCTURED_REQUEST_TIMEOUT_SECONDS = 90
 
     # -------------------------------------------------------------------------
     def __init__(
@@ -161,37 +153,6 @@ class OllamaProvider(LLMProvider):
             return json.loads(response.read().decode("utf-8"))
 
     # -------------------------------------------------------------------------
-    def _stream_post(
-        self,
-        path: str,
-        payload: dict[str, Any],
-        *,
-        timeout: float | None = None,
-    ) -> Iterator[dict[str, Any]]:
-        request = Request(
-            f"{self.base_url}{path}",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        default_timeout = self.transport_policy.timeout_for("stream")
-        effective_timeout = (
-            default_timeout
-            if timeout is None
-            else min(default_timeout, max(0.1, timeout))
-        )
-        with self._open_url(request, timeout=effective_timeout) as response:
-            reader: TextIO = response  # type: ignore[assignment]
-            for line in reader:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    yield json.loads(line)
-                except json.JSONDecodeError:
-                    pass
-
-    # -------------------------------------------------------------------------
     def _get_json(self, path: str) -> dict[str, Any]:
         request = Request(f"{self.base_url}{path}", method="GET")
         with self._open_url(
@@ -214,21 +175,13 @@ class OllamaProvider(LLMProvider):
         *,
         tools: Sequence[LLMToolDefinition] | None = None,
         tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
     ) -> LLMResult:
         return await asyncio.to_thread(
             self.chat,
             request,
             tools=tools,
             tool_choice=tool_choice,
-            response_json_schema=response_json_schema,
         )
-
-    # -------------------------------------------------------------------------
-    async def astructured_output(
-        self, request: LLMRequest, schema: type[Any]
-    ) -> dict[str, Any]:
-        return await asyncio.to_thread(self.structured_output, request, schema)
 
     # -------------------------------------------------------------------------
     def _post_json_for_request(
@@ -240,18 +193,6 @@ class OllamaProvider(LLMProvider):
         if remaining <= 0:
             raise TimeoutError("The bounded LLM request deadline has expired.")
         return self._post_json(path, payload, timeout=remaining)
-
-    # -------------------------------------------------------------------------
-    def _stream_post_for_request(
-        self, path: str, payload: dict[str, Any], request: LLMRequest
-    ) -> Iterator[dict[str, Any]]:
-        remaining = remaining_request_seconds(request)
-        if remaining is None:
-            yield from self._stream_post(path, payload)
-            return
-        if remaining <= 0:
-            raise TimeoutError("The bounded LLM request deadline has expired.")
-        yield from self._stream_post(path, payload, timeout=remaining)
 
     # -------------------------------------------------------------------------
     def list_models(self) -> list[ModelDescriptor]:
@@ -390,11 +331,6 @@ class OllamaProvider(LLMProvider):
             )
             return supported
         return self.tool_capability_cache.get(self.base_url, model)
-
-    # -------------------------------------------------------------------------
-    def supports_structured_output(self, model: str) -> bool | None:
-        _ = model
-        return True
 
     # -------------------------------------------------------------------------
     def supports_vision(self, model: str) -> bool | None:
@@ -596,17 +532,10 @@ class OllamaProvider(LLMProvider):
         *,
         tools: Sequence[LLMToolDefinition] | None = None,
         tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
     ) -> LLMResult:
         native_tools = list(tools or request.tools or [])
-        schema = response_json_schema or request.response_json_schema
-        effective_request = replace(
-            request,
-            tools=native_tools or None,
-            response_json_schema=schema,
-        )
         effective_request = prepare_request(
-            effective_request, provider=self.provider_name
+            replace(request, tools=native_tools or None), provider=self.provider_name
         )
         usage = compute_context_usage(effective_request, provider=self.provider_name)
         try:
@@ -630,7 +559,7 @@ class OllamaProvider(LLMProvider):
         # and decoding the JSON back into a tool call below.
         forced_tool = (
             native_tools[0]
-            if tool_choice == "required" and len(native_tools) == 1 and not schema
+            if tool_choice == "required" and len(native_tools) == 1
             else None
         )
         if forced_tool is not None:
@@ -643,8 +572,6 @@ class OllamaProvider(LLMProvider):
                 payload["tools"] = [
                     self.tool_to_ollama_schema(tool) for tool in native_tools
                 ]
-            if schema:
-                payload["format"] = schema
         try:
             response = self._post_json_for_request(
                 "/api/chat",
@@ -710,171 +637,6 @@ class OllamaProvider(LLMProvider):
                     continue
             normalized.append(message)
         return normalized
-
-    # -------------------------------------------------------------------------
-    def stream_chat(self, request: LLMRequest) -> Iterable[str]:
-        request = prepare_request(request, provider=self.provider_name)
-        usage = compute_context_usage(request, provider=self.provider_name)
-        payload: dict[str, Any] = {
-            "model": request.model,
-            "messages": self._normalize_ollama_messages(request.messages),
-            "stream": True,
-            "options": {"temperature": request.temperature},
-        }
-        if usage.selected_context_window is not None:
-            payload["options"]["num_ctx"] = usage.selected_context_window
-        stream: LLMTextStream
-
-        def iterate() -> Iterable[str]:
-            nonlocal usage
-            try:
-                for event in self._stream_post_for_request(
-                    "/api/chat", payload, request
-                ):
-                    message = (
-                        event.get("message")
-                        if is_json_object(event.get("message"))
-                        else None
-                    )
-                    if message is not None:
-                        content = message.get("content")
-                        if isinstance(content, str) and content:
-                            yield content
-                    if event.get("done"):
-                        usage = apply_reported_usage(usage, event)
-                        stream.context_usage = usage.to_dict()
-                        break
-            except LLMProviderRequestError:
-                raise
-            except Exception as exc:
-                raise LLMProviderRequestError.from_exception(
-                    exc,
-                    provider=self.provider_name,
-                    model=request.model,
-                    stage="stream",
-                    context_usage=usage.to_dict(),
-                ) from exc
-
-        stream = LLMTextStream(iterate(), context_usage=usage.to_dict())
-        return stream
-
-    # -------------------------------------------------------------------------
-    def structured_output(
-        self, request: LLMRequest, schema: type[Any]
-    ) -> dict[str, Any]:
-        model_json_schema = getattr(schema, "model_json_schema", None)
-        schema_json = (
-            json_object(model_json_schema()) if callable(model_json_schema) else {}
-        )
-        effective_request = prepare_request(
-            replace(request, response_json_schema=schema_json),
-            provider=self.provider_name,
-        )
-        usage = compute_context_usage(effective_request, provider=self.provider_name)
-        try:
-            self._validate_request_capabilities(effective_request)
-        except LLMStructuredOutputError as exc:
-            exc.context_usage = usage.to_dict()
-            raise
-        payload: dict[str, Any] = {
-            "model": effective_request.model,
-            "messages": self._normalize_ollama_messages(effective_request.messages),
-            "stream": False,
-            "format": schema_json,
-            "options": {"temperature": effective_request.temperature},
-        }
-        thinking_option = self._thinking_option(effective_request.model)
-        if thinking_option is not None:
-            payload["think"] = thinking_option
-        if usage.selected_context_window is not None:
-            payload["options"]["num_ctx"] = usage.selected_context_window
-        try:
-            response = self._post_json_for_request(
-                "/api/chat",
-                payload,
-                effective_request,
-            )
-        except LLMStructuredOutputError:
-            raise
-        except Exception as exc:
-            raise LLMProviderRequestError.from_exception(
-                exc,
-                provider=self.provider_name,
-                model=effective_request.model,
-                stage="structured_output",
-                context_usage=usage.to_dict(),
-            ) from exc
-        usage = apply_reported_usage(usage, response)
-        message = json_object(response.get("message"))
-        content = str(message.get("content") or "{}")
-        try:
-            loaded = json.loads(content)
-        except (TypeError, json.JSONDecodeError) as exc:
-            raise LLMResponseParsingError(
-                provider=self.provider_name,
-                model=effective_request.model,
-                stage="structured_output",
-                detail="The provider returned invalid JSON for the structured native response.",
-                context_usage=usage.to_dict(),
-            ) from exc
-        if not is_json_object(loaded):
-            raise LLMResponseParsingError(
-                provider=self.provider_name,
-                model=effective_request.model,
-                stage="structured_output",
-                detail="The provider returned a JSON value instead of an object.",
-                context_usage=usage.to_dict(),
-            )
-        validator = getattr(schema, "model_validate", None)
-        if callable(validator):
-            try:
-                validated = validator(loaded)
-            except Exception as exc:  # noqa: BLE001
-                raise LLMResponseParsingError(
-                    provider=self.provider_name,
-                    model=effective_request.model,
-                    stage="structured_output",
-                    detail="The provider response did not match the requested extraction schema.",
-                    context_usage=usage.to_dict(),
-                ) from exc
-            dumper = getattr(validated, "model_dump", None)
-            if callable(dumper):
-                return LLMStructuredOutput(
-                    json_object(dumper(mode="json")),
-                    context_usage=usage.to_dict(),
-                    provided_fields=loaded.keys(),
-                )
-        return LLMStructuredOutput(
-            loaded,
-            context_usage=usage.to_dict(),
-            provided_fields=loaded.keys(),
-        )
-
-    # -------------------------------------------------------------------------
-    def embeddings(self, *, model: str, input_text: str) -> list[float]:
-        payload: dict[str, Any] = {
-            "model": model,
-            "prompt": input_text,
-        }
-        try:
-            response = self._post_json("/api/embeddings", payload)
-        except Exception as exc:
-            raise LLMProviderRequestError.from_exception(
-                exc,
-                provider=self.provider_name,
-                model=model,
-                stage="embeddings",
-            ) from exc
-        embedding = response.get("embedding")
-        if not is_json_array(embedding):
-            raise LLMProviderRequestError(
-                provider=self.provider_name,
-                model=model,
-                stage="embeddings",
-                code="provider_invalid_response",
-                retryable=False,
-            )
-        return [float(value) for value in embedding if isinstance(value, (int | float))]
 
     # -------------------------------------------------------------------------
     def health_check(self) -> dict[str, Any]:

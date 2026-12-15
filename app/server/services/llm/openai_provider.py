@@ -4,7 +4,7 @@ from server.common.typing import is_json_array, is_json_object, json_array, json
 
 import asyncio
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -28,7 +28,6 @@ from server.services.llm.multimodal import (
 )
 from server.services.llm.errors import (
     LLMProviderRequestError,
-    LLMResponseParsingError,
     LLMStructuredOutputError,
 )
 from server.services.llm.response_serialization import dump_response_payload
@@ -40,8 +39,6 @@ from server.services.llm.transport import (
 from server.domain.llm.types import (
     LLMRequest,
     LLMResult,
-    LLMStructuredOutput,
-    LLMTextStream,
     LLMToolCall,
     LLMToolDefinition,
     ModelDescriptor,
@@ -108,21 +105,13 @@ class OpenAIProvider(LLMProvider):
         *,
         tools: Sequence[LLMToolDefinition] | None = None,
         tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
     ) -> LLMResult:
         return await asyncio.to_thread(
             self.chat,
             request,
             tools=tools,
             tool_choice=tool_choice,
-            response_json_schema=response_json_schema,
         )
-
-    # -------------------------------------------------------------------------
-    async def astructured_output(
-        self, request: LLMRequest, schema: type[object]
-    ) -> dict[str, Any]:
-        return await asyncio.to_thread(self.structured_output, request, schema)
 
     # -------------------------------------------------------------------------
     def list_models(self) -> list[ModelDescriptor]:
@@ -138,15 +127,6 @@ class OpenAIProvider(LLMProvider):
         return None
 
     # -------------------------------------------------------------------------
-    def supports_structured_output(self, model: str) -> bool | None:
-        for entry in self.list_models():
-            if entry.name == model:
-                return bool(
-                    {"structured", "structured_output"} & set(entry.capabilities)
-                )
-        return None
-
-    # -------------------------------------------------------------------------
     def supports_vision(self, model: str) -> bool | None:
         for entry in self.list_models():
             if entry.name == model:
@@ -154,13 +134,6 @@ class OpenAIProvider(LLMProvider):
                     entry.metadata.get("supports_vision")
                 )
         return None
-
-    # -------------------------------------------------------------------------
-    def _capabilities_for_model(self, model: str) -> set[str]:
-        for entry in self.list_models():
-            if entry.name == model:
-                return set(entry.capabilities)
-        return {"chat", "stream"}
 
     # -------------------------------------------------------------------------
     def _catalog_metadata_for_model(self, model: str) -> dict[str, Any]:
@@ -388,17 +361,10 @@ class OpenAIProvider(LLMProvider):
         *,
         tools: Sequence[LLMToolDefinition] | None = None,
         tool_choice: str | None = "auto",
-        response_json_schema: dict[str, Any] | None = None,
     ) -> LLMResult:
         native_tools = list(tools or request.tools or [])
-        schema = response_json_schema or request.response_json_schema
-        effective_request = replace(
-            request,
-            tools=native_tools or None,
-            response_json_schema=schema,
-        )
         effective_request = prepare_request(
-            effective_request, provider=self.provider_name
+            replace(request, tools=native_tools or None), provider=self.provider_name
         )
         usage = compute_context_usage(effective_request, provider=self.provider_name)
         try:
@@ -415,15 +381,6 @@ class OpenAIProvider(LLMProvider):
                 self.tool_to_openai_schema(tool) for tool in native_tools
             ]
             kwargs["tool_choice"] = tool_choice or request.tool_choice or "auto"
-        if schema and not native_tools:
-            kwargs["text"] = {
-                "format": {
-                    "type": "json_schema",
-                    "name": "agent_response",
-                    "schema": schema,
-                    "strict": True,
-                }
-            }
         client: Any | None = None
         try:
             client = self._client_for_request(effective_request, stage="chat")
@@ -472,203 +429,3 @@ class OpenAIProvider(LLMProvider):
                 return reason
         reason = raw.get("finish_reason")
         return reason if isinstance(reason, str) else None
-
-    # -------------------------------------------------------------------------
-    def stream_chat(self, request: LLMRequest) -> Iterable[str]:
-        request = prepare_request(request, provider=self.provider_name)
-        usage = compute_context_usage(request, provider=self.provider_name)
-        stream: LLMTextStream
-
-        def iterate() -> Iterable[str]:
-            nonlocal usage
-            client: Any | None = None
-            try:
-                client = self._client_for_request(request, stage="stream")
-                if client is None:
-                    raise RuntimeError("OpenAI client was not initialized.")
-                response_stream = client.responses.create(
-                    model=request.model,
-                    input=request.messages,
-                    stream=True,
-                    **self._temperature_kwargs(request),
-                    **(
-                        {"max_output_tokens": max_output_tokens}
-                        if (
-                            max_output_tokens := self._request_max_output_tokens(
-                                request
-                            )
-                        )
-                        is not None
-                        else {}
-                    ),
-                )
-                for event in response_stream:
-                    remaining = remaining_request_seconds(request)
-                    if remaining is not None and remaining <= 0:
-                        raise TimeoutError(
-                            "The bounded LLM request deadline has expired."
-                        )
-                    usage = apply_reported_usage(
-                        usage,
-                        dump_response_payload(event),
-                    )
-                    stream.context_usage = usage.to_dict()
-                    if getattr(event, "type", None) != "response.output_text.delta":
-                        continue
-                    delta = getattr(event, "delta", "")
-                    if delta:
-                        yield str(delta)
-            except LLMProviderRequestError:
-                raise
-            except Exception as exc:
-                raise LLMProviderRequestError.from_exception(
-                    exc,
-                    provider=self.provider_name,
-                    model=request.model,
-                    stage="stream",
-                    context_usage=usage.to_dict(),
-                ) from exc
-            finally:
-                if client is not None:
-                    close_sync_client(client)
-
-        stream = LLMTextStream(iterate(), context_usage=usage.to_dict())
-        return stream
-
-    # -------------------------------------------------------------------------
-    def structured_output(
-        self, request: LLMRequest, schema: type[object]
-    ) -> dict[str, Any]:
-        schema_dump = getattr(schema, "model_json_schema", None)
-        request_schema = json_object(schema_dump()) if callable(schema_dump) else {}
-        request = prepare_request(
-            replace(request, response_json_schema=request_schema),
-            provider=self.provider_name,
-        )
-        usage = compute_context_usage(request, provider=self.provider_name)
-        try:
-            self._validate_request_capabilities(
-                replace(request, response_json_schema=request_schema)
-            )
-        except LLMStructuredOutputError as exc:
-            exc.context_usage = usage.to_dict()
-            raise
-        client: Any | None = None
-        try:
-            client = self._client_for_request(request, stage="structured_output")
-            if client is None:
-                raise RuntimeError("OpenAI client was not initialized.")
-            response = client.responses.parse(
-                model=request.model,
-                input=request.messages,
-                text_format=schema,
-                **self._temperature_kwargs(request),
-                **(
-                    {"max_output_tokens": max_output_tokens}
-                    if (max_output_tokens := self._request_max_output_tokens(request))
-                    is not None
-                    else {}
-                ),
-            )
-        except LLMStructuredOutputError:
-            raise
-        except Exception as exc:
-            raise LLMProviderRequestError.from_exception(
-                exc,
-                provider=self.provider_name,
-                model=request.model,
-                stage="structured_output",
-                context_usage=usage.to_dict(),
-            ) from exc
-        finally:
-            if client is not None:
-                close_sync_client(client)
-        raw = dump_response_payload(response)
-        usage = apply_reported_usage(usage, raw)
-        parsed = getattr(response, "output_parsed", None)
-        if is_json_object(parsed):
-            return LLMStructuredOutput(
-                parsed,
-                context_usage=usage.to_dict(),
-                provided_fields=parsed.keys(),
-            )
-        model_dump = getattr(parsed, "model_dump", None)
-        if callable(model_dump):
-            dumped = model_dump(mode="json")
-            return LLMStructuredOutput(
-                json_object(dumped),
-                context_usage=usage.to_dict(),
-                provided_fields=getattr(parsed, "model_fields_set", None),
-            )
-        output_text = str(getattr(response, "output_text", "") or "")
-        if output_text:
-            try:
-                loaded = json.loads(output_text)
-            except (TypeError, json.JSONDecodeError) as exc:
-                raise LLMResponseParsingError(
-                    provider=self.provider_name,
-                    model=request.model,
-                    stage="structured_output",
-                    detail="The provider returned invalid JSON for the structured native response.",
-                    context_usage=usage.to_dict(),
-                ) from exc
-            if not is_json_object(loaded):
-                raise LLMResponseParsingError(
-                    provider=self.provider_name,
-                    model=request.model,
-                    stage="structured_output",
-                    detail="The provider returned a JSON value instead of an object.",
-                    context_usage=usage.to_dict(),
-                )
-            return LLMStructuredOutput(
-                loaded,
-                context_usage=usage.to_dict(),
-                provided_fields=loaded.keys(),
-            )
-        return LLMStructuredOutput(
-            {}, context_usage=usage.to_dict(), provided_fields=()
-        )
-
-    # -------------------------------------------------------------------------
-    def embeddings(self, *, model: str, input_text: str) -> list[float]:
-        client: Any | None = None
-        try:
-            client = self._client(stage="embeddings")
-            if client is None:
-                raise RuntimeError("OpenAI client was not initialized.")
-            response = client.embeddings.create(model=model, input=input_text)
-        except LLMProviderRequestError:
-            raise
-        except Exception as exc:
-            raise LLMProviderRequestError.from_exception(
-                exc,
-                provider=self.provider_name,
-                model=model,
-                stage="embeddings",
-            ) from exc
-        finally:
-            if client is not None:
-                close_sync_client(client)
-        data = getattr(response, "data", None)
-        if not data:
-            raise LLMProviderRequestError(
-                provider=self.provider_name,
-                model=model,
-                stage="embeddings",
-                code="provider_invalid_response",
-                retryable=False,
-            )
-        embedding = getattr(data[0], "embedding", None)
-        if not is_json_array(embedding):
-            raise LLMProviderRequestError(
-                provider=self.provider_name,
-                model=model,
-                stage="embeddings",
-                code="provider_invalid_response",
-                retryable=False,
-            )
-        return [float(value) for value in embedding if isinstance(value, (int, float))]
-
-    # -------------------------------------------------------------------------
-    def health_check(self) -> dict[str, Any]:
-        return {"ok": True, "detail": "configured"}

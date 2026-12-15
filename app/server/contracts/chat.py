@@ -68,6 +68,7 @@ class ContextUsageResponse(BaseModel):
     reported_output_tokens: int | None = None
     reserved_output_tokens: int = 0
     tool_schema_tokens: int = 0
+    # Always 0 now; kept so persisted run results still validate.
     response_schema_tokens: int = 0
     safety_margin_tokens: int = 512
     usage_source: Literal[

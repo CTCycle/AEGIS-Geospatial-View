@@ -3,12 +3,10 @@ import pytest
 import asyncio
 import json
 from types import SimpleNamespace
-from server.services.llm.errors import LLMRequestSchemaError, LLMProviderRequestError
+from server.services.llm.errors import LLMProviderRequestError
 from server.services.llm.google_provider import GoogleProvider
 from server.domain.llm.types import LLMRequest, LLMToolDefinition
-from pydantic import BaseModel
 from tests.conftest import run_async_in_thread
-from server.prompts.providers import build_deepseek_json_schema_instruction
 from server.services.llm.deepseek_provider import DeepSeekProvider
 
 # --- test_google_provider_tool_loop.py ---
@@ -117,19 +115,6 @@ def test_google_converts_tool_results_to_function_responses() -> None:
 
 
 ###############################################################################
-def test_google_classifies_tools_plus_response_schema_at_provider_boundary() -> None:
-    request = LLMRequest(
-        model="gemini-2.5-flash",
-        messages=[{"role": "user", "content": "x"}],
-        tools=[_tool()],
-        response_json_schema={"type": "object", "properties": {}},
-    )
-    with pytest.raises(LLMRequestSchemaError) as error:
-        GoogleProvider(api_key="test")._validate_request_capabilities(request)
-    assert error.value.category == "schema_definition"
-
-
-###############################################################################
 def test_native_parts_survive_sequential_parallel_checkpoint_continuation() -> None:
     import json
 
@@ -210,37 +195,6 @@ def test_only_first_google_candidate_is_executed() -> None:
 
 
 ###############################################################################
-class _StructuredPayload(BaseModel):
-    answer: str
-
-
-###############################################################################
-class _Completions:
-    # -------------------------------------------------------------------------
-    def __init__(self) -> None:
-        self.calls: list[dict[str, object]] = []
-
-    # -------------------------------------------------------------------------
-    def create(self, **kwargs):  # noqa: ANN003, ANN201
-        self.calls.append(kwargs)
-        message = SimpleNamespace(
-            content=json.dumps({"answer": "structured"}),
-            tool_calls=[],
-        )
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=message, finish_reason="stop")]
-        )
-
-
-###############################################################################
-class _Client:
-    # -------------------------------------------------------------------------
-    def __init__(self) -> None:
-        self.completions = _Completions()
-        self.chat = SimpleNamespace(completions=self.completions)
-
-
-###############################################################################
 class _AsyncCompletions:
     # -------------------------------------------------------------------------
     def __init__(self, response: object | None = None) -> None:
@@ -288,46 +242,13 @@ class _AsyncClient:
 
 
 ###############################################################################
-def test_structured_output_uses_deepseek_json_object_mode(monkeypatch) -> None:
-    client = _Client()
-    provider = DeepSeekProvider(api_key="test")
-    monkeypatch.setattr(
-        provider,
-        "_client",
-        lambda _request=None, **_kwargs: client,
-    )
-    request = LLMRequest(
-        model="deepseek-v4-flash",
-        messages=[
-            {"role": "system", "content": "Extract the answer."},
-            {"role": "user", "content": "Hello"},
-        ],
-    )
-
-    result = provider.structured_output(request, schema=_StructuredPayload)
-
-    assert result == {"answer": "structured"}
-    call = client.completions.calls[0]
-    assert call["response_format"] == {"type": "json_object"}
-    assert "JSON schema" in call["messages"][-1]["content"]
-    assert '"answer"' in call["messages"][-1]["content"]
-    assert (
-        sum(
-            "JSON schema" in str(message.get("content")) for message in call["messages"]
-        )
-        == 1
-    )
-    assert call["messages"][-1]["content"] == build_deepseek_json_schema_instruction(
-        _StructuredPayload.model_json_schema()
-    )
-
-
-###############################################################################
 def test_retired_deepseek_models_are_rejected_without_aliasing() -> None:
     provider = DeepSeekProvider(api_key="test")
 
     with pytest.raises(LLMProviderRequestError) as error:
-        provider.chat(LLMRequest(model="deepseek-chat", messages=[]))
+        run_async_in_thread(
+            provider.achat(LLMRequest(model="deepseek-chat", messages=[]))
+        )
 
     assert error.value.code == "provider_model_retired"
 
@@ -400,32 +321,6 @@ def test_async_chat_resamples_once_when_the_model_only_reasoned(monkeypatch) -> 
 
     assert result.content == "Canberra."
     assert len(completions.calls) == 2
-
-
-###############################################################################
-def test_async_structured_output_uses_native_transport(monkeypatch) -> None:
-    completions = _AsyncCompletions()
-    client = _AsyncClient(completions)
-    monkeypatch.setattr(
-        "server.services.llm.deepseek_provider.AsyncOpenAI",
-        lambda **_kwargs: client,
-    )
-    provider = DeepSeekProvider(api_key="test")
-    request = LLMRequest(
-        model="deepseek-v4-flash",
-        messages=[{"role": "user", "content": "Extract"}],
-        metadata={"max_output_tokens": 9},
-    )
-
-    result = run_async_in_thread(
-        provider.astructured_output(request, schema=_StructuredPayload)
-    )
-
-    assert result == {"answer": "async"}
-    assert completions.calls[0]["stream"] is False
-    assert completions.calls[0]["response_format"] == {"type": "json_object"}
-    assert completions.calls[0]["max_tokens"] == 9
-    assert client.closed is True
 
 
 ###############################################################################
