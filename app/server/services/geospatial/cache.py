@@ -77,12 +77,6 @@ class GeospatialCache:
                 del self._entries[next(iter(self._entries))]
 
     # -------------------------------------------------------------------------
-    def invalidate(self, key: str) -> None:
-        normalized = self._normalize_key(key)
-        with self._lock:
-            self._entries.pop(normalized, None)
-
-    # -------------------------------------------------------------------------
     def _normalize_key(self, key: str) -> str:
         normalized = str(key).strip()
         if not normalized:

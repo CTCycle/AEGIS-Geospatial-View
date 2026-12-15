@@ -182,7 +182,6 @@ def test_credential_crypto_roundtrip() -> None:
     assert encrypted.key_version == "v1"
     decrypted = service.decrypt(encrypted.value)
     assert decrypted == "secret-value"
-    assert service.mask(encrypted.value) == "••••••••"
 
 
 # --- test_credentials_repository.py ---

@@ -217,20 +217,6 @@ class RenderCaptureStore:
         return dict(entry[1])
 
     # -------------------------------------------------------------------------
-    def delete_for_run(self, run_id: str) -> int:
-        removed = [key for key in self._captures if key[0] == run_id]
-        for key in removed:
-            self._captures.pop(key, None)
-        self._map_views.pop(run_id, None)
-        return len(removed)
-
-    # -------------------------------------------------------------------------
-    def clear(self) -> None:
-        self._captures.clear()
-        self._map_views.clear()
-        self._attachment_conversations.clear()
-
-    # -------------------------------------------------------------------------
     def __len__(self) -> int:
         self._expire()
         return len(self._captures)

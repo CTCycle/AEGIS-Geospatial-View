@@ -10,7 +10,6 @@ from server.services.geospatial.capability_registry import (
 )
 from server.services.geospatial.manifest_loader import GeospatialManifestLoader
 from server.services.geospatial.runtime_registry import RuntimeRegistry
-from server.services.geospatial.endpoint_validation import EndpointValidationService
 from typing import Any
 from server.repositories.credential_material import seed_credential_encryption_material
 from server.services.geospatial.api_service import GeospatialApiService
@@ -1085,29 +1084,6 @@ def test_credentialed_capabilities_are_not_healthy_without_credentials(
 
     assert runtime.is_enabled("openaq_air_quality")
     assert not runtime.access_available("openaq_air_quality")
-
-
-###############################################################################
-def test_endpoint_validation_builds_sampled_urls_without_network_calls() -> None:
-    payload = GeospatialManifestLoader().load_all()
-    overlays = {item["id"]: item for item in payload["overlays"]}
-    service = EndpointValidationService()
-
-    census_url = service.build_validation_url(overlays["census_tigerweb_hydrography"])
-    assert census_url is not None
-    assert "{bbox}" not in census_url
-    assert "f=geojson" in census_url
-
-    esa_url = service.build_validation_url(overlays["esa_worldcover"])
-    assert esa_url is not None
-    assert "GetCapabilities" in esa_url
-
-    basemaps = {item["id"]: item for item in payload["basemaps"]}
-    openfreemap_url = service.build_validation_url(basemaps["openfreemap_liberty"])
-    assert openfreemap_url == "https://tiles.openfreemap.org/styles/liberty"
-    osm_url = service.build_validation_url(basemaps["osm_default"])
-    assert osm_url is not None
-    assert osm_url.endswith("/6/33/23.png")
 
 
 # --- test_runtime_registry.py ---

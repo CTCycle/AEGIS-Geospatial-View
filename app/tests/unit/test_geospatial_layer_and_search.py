@@ -71,16 +71,6 @@ def test_geospatial_cache_sweeps_expired_entries_and_bounds_size() -> None:
     assert [cache.get(key).value for key in ("b", "c", "d")] == [2, 3, 4]
 
 
-###############################################################################
-def test_geospatial_cache_can_invalidate_entries() -> None:
-    cache = GeospatialCache()
-
-    cache.set("openaq:stations", [1, 2], ttl_seconds=60)
-    cache.invalidate("openaq:stations")
-
-    assert cache.get("openaq:stations").status == CacheLookupStatus.MISS
-
-
 # --- test_geospatial_catalog_service.py ---
 
 

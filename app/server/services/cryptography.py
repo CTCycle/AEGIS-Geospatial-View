@@ -77,9 +77,3 @@ class CredentialEncryptionService:
                 "Credential cannot be decrypted with current key."
             ) from exc
         return decrypted.decode("utf-8")
-
-    # -------------------------------------------------------------------------
-    def mask(self, encrypted_value: str | None) -> str | None:
-        if not encrypted_value:
-            return None
-        return "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
