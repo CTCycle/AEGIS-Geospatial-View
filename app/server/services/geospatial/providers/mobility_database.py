@@ -75,6 +75,11 @@ class MobilityDatabaseProvider(GeospatialProvider):
             provider_id=self.provider_id,
             result_type="metadata",
             result_status="ok" if feeds else "valid_empty",
+            coverage=(
+                {"bbox": list(request.bbox), "spatial_scope_satisfied": True}
+                if request.bbox and request.params.get("radius_m") is None
+                else None
+            ),
             payload={
                 "renderingMode": "metadata-only",
                 "type": "search-index",
@@ -202,9 +207,9 @@ class MobilityDatabaseProvider(GeospatialProvider):
             max_lon = item_bbox.get("maximumLongitude")
             min_lat = item_bbox.get("minimumLatitude")
             max_lat = item_bbox.get("maximumLatitude")
-            if all(
-                value is not None for value in (min_lon, max_lon, min_lat, max_lat)
-            ) and (
+            if any(value is None for value in (min_lon, max_lon, min_lat, max_lat)):
+                return False
+            if (
                 float(str(max_lon)) < west
                 or float(str(min_lon)) > east
                 or float(str(max_lat)) < south

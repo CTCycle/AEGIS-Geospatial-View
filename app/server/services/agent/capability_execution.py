@@ -1276,6 +1276,23 @@ def _response_summary(
             summary["feature_preview"] = feature_preview
             summary["feature_preview_limit"] = 10
             summary["feature_preview_truncated"] = len(features) > len(feature_preview)
+    feeds = payload.get("feeds")
+    if response.result_type == "metadata" and is_json_array(feeds):
+        # A regional feed's envelope can span many cities. Prefer exact
+        # municipality matches while keeping the full catalog page in evidence.
+        if location and location.city:
+            city = location.city.casefold()
+            feeds = sorted(
+                feeds,
+                key=lambda feed: (
+                    str(json_object(feed).get("municipality")).casefold() != city
+                ),
+            )
+        summary["feed_count"] = len(feeds)
+        summary["feature_preview"] = _feature_preview(feeds)
+        summary["feature_preview_truncated"] = len(feeds) > len(
+            summary["feature_preview"]
+        )
     record_fields = _record_fields(features, payload)
     if record_fields:
         summary["record_fields"] = record_fields
@@ -1471,7 +1488,16 @@ def _feature_preview(features: list[Any]) -> list[dict[str, Any]]:
         properties = feature.get("properties")
         values = properties if is_json_object(properties) else feature
         item: dict[str, Any] = {}
-        for key in ("id", "name", "category", "latitude", "longitude", "address"):
+        for key in (
+            "id",
+            "name",
+            "category",
+            "latitude",
+            "longitude",
+            "address",
+            "municipality",
+            "dataType",
+        ):
             value = values.get(key, feature.get(key))
             if isinstance(value, (str, int, float)):
                 item[key] = value[:160] if isinstance(value, str) else value

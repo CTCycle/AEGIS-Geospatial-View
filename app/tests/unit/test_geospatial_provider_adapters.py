@@ -1489,6 +1489,16 @@ def test_mobility_database_provider_searches_local_snapshot(tmp_path) -> None:
     assert response.payload["feedCount"] == 1
     assert response.payload["feeds"][0]["staticFeedUrl"].endswith("gtfs.zip")
     assert response.payload["feeds"][0]["authentication"]["required"] is True
+    bounded = run_async_in_thread(
+        MobilityDatabaseProvider(catalog_path=catalog).fetch(
+            ProviderRequest(
+                capability_id="mobility_database_feeds",
+                bbox=(12.2, 41.6, 12.9, 42.2),
+            )
+        )
+    )
+    assert bounded.result_status == "valid_empty"
+    assert bounded.payload["feeds"] == []
 
 
 ###############################################################################
