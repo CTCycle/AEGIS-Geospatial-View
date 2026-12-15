@@ -381,14 +381,6 @@ PROVIDER_SMOKE_CHECKS = (
     ),
 )
 
-PUBLIC_LIVE_CHECKS = tuple(
-    check for check in PROVIDER_SMOKE_CHECKS if check.access_mode == "public"
-)
-CREDENTIAL_LIVE_CHECKS = tuple(
-    check
-    for check in PROVIDER_SMOKE_CHECKS
-    if check.access_mode in {"credentialed", "credential_or_local_source"}
-)
 
 _SECRET_PATTERN = re.compile(
     r"(?i)(api[_-]?key|token|secret|password|authorization)(\s*[:=]\s*)[^\s,;}]+"

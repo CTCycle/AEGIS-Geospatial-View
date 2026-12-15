@@ -83,11 +83,6 @@ class GeospatialCache:
             self._entries.pop(normalized, None)
 
     # -------------------------------------------------------------------------
-    def clear(self) -> None:
-        with self._lock:
-            self._entries.clear()
-
-    # -------------------------------------------------------------------------
     def _normalize_key(self, key: str) -> str:
         normalized = str(key).strip()
         if not normalized:

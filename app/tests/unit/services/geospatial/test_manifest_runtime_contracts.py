@@ -946,8 +946,7 @@ def test_openaq_stations_are_discoverable_for_a_map_request() -> None:
 ###############################################################################
 def test_capability_registry_loads_tools() -> None:
     registry = CapabilityRegistry()
-    snapshot = registry.load_capabilities()
-    assert snapshot.tools
+    assert registry.snapshot.tools
     assert registry.get_capability("get_weather_forecast") is not None
 
 
@@ -1083,9 +1082,9 @@ def test_credentialed_capabilities_are_not_healthy_without_credentials(
         manifest_loader=GeospatialManifestLoader(),
         credentials_repo=_NoCredentials(),  # type: ignore[arg-type]
     )
-    runtime.build_snapshot()
 
-    assert runtime.provider_health("openaq_air_quality") == "missing_credentials"
+    assert runtime.is_enabled("openaq_air_quality")
+    assert not runtime.access_available("openaq_air_quality")
 
 
 ###############################################################################
@@ -1137,28 +1136,23 @@ def test_runtime_registry_reads_profiles() -> None:
         manifest_loader=GeospatialManifestLoader(),
         credentials_repo=_CredentialRepo(False),
     )
-    snapshot = registry.build_snapshot()
-    assert "osm_default" in snapshot.profiles
+    assert "osm_default" in registry.snapshot.profiles
     assert registry.is_enabled("osm_default")
 
 
 ###############################################################################
 def test_runtime_profiles_cover_all_capabilities() -> None:
     capability_registry = CapabilityRegistry()
-    capabilities = capability_registry.load_capabilities()
+    capabilities = capability_registry.snapshot
     all_capability_ids = {
         *(str(item.get("id")) for item in capabilities.basemaps),
         *(str(item.get("id")) for item in capabilities.overlays),
         *(str(item.get("id")) for item in capabilities.tools),
     }
-    runtime_profiles = (
-        RuntimeRegistry(
-            manifest_loader=GeospatialManifestLoader(),
-            credentials_repo=_CredentialRepo(False),
-        )
-        .build_snapshot()
-        .profiles
-    )
+    runtime_profiles = RuntimeRegistry(
+        manifest_loader=GeospatialManifestLoader(),
+        credentials_repo=_CredentialRepo(False),
+    ).snapshot.profiles
     missing = sorted(
         capability_id
         for capability_id in all_capability_ids
@@ -1176,10 +1170,8 @@ def test_key_required_providers_are_unavailable_without_saved_credentials(
         manifest_loader=GeospatialManifestLoader(),
         credentials_repo=_CredentialRepo(False),
     )  # type: ignore[arg-type]
-    registry.build_snapshot()
 
-    assert not registry.credentials_present("tomtom_traffic_flow")
-    assert registry.provider_health("tomtom_traffic_flow") == "missing_credentials"
+    assert not registry.access_available("tomtom_traffic_flow")
 
 
 ###############################################################################
@@ -1189,10 +1181,8 @@ def test_key_required_providers_use_saved_credentials(monkeypatch) -> None:
         manifest_loader=GeospatialManifestLoader(),
         credentials_repo=_CredentialRepo(True),
     )  # type: ignore[arg-type]
-    registry.build_snapshot()
 
-    assert registry.credentials_present("tomtom_traffic_flow")
-    assert registry.provider_health("tomtom_traffic_flow") == "healthy"
+    assert registry.access_available("tomtom_traffic_flow")
 
 
 ###############################################################################
@@ -1206,7 +1196,6 @@ def test_openchargemap_requires_saved_key_or_local_snapshot(
     )  # type: ignore[arg-type]
 
     assert not unavailable.access_available("openchargemap_ev_charging")
-    assert unavailable.provider_health("openchargemap_ev_charging") == "missing_access"
     assert "Open Charge Map" in (
         unavailable.access_reason("openchargemap_ev_charging") or ""
     )
@@ -1220,7 +1209,6 @@ def test_openchargemap_requires_saved_key_or_local_snapshot(
     )  # type: ignore[arg-type]
 
     assert local.access_available("openchargemap_ev_charging")
-    assert local.provider_health("openchargemap_ev_charging") == "healthy"
 
 
 ###############################################################################
@@ -1232,7 +1220,6 @@ def test_openchargemap_is_available_with_saved_access_credential(monkeypatch) ->
     )  # type: ignore[arg-type]
 
     assert registry.access_available("openchargemap_ev_charging")
-    assert registry.provider_health("openchargemap_ev_charging") == "healthy"
 
 
 ###############################################################################
@@ -1249,7 +1236,6 @@ def test_configured_gtfs_feeds_require_a_feed_source(monkeypatch) -> None:
         )  # type: ignore[arg-type]
 
         assert not unavailable.access_available(capability_id)
-        assert unavailable.provider_health(capability_id) == "missing_access"
 
         monkeypatch.setenv(env_name, "https://transit.example.test/feed")
         configured = RuntimeRegistry(
@@ -1258,7 +1244,6 @@ def test_configured_gtfs_feeds_require_a_feed_source(monkeypatch) -> None:
         )  # type: ignore[arg-type]
 
         assert configured.access_available(capability_id)
-        assert configured.provider_health(capability_id) == "healthy"
 
 
 ###############################################################################
@@ -1270,7 +1255,6 @@ def test_restricted_capability_is_disabled_without_explicit_opt_in(monkeypatch) 
     )
 
     assert not registry.is_enabled("openmeteo_elevation")
-    assert registry.provider_health("openmeteo_elevation") == "disabled"
 
 
 ###############################################################################
@@ -1282,7 +1266,6 @@ def test_restricted_capability_requires_explicit_opt_in(monkeypatch) -> None:
     )
 
     assert registry.is_enabled("openmeteo_elevation")
-    assert registry.provider_health("openmeteo_elevation") == "healthy"
 
 
 # --- test_tool_runtime_profiles.py ---
@@ -1298,8 +1281,8 @@ def test_tool_runtime_profiles_complete() -> None:
         manifest_loader=GeospatialManifestLoader(),
         credentials_repo=_NoCredentials(),  # type: ignore[arg-type]
     )
-    tools = capabilities.load_capabilities().tools
-    profiles = runtime.build_snapshot().profiles
+    tools = capabilities.snapshot.tools
+    profiles = runtime.snapshot.profiles
     for tool in tools:
         assert tool["id"] in profiles
 

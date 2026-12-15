@@ -3,7 +3,6 @@ from types import SimpleNamespace
 import pytest
 import json
 import asyncio
-import time
 from server.services.llm.factory import LLMFactory
 from server.services.llm.errors import (
     LLMConfigurationError,
@@ -919,7 +918,6 @@ def test_provider_registry_registers_and_fetches_provider() -> None:
         registry.fetch("example", ProviderRequest(capability_id="capability"))
     )
 
-    assert registry.list_provider_ids() == ["example"]
     assert response.payload == {"ok": True}
 
 
@@ -958,14 +956,11 @@ def test_provider_registry_uses_canonical_gibs_id_only() -> None:
 def test_provider_registry_builds_manifest_backed_providers() -> None:
     registry = ProviderRegistry()
 
-    registry.build_from_manifests()
-
-    assert "gibs" in registry.list_provider_ids()
-    assert "mapillary" not in registry.list_provider_ids()
-    assert "rainviewer" in registry.list_provider_ids()
-    assert "fallback" not in registry.list_provider_ids()
-    assert "osm" not in registry.list_provider_ids()
-    assert "gibs" in registry.list_provider_ids()
+    assert registry.get("gibs").provider_id == "gibs"
+    assert registry.get("rainviewer").provider_id == "rainviewer"
+    for provider_id in ("mapillary", "fallback", "osm", "osm_tiles"):
+        with pytest.raises(ProviderNotRegisteredError):
+            registry.get(provider_id)
 
 
 ###############################################################################
@@ -989,9 +984,8 @@ def test_provider_registry_rejects_provider_entries_without_canonical_provider_i
 
     registry = ProviderRegistry(manifest_loader=_Loader())  # type: ignore[arg-type]
 
-    registry.build_from_manifests()
-
-    assert "gibs" not in registry.list_provider_ids()
+    with pytest.raises(ProviderNotRegisteredError):
+        registry.get("gibs")
 
 
 ###############################################################################
@@ -1003,20 +997,9 @@ def test_provider_registry_passes_database_only_credentials_to_provider() -> Non
     )
     registry = ProviderRegistry(credential_resolver=resolver)
 
-    registry.build_from_manifests()
-
     provider = registry.get("tomtom")
     assert getattr(provider, "api_key") == "database-only-tomtom-key"
     assert repository.mark_used_calls == [("tomtom", "api_key")]
-
-
-###############################################################################
-def test_provider_registry_skips_basemap_and_metadata_only_manifests() -> None:
-    registry = ProviderRegistry()
-
-    registry.build_from_manifests()
-
-    assert "osm_tiles" not in registry.list_provider_ids()
 
 
 ###############################################################################
@@ -1042,10 +1025,8 @@ def test_provider_registry_raises_for_unknown_fetchable_provider() -> None:
                 "runtime_profiles": [],
             }
 
-    registry = ProviderRegistry(manifest_loader=_Loader())  # type: ignore[arg-type]
-
     try:
-        registry.build_from_manifests()
+        ProviderRegistry(manifest_loader=_Loader())  # type: ignore[arg-type]
     except ProviderNotRegisteredError as exc:
         assert "unknown_provider" in str(exc)
     else:
@@ -1192,41 +1173,6 @@ def test_provider_registry_opens_circuit_after_repeated_failures() -> None:
         pass
     else:
         raise AssertionError("Open circuit did not reject the provider.")
-
-
-###############################################################################
-@pytest.mark.asyncio
-async def test_provider_registry_concurrent_rate_waits_start_an_interval_apart() -> (
-    None
-):
-    registry = ProviderRegistry(providers=[])
-    registry._min_call_interval_s["paced"] = 0.1
-    started: list[float] = []
-
-    async def wait() -> None:
-        await registry._wait_for_rate_limit("paced")
-        started.append(time.monotonic())
-
-    await asyncio.gather(wait(), wait())
-
-    assert started[1] - started[0] >= 0.09
-
-
-###############################################################################
-@pytest.mark.asyncio
-async def test_provider_registry_cancelled_rate_wait_releases_its_slot() -> None:
-    registry = ProviderRegistry(providers=[])
-    registry._min_call_interval_s["paced"] = 5.0
-    await registry._wait_for_rate_limit("paced")
-    first_slot = registry._last_call_at["paced"]
-
-    waiter = asyncio.create_task(registry._wait_for_rate_limit("paced"))
-    await asyncio.sleep(0.01)
-    waiter.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await waiter
-
-    assert registry._last_call_at["paced"] == first_slot
 
 
 ###############################################################################

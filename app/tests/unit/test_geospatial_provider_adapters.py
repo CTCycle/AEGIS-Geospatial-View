@@ -20,9 +20,7 @@ from server.services.geospatial.providers.base import (
     ProviderRateLimitError,
     ProviderRequest,
     ProviderUnavailableError,
-    FeatureRequest,
     ProviderResponse,
-    ProviderResult,
     response_without_credentials,
     safe_request_params,
     ProviderMalformedPayloadError,
@@ -732,7 +730,6 @@ def test_provider_registry_ignores_environment_keys_for_gated_adapters(
 ) -> None:
     monkeypatch.setenv("TOMTOM_API_KEY", "tomtom-test")
     registry = ProviderRegistry()
-    registry.build_from_manifests()
 
     assert getattr(registry.get("tomtom"), "api_key") == ""
     with pytest.raises(ProviderAuthError, match="API key is required"):
@@ -1316,29 +1313,25 @@ def test_tomtom_flow_descriptor_is_renderable_raster_evidence() -> None:
 
 
 ###############################################################################
-class _FeatureOnlyProvider:
-    provider_id = "feature_only"
+class _LeakyPayloadProvider:
+    provider_id = "leaky_payload"
 
     # -------------------------------------------------------------------------
-    async def fetch_features(self, request: FeatureRequest) -> ProviderResult:
-        return ProviderResult(
+    async def fetch(self, request: ProviderRequest) -> ProviderResponse:
+        return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
             payload={"api_key": "should-not-leak", "value": 1},
             attribution=["Example Attribution"],
         )
 
-    # -------------------------------------------------------------------------
-    async def fetch(self, request: ProviderRequest) -> ProviderResponse:
-        raise AssertionError("fetch_features should be preferred")
-
 
 ###############################################################################
-def test_provider_registry_prefers_canonical_fetch_features_contract() -> None:
-    registry = ProviderRegistry(providers=[_FeatureOnlyProvider()])
+def test_provider_registry_redacts_credentials_from_responses() -> None:
+    registry = ProviderRegistry(providers=[_LeakyPayloadProvider()])
 
     response = run_async_in_thread(
-        registry.fetch("feature_only", FeatureRequest(capability_id="sample"))
+        registry.fetch("leaky_payload", ProviderRequest(capability_id="sample"))
     )
 
     assert response.payload == {"api_key": "<redacted>", "value": 1}

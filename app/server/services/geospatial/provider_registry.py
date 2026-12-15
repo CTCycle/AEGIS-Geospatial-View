@@ -145,14 +145,9 @@ class ProviderRegistry:
         self._providers: dict[str, GeospatialProvider] = {}
         self._failures: dict[str, int] = {}
         self._circuit_opened_at: dict[str, float] = {}
-        self._last_call_at: dict[str, float] = {}
-        self._min_call_interval_s: dict[str, float] = {}
         for provider in providers or []:
             self.register(provider)
-        self._manifest_providers_built = False
-        if providers is None and (
-            catalog_snapshot is not None or manifest_loader is None
-        ):
+        if providers is None:
             self._build_from_catalog_snapshot()
 
     # -------------------------------------------------------------------------
@@ -173,29 +168,6 @@ class ProviderRegistry:
                 f"Provider '{normalized}' is not registered."
             )
         return provider
-
-    # -------------------------------------------------------------------------
-    def list_provider_ids(self) -> list[str]:
-        return sorted(self._providers)
-
-    # -------------------------------------------------------------------------
-    def configure_rate_limit(
-        self, provider_id: str, *, min_call_interval_s: float
-    ) -> None:
-        normalized = self._normalize_provider_id(provider_id)
-        self._min_call_interval_s[normalized] = max(0.0, float(min_call_interval_s))
-
-    # -------------------------------------------------------------------------
-    def configure_execution_policy(self, policy: ProviderExecutionPolicy) -> None:
-        """Replace the bounded transport policy used by provider calls."""
-
-        self.execution_policy = policy
-
-    # -------------------------------------------------------------------------
-    def build_from_manifests(self) -> None:
-        if self._manifest_providers_built:
-            return
-        self._build_from_catalog_snapshot()
 
     # -------------------------------------------------------------------------
     def _build_from_catalog_snapshot(self) -> None:
@@ -229,7 +201,6 @@ class ProviderRegistry:
             ):
                 continue
             self.register(self._provider_for_manifest(provider_id.lower(), dict(item)))
-        self._manifest_providers_built = True
 
     # -------------------------------------------------------------------------
     async def fetch(
@@ -238,7 +209,6 @@ class ProviderRegistry:
         normalized = self._normalize_provider_id(provider_id)
         provider = self.get(normalized)
         self._ensure_circuit_closed(normalized)
-        await self._wait_for_rate_limit(normalized)
         deadline = monotonic() + self._timeout_seconds(normalized)
         # Provider transport is the only retry owner below the tool boundary.
         # Keep the external attempt count bounded even if a stale configuration
@@ -270,7 +240,7 @@ class ProviderRegistry:
             try:
                 with request_timeout_scope(remaining):
                     response = await asyncio.wait_for(
-                        self._fetch_provider(provider, request),
+                        provider.fetch(request),
                         timeout=remaining,
                     )
             except ProviderAuthError:
@@ -384,7 +354,6 @@ class ProviderRegistry:
                 f"Provider '{normalized}' does not support live layer discovery."
             )
         self._ensure_circuit_closed(normalized)
-        await self._wait_for_rate_limit(normalized)
         remaining = self._timeout_seconds(normalized)
         try:
             with request_timeout_scope(remaining):
@@ -414,7 +383,6 @@ class ProviderRegistry:
                 f"Provider '{normalized}' does not support live layer discovery."
             )
         self._ensure_circuit_closed(normalized)
-        await self._wait_for_rate_limit(normalized)
         remaining = self._timeout_seconds(normalized)
         try:
             with request_timeout_scope(remaining):
@@ -425,19 +393,6 @@ class ProviderRegistry:
         except TimeoutError as exc:
             self._record_failure(normalized)
             raise ProviderTimeoutError(f"Provider '{normalized}' timed out.") from exc
-
-    # -------------------------------------------------------------------------
-    async def _fetch_provider(
-        self, provider: GeospatialProvider, request: ProviderRequest
-    ) -> ProviderResponse:
-        fetch_features = cast(
-            Callable[..., Any], getattr(provider, "fetch_features", None)
-        )
-        if callable(fetch_features):
-            response = await fetch_features(request)
-            if isinstance(response, ProviderResponse):
-                return response
-        return await provider.fetch(request)
 
     # -------------------------------------------------------------------------
     def _timeout_seconds(self, provider_id: str) -> float:
@@ -514,29 +469,3 @@ class ProviderRegistry:
         )
         if failures >= limit:
             self._circuit_opened_at.setdefault(provider_id, monotonic())
-
-    # -------------------------------------------------------------------------
-    async def _wait_for_rate_limit(self, provider_id: str) -> None:
-        min_interval = self._min_call_interval_s.get(provider_id, 0.0)
-        if min_interval <= 0:
-            self._last_call_at[provider_id] = monotonic()
-            return
-        # Reserve the slot with no await between read and write so concurrent
-        # callers queue behind each other instead of sharing one gap.
-        now = monotonic()
-        previous = self._last_call_at.get(provider_id)
-        slot = max(now, (-math.inf if previous is None else previous) + min_interval)
-        self._last_call_at[provider_id] = slot
-        if slot <= now:
-            return
-        try:
-            await asyncio.sleep(slot - now)
-        except asyncio.CancelledError:
-            # A cancelled caller never sends; release its slot unless a later
-            # caller has already queued behind it.
-            if self._last_call_at.get(provider_id) == slot:
-                if previous is None:
-                    self._last_call_at.pop(provider_id, None)
-                else:
-                    self._last_call_at[provider_id] = previous
-            raise

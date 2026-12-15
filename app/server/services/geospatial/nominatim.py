@@ -757,35 +757,6 @@ class NominatimService:
         return bool(address_types.intersection(city_types))
 
     # -------------------------------------------------------------------------
-    async def extract_bbox_from_coordinates(
-        self,
-        latitude: float,
-        longitude: float,
-    ) -> list[float] | None:
-        params = {
-            "lat": f"{latitude:.8f}",
-            "lon": f"{longitude:.8f}",
-            "format": "jsonv2",
-            "zoom": "18",
-            "polygon_geojson": "0",
-            "addressdetails": "0",
-        }
-        response = await asyncio.to_thread(self.perform_reverse_request, params)
-        if not response:
-            return None
-        bounding_box = response.get("boundingbox")
-        if not is_json_array(bounding_box) or len(bounding_box) != 4:
-            return None
-        try:
-            south = float(bounding_box[0])
-            north = float(bounding_box[1])
-            west = float(bounding_box[2])
-            east = float(bounding_box[3])
-        except TypeError, ValueError:
-            return None
-        return [west, south, east, north]
-
-    # -------------------------------------------------------------------------
     async def reverse_place(self, latitude: float, longitude: float) -> str | None:
         """Nearest settlement or region name, e.g. "Seville, Spain"."""
         params = {

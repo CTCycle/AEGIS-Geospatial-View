@@ -40,10 +40,6 @@ class RenderCapture:
     viewport_bounds: tuple[float, float, float, float] | None
     captured_at: float = field(default_factory=time.time)
 
-    # -------------------------------------------------------------------------
-    def image_bytes(self) -> bytes:
-        return base64.b64decode(self.image_base64)
-
 
 ###############################################################################
 def _is_valid_base64(value: str) -> bool:

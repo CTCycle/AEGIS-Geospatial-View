@@ -66,10 +66,6 @@ class LocalOpenDataProvider:
         )
 
     # -------------------------------------------------------------------------
-    async def fetch_features(self, request: ProviderRequest) -> ProviderResponse:
-        return await self.fetch(request)
-
-    # -------------------------------------------------------------------------
     async def _load_source(self, source: str, *, source_id: str) -> dict[str, Any]:
         parsed = urlsplit(source)
         if parsed.scheme in {"http", "https"} or parsed.netloc:

@@ -485,10 +485,6 @@ class CapabilityRegistry:
         return registry
 
     # -------------------------------------------------------------------------
-    def load_capabilities(self) -> CapabilityRegistrySnapshot:
-        return self._snapshot
-
-    # -------------------------------------------------------------------------
     @property
     def snapshot(self) -> CapabilityRegistrySnapshot:
         return self._snapshot

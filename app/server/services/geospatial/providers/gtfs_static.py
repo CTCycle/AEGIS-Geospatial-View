@@ -58,10 +58,6 @@ class GTFSStaticProvider(GeospatialProvider):
         )
 
     # -------------------------------------------------------------------------
-    async def fetch_features(self, request: ProviderRequest) -> ProviderResponse:
-        return await self.fetch(request)
-
-    # -------------------------------------------------------------------------
     async def _fetch_and_parse_feed(self, feed_url: str) -> dict[str, Any]:
         cache_key = f"{self.provider_id}:{feed_url}"
         try:

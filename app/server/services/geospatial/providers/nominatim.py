@@ -103,10 +103,6 @@ class NominatimProvider(GeospatialProvider):
             raise
 
     # -------------------------------------------------------------------------
-    async def fetch_features(self, request: ProviderRequest) -> ProviderResponse:
-        return await self.fetch(request)
-
-    # -------------------------------------------------------------------------
     def _url(self, query: str) -> str:
         params = {
             "q": query,

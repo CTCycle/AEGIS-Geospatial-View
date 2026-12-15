@@ -15,7 +15,6 @@ from datetime import UTC, datetime
 from google.transit import gtfs_realtime_pb2
 from tests.conftest import run_async_in_thread
 from server.services.geospatial.live_validator import (
-    CREDENTIAL_LIVE_CHECKS,
     PROVIDER_SMOKE_CHECKS,
     _run_check,
     validate_live_geospatial_sources,
@@ -306,6 +305,11 @@ def test_layer_auditor_production_gate_has_no_placeholder_or_visual_gaps() -> No
 # --- test_geospatial_live_validator.py ---
 
 
+CREDENTIALED_CHECK = next(
+    check for check in PROVIDER_SMOKE_CHECKS if check.access_mode == "credentialed"
+)
+
+
 ###############################################################################
 class _LiveValidationRegistry:
     credential_resolver = type(
@@ -313,10 +317,6 @@ class _LiveValidationRegistry:
         (),
         {"is_configured": staticmethod(lambda provider_id: False)},
     )()
-
-    # -------------------------------------------------------------------------
-    def build_from_manifests(self) -> None:
-        return None
 
     # -------------------------------------------------------------------------
     async def fetch(
@@ -391,7 +391,7 @@ def test_live_validator_matrix_has_one_case_per_factory_entry() -> None:
 def test_live_validator_skips_missing_saved_credentials() -> None:
 
     result = run_async_in_thread(
-        _run_check(_LiveValidationRegistry(), CREDENTIAL_LIVE_CHECKS[0])
+        _run_check(_LiveValidationRegistry(), CREDENTIALED_CHECK)
     )
 
     assert result.status == "skipped"
@@ -416,7 +416,7 @@ def test_live_validator_rejects_error_payloads() -> None:
     result = run_async_in_thread(
         _run_check(
             _ErrorRegistry(),
-            CREDENTIAL_LIVE_CHECKS[0].__class__(
+            CREDENTIALED_CHECK.__class__(
                 provider_id="pvgis",
                 request=ProviderRequest(capability_id="pvgis_solar_potential"),
             ),

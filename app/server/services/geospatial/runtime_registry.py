@@ -56,10 +56,6 @@ class RuntimeRegistry:
         return self._credential_resolver
 
     # -------------------------------------------------------------------------
-    def build_snapshot(self) -> RuntimeRegistrySnapshot:
-        return self._snapshot
-
-    # -------------------------------------------------------------------------
     @property
     def snapshot(self) -> RuntimeRegistrySnapshot:
         return self._snapshot
@@ -90,12 +86,8 @@ class RuntimeRegistry:
         return RuntimeRegistrySnapshot(profiles=profiles, manifests=manifests)
 
     # -------------------------------------------------------------------------
-    def _ensure(self) -> RuntimeRegistrySnapshot:
-        return self._snapshot
-
-    # -------------------------------------------------------------------------
     def _profile(self, capability_id: str) -> dict[str, Any] | None:
-        return self._ensure().profiles.get(str(capability_id))
+        return self._snapshot.profiles.get(str(capability_id))
 
     # -------------------------------------------------------------------------
     def is_enabled(self, capability_id: str) -> bool:
@@ -118,7 +110,7 @@ class RuntimeRegistry:
             "restricted_usage_opt_in"
         ):
             return False
-        manifest = self._ensure().manifests.get(str(capability_id))
+        manifest = self._snapshot.manifests.get(str(capability_id))
         if not is_json_object(manifest):
             return False
         license_data = json_object(manifest.get("license"))
@@ -128,10 +120,6 @@ class RuntimeRegistry:
         )
         auth = json_object(manifest.get("auth"))
         return restricted and not bool(auth.get("required", False))
-
-    # -------------------------------------------------------------------------
-    def credentials_present(self, capability_id: str) -> bool:
-        return self.access_available(capability_id)
 
     # -------------------------------------------------------------------------
     def access_available(self, capability_id: str) -> bool:
@@ -198,7 +186,7 @@ class RuntimeRegistry:
 
     # -------------------------------------------------------------------------
     def _auth_required(self, capability_id: str) -> bool:
-        manifest = self._ensure().manifests.get(str(capability_id), {})
+        manifest = self._snapshot.manifests.get(str(capability_id), {})
         auth = manifest.get("auth") if is_json_object(manifest) else None
         return bool(json_object(auth).get("required", False))
 
@@ -207,7 +195,7 @@ class RuntimeRegistry:
         profile_provider = str(profile.get("credential_provider") or "").strip().lower()
         if profile_provider:
             return profile_provider
-        manifest = self._ensure().manifests.get(str(capability_id), {})
+        manifest = self._snapshot.manifests.get(str(capability_id), {})
         auth = manifest.get("auth") if is_json_object(manifest) else None
         return str(json_object(auth).get("providerKey") or "").strip().lower()
 
@@ -246,36 +234,6 @@ class RuntimeRegistry:
         if normalized_mode in {"direct_text", "text"}:
             return bool(profile.get("supports_direct_text", False))
         return False
-
-    # -------------------------------------------------------------------------
-    def provider_health(self, capability_id: str) -> str:
-        profile = self._profile(capability_id)
-        if not is_json_object(profile):
-            return "unknown"
-        if not self.is_enabled(capability_id):
-            return "disabled"
-        if not self.access_available(capability_id):
-            profile = self._profile(capability_id) or {}
-            mode = self._availability_mode(capability_id, profile)
-            return "missing_credentials" if mode == "credential" else "missing_access"
-        return "healthy"
-
-    # -------------------------------------------------------------------------
-    def handler_name(self, capability_id: str) -> str | None:
-        profile = self._profile(capability_id)
-        if not is_json_object(profile):
-            return None
-        value = profile.get("handler_name")
-        if not isinstance(value, str):
-            return None
-        return value.strip() or None
-
-    # -------------------------------------------------------------------------
-    def coverage_policy(self, capability_id: str) -> str:
-        profile = self._profile(capability_id)
-        if not is_json_object(profile):
-            return "global"
-        return str(profile.get("coverage_policy") or "global")
 
 
 ###############################################################################

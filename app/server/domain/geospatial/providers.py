@@ -74,7 +74,3 @@ def provider_execution_scope(policy: ProviderExecutionPolicy | None) -> Generato
         yield
     finally:
         _RUN_PROVIDER_POLICY.reset(token)
-
-
-FeatureRequest = ProviderRequest
-ProviderResult = ProviderResponse

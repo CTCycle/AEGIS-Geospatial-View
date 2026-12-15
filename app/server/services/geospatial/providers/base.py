@@ -7,10 +7,8 @@ from typing import Any, Literal, Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from server.domain.geospatial.providers import (
-    FeatureRequest,
     ProviderRequest,
     ProviderResponse,
-    ProviderResult,
 )
 
 ProviderFailureClass = Literal[
@@ -197,9 +195,3 @@ class GeospatialProvider(Protocol):
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         """Fetch and normalize a provider payload for a geospatial capability."""
         raise NotImplementedError
-
-    # -------------------------------------------------------------------------
-    async def fetch_features(self, request: FeatureRequest) -> ProviderResult:
-        """Fetch features using the canonical geospatial provider contract."""
-        response = await self.fetch(request)
-        return response

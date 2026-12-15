@@ -1140,8 +1140,7 @@ def test_soilgrids_is_available_to_runtime_and_provider_registries() -> None:
     assert runtime_registry.is_enabled("soilgrids_soil_properties") is True
     assert runtime_registry.supports_mode("soilgrids_soil_properties", "map") is False
     assert runtime_registry.supports_mode("soilgrids_soil_properties", "text") is True
-    assert runtime_registry.credentials_present("soilgrids_soil_properties") is True
-    assert "soilgrids" in provider_registry.list_provider_ids()
+    assert runtime_registry.access_available("soilgrids_soil_properties") is True
     assert isinstance(provider_registry.get("soilgrids"), SoilGridsProvider)
 
 

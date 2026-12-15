@@ -114,10 +114,6 @@ def test_geospatial_direct_layer_endpoints_refuse_disabled_capabilities(
     ###############################################################################
     class RecordingRegistry:
         # -------------------------------------------------------------------------
-        def build_from_manifests(self) -> None:
-            return None
-
-        # -------------------------------------------------------------------------
         async def fetch(self, provider_id, request):  # noqa: ANN001, ANN201
             del request
             fetched.append(provider_id)
@@ -156,10 +152,6 @@ def test_geospatial_geojson_render_endpoint_returns_raw_feature_collection() -> 
 
     ###############################################################################
     class GeoJsonRegistry:
-        # -------------------------------------------------------------------------
-        def build_from_manifests(self) -> None:
-            return None
-
         # -------------------------------------------------------------------------
         async def fetch(self, provider_id, request):
             del provider_id, request
@@ -206,10 +198,6 @@ def test_geospatial_geojson_render_endpoint_wraps_single_feature() -> None:
     ###############################################################################
     class SingleFeatureRegistry:
         # -------------------------------------------------------------------------
-        def build_from_manifests(self) -> None:
-            return None
-
-        # -------------------------------------------------------------------------
         async def fetch(self, provider_id, request):
             del provider_id, request
             return type(
@@ -250,10 +238,6 @@ def test_geospatial_geojson_render_endpoint_converts_normalized_point_records() 
 
     ###############################################################################
     class NormalizedPointRegistry:
-        # -------------------------------------------------------------------------
-        def build_from_manifests(self) -> None:
-            return None
-
         # -------------------------------------------------------------------------
         async def fetch(self, provider_id, request):
             del provider_id, request
@@ -300,10 +284,6 @@ def test_geospatial_cameras_geojson_render_endpoint_returns_raw_feature_collecti
     ###############################################################################
     class CameraRegistry:
         # -------------------------------------------------------------------------
-        def build_from_manifests(self) -> None:
-            return None
-
-        # -------------------------------------------------------------------------
         async def fetch(self, provider_id, request):
             del provider_id, request
             return type(
@@ -348,10 +328,6 @@ def test_geospatial_geojson_render_endpoint_rejects_malformed_payload() -> None:
 
     ###############################################################################
     class MalformedRegistry:
-        # -------------------------------------------------------------------------
-        def build_from_manifests(self) -> None:
-            return None
-
         # -------------------------------------------------------------------------
         async def fetch(self, provider_id, request):
             del provider_id, request
@@ -1112,10 +1088,6 @@ def test_geospatial_raster_features_forward_manifest_metadata_to_provider() -> N
     ###############################################################################
     class MetadataRegistry:
         # -------------------------------------------------------------------------
-        def build_from_manifests(self) -> None:
-            return None
-
-        # -------------------------------------------------------------------------
         async def fetch(self, provider_id, request):
             captured["provider_id"] = provider_id
             captured["request"] = request
@@ -1167,10 +1139,6 @@ def test_geospatial_features_map_provider_failures_without_500(
 
     ###############################################################################
     class FailingRegistry:
-        # -------------------------------------------------------------------------
-        def build_from_manifests(self) -> None:
-            return None
-
         # -------------------------------------------------------------------------
         async def fetch(self, provider_id, request):
             del provider_id, request
@@ -1370,7 +1338,6 @@ def test_raise_service_http_error_uses_generic_fallback_for_unknown_error() -> N
 ###############################################################################
 def test_ingestion_only_providers_return_graceful_state() -> None:
     registry = ProviderRegistry()
-    registry.build_from_manifests()
 
     response = run_async_in_thread(
         registry.fetch(

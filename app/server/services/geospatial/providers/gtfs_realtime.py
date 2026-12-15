@@ -60,10 +60,6 @@ class GTFSRealtimeProvider(GeospatialProvider):
         )
 
     # -------------------------------------------------------------------------
-    async def fetch_features(self, request: ProviderRequest) -> ProviderResponse:
-        return await self.fetch(request)
-
-    # -------------------------------------------------------------------------
     async def _fetch_and_parse_feed(
         self, feed_url: str, *, request: ProviderRequest
     ) -> dict[str, Any]:
