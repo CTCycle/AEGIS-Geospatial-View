@@ -28,8 +28,7 @@ import {
   MapSession,
   CapabilityDescriptor,
   ClientMapView,
-  MapInspection,
-  MapOverlayEntry,
+  FeatureDetails,
   OverlayRenderStatus,
   OverlayOpacityChange,
   OverlayStateChange,
@@ -40,6 +39,7 @@ import {
 } from '../core/types';
 import { OverlayControlsComponent } from './overlay-controls.component';
 import { OverlayLegendComponent } from './overlay-legend.component';
+import { buildFeatureDetails } from './map-feature-details';
 import {
   HOVER_READOUT_DELAY_MS,
   HoverReadoutScheduler,
@@ -179,7 +179,7 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
   overlayOrder: string[] = [];
   overlayRenderStatuses: OverlayRenderStatus[] = [];
   restoreNotice = '';
-  selectedInspection?: MapInspection;
+  selectedInspection?: FeatureDetails;
 
   private inspectionTrigger: HTMLElement | null = null;
   private mapRef: Map | null = null;
@@ -448,13 +448,6 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.destroyMap();
   }
 
-  get inspectionEntries(): MapInspection[] {
-    const entries = this.overlays.flatMap((overlay) => overlay.inspections || []);
-    return entries.filter((entry, index, all) => (
-      all.findIndex((candidate) => candidate.inspection_id === entry.inspection_id) === index
-    ));
-  }
-
   setOverlayVisibility(overlayId: string, checked: boolean): void {
     this.overlayVisibility = { ...this.overlayVisibility, [overlayId]: checked };
     this.emitOverlayState();
@@ -496,17 +489,13 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.setOverlayOrder(order);
   }
 
-  openInspection(inspection: MapInspection): void {
+  openInspection(inspection: FeatureDetails): void {
     this.inspectionTrigger = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
       ? document.activeElement
       : null;
     this.selectedInspection = inspection;
     this.changeDetector.detectChanges();
     queueMicrotask(() => this.inspectionPanelRef?.nativeElement.focus());
-  }
-
-  inspectionForOverlayId(overlayId: string): MapInspection | undefined {
-    return this.overlays.find((overlay) => overlay.id === overlayId)?.inspections?.[0];
   }
 
   closeInspection(): void {
@@ -527,18 +516,6 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (event.key === 'Escape' && this.selectedInspection) {
       event.preventDefault();
       this.closeInspection();
-    }
-  }
-
-  isSafeInspectionUrl(value: string | null | undefined): boolean {
-    if (!value) {
-      return false;
-    }
-    try {
-      const parsed = new URL(value);
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-    } catch {
-      return false;
     }
   }
 
@@ -592,9 +569,10 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (!this.selectedInspection) {
       return;
     }
-    this.selectedInspection = this.inspectionEntries.find((inspection) => (
-      inspection.inspection_id === this.selectedInspection?.inspection_id
-    ));
+    const overlayId = this.selectedInspection.overlay_id;
+    if (!this.overlays.some((overlay) => overlay.id === overlayId)) {
+      this.selectedInspection = undefined;
+    }
   }
 
   private rebuildOverlayStateFromSession(preferInitialState = false): void {
@@ -1724,36 +1702,37 @@ private fitMaxZoom(defaultMaxZoom: number): number {
 
   private bindInspectionListeners(map: Map): void {
     this.unbindInspectionListeners();
-    this.overlays.forEach((overlay) => {
+    const targets = this.overlays.flatMap((overlay) => {
       const renderingMode = String(overlay.rendering_mode || overlay.type || '').toLowerCase();
-      if (!['geojson', 'arcgis-geojson', 'clustered-points', 'choropleth', 'camera-points', 'place-markers'].includes(renderingMode)) {
-        return;
+      if (!['geojson', 'arcgis-geojson', 'clustered-points', 'choropleth', 'camera-points', 'circles', 'place-markers'].includes(renderingMode)) {
+        return [];
       }
-      const layerIds = getOverlayLayerIds(overlay).filter((layerId) => !layerId.endsWith('-clusters') && !layerId.endsWith('-cluster-count'));
-      layerIds.forEach((layerId) => {
-        if (!map.getLayer(layerId) || typeof map.on !== 'function') {
-          return;
-        }
+      return getOverlayLayerIds(overlay)
+        .filter((layerId) => !layerId.endsWith('-clusters') && !layerId.endsWith('-cluster-count') && map.getLayer(layerId))
+        .map((layerId) => ({ overlay, layerId }));
+    });
+    if (typeof map.on === 'function' && typeof map.queryRenderedFeatures === 'function') {
+      const allLayerIds = targets.map((target) => target.layerId);
+      targets.forEach(({ overlay, layerId }) => {
         const handler = (event: unknown): void => {
           const point = (event as { point?: unknown } | null)?.point;
-          if (!point || typeof map.queryRenderedFeatures !== 'function') {
+          if (!point) {
             return;
           }
-          const features = map.queryRenderedFeatures(point as Parameters<Map['queryRenderedFeatures']>[0], { layers: [layerId] });
-          const feature = features[0] as { id?: string | number; properties?: Record<string, unknown> } | undefined;
-          if (!feature) {
+          // Layers stacked under the pointer each fire a click; only the topmost opens its details.
+          const [feature] = map.queryRenderedFeatures(point as Parameters<Map['queryRenderedFeatures']>[0], { layers: allLayerIds });
+          if (feature?.layer.id !== layerId) {
             return;
           }
-          const inspection = this.inspectionForFeature(overlay, feature);
-          if (!inspection) {
-            return;
+          const inspection = buildFeatureDetails(overlay, feature.properties || {});
+          if (inspection) {
+            this.openInspection(inspection);
           }
-          this.openInspection(inspection);
         };
         this.registerLayerClickListener(map, layerId, handler);
         this.inspectionListeners.push({ map, layerId, handler });
       });
-    });
+    }
     this.bindHoverListeners(map);
   }
 
@@ -1915,53 +1894,4 @@ private fitMaxZoom(defaultMaxZoom: number): number {
   private unregisterLayerClickListener(map: Map, layerId: string, handler: (event: unknown) => void): void {
     map.off('click', layerId, handler as never);
   }
-
-  private inspectionForFeature(
-    overlay: MapOverlayEntry,
-    feature: { id?: string | number; properties?: Record<string, unknown> },
-  ): MapInspection | undefined {
-    const featureId = String(feature.id ?? feature.properties?.['id'] ?? '');
-    const existing = (overlay.inspections || []).find((entry) => (
-      !featureId || entry.feature_id === featureId
-    ));
-    if (existing) {
-      return existing;
-    }
-    const properties = feature.properties || {};
-    const allowedKeys = new Set([
-      'metric', 'value', 'unit', 'units', 'observation_time', 'observationTime',
-      'forecast_time', 'forecastTime', 'time', 'freshness', 'name', 'label',
-      'category', 'address', 'status', 'provider', 'event', 'severity',
-      'effective', 'effective_time', 'expiry', 'expiry_time', 'feed', 'feed_id',
-      'station', 'station_id', 'camera', 'camera_id', 'period', 'geography',
-      'source', 'license', 'update_time', 'updated_at', 'updatedAt',
-    ]);
-    const fields = Object.entries(properties)
-      .filter(([key]) => allowedKeys.has(key))
-      .flatMap(([key, value], order) => {
-        if (value !== null && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
-          return [];
-        }
-        return [{
-          key,
-          label: key.replace(/([A-Z])/g, ' $1').replaceAll('_', ' ').replace(/^./, (value) => value.toUpperCase()),
-          value: typeof value === 'string' ? value.slice(0, 240) : value,
-          order,
-        }];
-      })
-      .slice(0, 14);
-    if (!fields.length) {
-      return undefined;
-    }
-    return {
-      inspection_id: `${overlay.id}:feature:${featureId || 'selected'}`,
-      title: String(properties['name'] || properties['label'] || overlay.label).slice(0, 240),
-      association: 'feature',
-      provider: overlay.provider,
-      feature_id: featureId || null,
-      fields,
-      warnings: [],
-    };
-  }
-
 }

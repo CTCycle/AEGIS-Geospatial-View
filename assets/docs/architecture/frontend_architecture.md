@@ -30,10 +30,12 @@ Last updated: 2026-12-15
 - Runtime settings API and typed response parsing: `core/api.ts`,
   `core/api-parsers.ts`, and `core/types.ts`
 - Map rendering surface: `components/map-preview.component.*` and `components/map-preview-rendering.ts`
-- Map inspection display: the keyboard-dismissible details panel in
-  `components/map-preview.component.*` renders `MapInspection` entries from an
-  overlay's `inspections`. The server does not populate that field yet, so the
-  panel has nothing to open
+- Map feature details: clicking a feature opens the keyboard-dismissible details
+  panel in `components/map-preview.component.*`. `components/map-feature-details.ts`
+  builds it in the browser from the clicked feature's own properties (including
+  the JSON `metadata` property): readable labels, units from provider metadata,
+  formatted times and one http(s) source link. The server sends no separate
+  details
 
 ## Agent Run Interaction
 
@@ -82,13 +84,15 @@ remain escaped plain text.
 The map preview host and its internal frame are explicit full-size layout surfaces. A `ResizeObserver` resizes MapLibre after grid, sidebar, or viewport changes so the rendered canvas remains aligned with the available canvas.
 
 The backend `overlay_collection.instances` is authoritative for overlay
-identity, descriptors, inspections, and revisions. The component derives its
+identity, descriptors, and revisions. The component derives its
 render entries from those instances, uses stable instance IDs for
 visibility/opacity state, and drops stale presentation entries when instances
 disappear. Feature-backed layers bind click listeners only for the current map
-instance; listeners are removed when the map or overlay set changes. Safe text
-nodes, bounded fields, approved HTTP(S) links, focus handoff, and Escape
-dismissal protect the inspection UI.
+instance; listeners are removed when the map or overlay set changes, and only
+the topmost layer under the pointer opens its details. The panel closes when its
+layer leaves the map. Safe text nodes, bounded scalar fields, http(s)-only links,
+credential-like keys left out, focus handoff, and Escape dismissal protect the
+details UI.
 
 Basemap changes are prepared in candidate containers. A generation token and
 destroyed guard dispose pending candidates and ignore late load/error or queued

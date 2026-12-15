@@ -27,7 +27,6 @@ describe('components/map-preview.component', () => {
       opacity: typeof overlay.default_opacity === 'number' ? overlay.default_opacity : 1,
       render_variant: {},
       descriptor: { ...overlay, id },
-      inspections: Array.isArray(overlay.inspections) ? overlay.inspections : [],
     };
   };
   const makeOverlayCollection = (descriptors: Record<string, unknown>[] = []) => ({
@@ -975,11 +974,12 @@ describe('components/map-preview.component', () => {
     expect(component.mapSession).toBeUndefined();
   });
 
-  it('clears an inspection that no longer belongs to the active map session', () => {
-    const inspection = {
-      inspection_id: 'hospital-1',
+  it('keeps selected feature details only while their layer is on the map', () => {
+    const details = {
+      detail_id: 'hospitals:1',
+      overlay_id: 'hospitals',
       title: 'Hospital',
-      association: 'feature',
+      category: 'Hospital',
       fields: [{ key: 'category', label: 'Category', value: 'hospital' }],
     };
     component.payload = {
@@ -989,13 +989,12 @@ describe('components/map-preview.component', () => {
           label: 'Hospitals',
           type: 'geojson',
           provider: 'overpass',
-          inspections: [inspection],
         }]),
       }) as never,
     };
     fixture.detectChanges();
-    component.openInspection(inspection);
-    expect(component.selectedInspection?.inspection_id).toBe('hospital-1');
+    component.openInspection(details);
+    expect(component.selectedInspection?.detail_id).toBe('hospitals:1');
 
     fixture.componentRef.setInput('payload', {
       map_session: makeMapSession({ overlay_collection: makeOverlayCollection([]) }) as never,
@@ -1056,7 +1055,6 @@ describe('components/map-preview.component', () => {
                 id: 'weather-instance',
                 url: 'https://weather.example/{z}/{x}/{y}.png',
               },
-              inspections: [],
             },
             {
               instance_id: 'radar-instance',
@@ -1074,7 +1072,6 @@ describe('components/map-preview.component', () => {
                 id: 'radar-instance',
                 url: 'https://radar.example/{z}/{x}/{y}.png',
               },
-              inspections: [],
             },
           ],
         },

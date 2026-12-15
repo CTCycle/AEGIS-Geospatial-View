@@ -425,7 +425,6 @@ describe('pages/geospatial-page.component', () => {
               id: 'safe_overlay',
               url: '/api/geospatial/layers/safe_overlay/features',
             },
-            inspections: [],
           }],
         },
       },
@@ -1331,7 +1330,6 @@ describe('pages/geospatial-page.component', () => {
           opacity: 0.65,
           render_variant: {},
           descriptor: { id: 'weather', type: 'tile' },
-          inspections: [],
         }],
       },
     } as MapSession;

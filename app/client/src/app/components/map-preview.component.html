@@ -84,9 +84,6 @@
             @for (overlay of metadataOnlyOverlays; track overlay.id) {
               <p>
                 <strong>{{ overlay.label }}</strong> is available as metadata or setup context only.
-                @if (overlay.inspections?.[0]; as inspection) {
-                  <button type="button" class="metadata-panel__action" (click)="openInspection(inspection)">Inspect</button>
-                }
               </p>
             }
           </div>
@@ -115,9 +112,6 @@
             @for (entry of legendEntries; track entry.id) {
               <p>
                 <span class="legend-swatch"></span>{{ entry.label }} <span>{{ entry.mode }}</span>
-                @if (inspectionForOverlayId(entry.id); as inspection) {
-                  <button type="button" class="metadata-panel__action" (click)="openInspection(inspection)">Inspect</button>
-                }
               </p>
               @if (entry.legend; as legend) {
                 <app-overlay-legend [legend]="legend" [layerLabel]="entry.label" [readout]="hoverReadoutFor(entry.id)" />
@@ -164,27 +158,21 @@
           >
             <header class="map-inspection-panel__header">
               <div>
-                <p class="map-inspection-panel__eyebrow">{{ selectedInspection.association }}</p>
+                <p class="map-inspection-panel__eyebrow">{{ selectedInspection.category }}</p>
                 <h2 id="map-inspection-panel-title">{{ selectedInspection.title }}</h2>
               </div>
               <button type="button" class="map-inspection-panel__close" aria-label="Close details" title="Close details" (click)="closeInspection()">×</button>
             </header>
-            @if (selectedInspection.stale) {
-              <p class="map-inspection-panel__stale">Stale provider metadata</p>
-            }
             <dl>
               @for (field of selectedInspection.fields; track field.key) {
                 <div>
                   <dt>{{ field.label }}</dt>
-                  <dd>{{ field.value ?? '—' }}{{ field.unit ? ' ' + field.unit : '' }}</dd>
+                  <dd>{{ field.value }}</dd>
                 </div>
               }
             </dl>
-            @if (selectedInspection.source_url && isSafeInspectionUrl(selectedInspection.source_url)) {
-              <a class="map-inspection-panel__source" [href]="selectedInspection.source_url" target="_blank" rel="noopener noreferrer">Open approved source</a>
-            }
-            @for (warning of selectedInspection.warnings || []; track warning) {
-              <p class="map-inspection-panel__warning">{{ warning }}</p>
+            @if (selectedInspection.source_url) {
+              <a class="map-inspection-panel__source" [href]="selectedInspection.source_url" target="_blank" rel="noopener noreferrer">Open source</a>
             }
           </aside>
         }

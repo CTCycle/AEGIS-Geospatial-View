@@ -221,22 +221,6 @@
     margin: 0;
 }
 
-.metadata-panel__action {
-    margin-left: 0.45rem;
-    border: 1px solid rgb(111 190 226 / 45%);
-    border-radius: 0.25rem;
-    padding: 0.12rem 0.35rem;
-    background: rgb(25 58 73 / 70%);
-    color: #dff5ff;
-    font-size: 0.66rem;
-}
-
-.metadata-panel__action:hover,
-.metadata-panel__action:focus-visible {
-    border-color: #74c8ed;
-    background: rgb(30 77 98 / 90%);
-}
-
 .map-inspection-panel {
     position: absolute;
     top: 4.1rem;
@@ -333,14 +317,6 @@
 .map-inspection-panel__source {
     color: #8fd0ef;
     font-size: 0.72rem;
-}
-
-.map-inspection-panel__stale,
-.map-inspection-panel__warning {
-    margin: 0;
-    color: #e6b14b;
-    font-size: 0.72rem;
-    line-height: 1.35;
 }
 
 .legend-panel {

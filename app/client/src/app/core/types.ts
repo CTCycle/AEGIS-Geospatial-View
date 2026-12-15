@@ -131,28 +131,21 @@ export interface LayerReliability {
   knownLimitations?: string[];
 }
 
-export interface InspectionField {
+export interface FeatureDetailField {
   key: string;
   label: string;
-  value: string | number | boolean | null;
-  unit?: string | null;
-  category?: string;
-  source_url?: string | null;
-  order?: number;
+  value: string;
 }
 
-export interface MapInspection {
-  inspection_id: string;
+/** Details of one clicked map feature, built in the browser from its own properties. */
+export interface FeatureDetails {
+  detail_id: string;
+  overlay_id: string;
   title: string;
-  association: 'feature' | 'location' | 'overlay' | 'non_spatial' | string;
+  category: string;
   provider?: string | null;
-  feature_id?: string | null;
-  fields: InspectionField[];
+  fields: FeatureDetailField[];
   source_url?: string | null;
-  freshness?: string | null;
-  stale?: boolean;
-  warnings?: string[];
-  geometry?: Record<string, JsonValue> | null;
 }
 
 export interface OverlayInstance {
@@ -170,7 +163,6 @@ export interface OverlayInstance {
   opacity: number;
   render_variant: Record<string, string | null>;
   descriptor: Record<string, JsonValue>;
-  inspections: MapInspection[];
 }
 
 export interface OverlayCollectionState {
@@ -302,7 +294,6 @@ export interface MapOverlayEntry {
   warnings?: string[];
   render?: GeospatialLayerRenderDescriptor | null;
   data?: GeoJsonFeatureCollection;
-  inspections?: MapInspection[];
 }
 
 export interface MapSession {

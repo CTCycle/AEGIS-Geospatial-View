@@ -45,7 +45,6 @@ import {
   DatabaseConnectionTestResponse,
   SelectedModelContext,
   OllamaHealthResponse,
-  MapInspection,
   OverlayCollectionState,
   OverlayInstance,
   OverlayLegend,
@@ -480,45 +479,6 @@ const safeHttpUrl = (value: unknown): string | null => {
   }
 };
 
-const normalizeInspection = (value: unknown): MapInspection | null => {
-  if (!isRecord(value) || typeof value.inspection_id !== 'string' || typeof value.title !== 'string') {
-    return null;
-  }
-  const fields = Array.isArray(value.fields)
-    ? value.fields.flatMap((field): MapInspection['fields'] => {
-      if (!isRecord(field) || typeof field.key !== 'string' || typeof field.label !== 'string') {
-        return [];
-      }
-      const scalar = field.value;
-      if (scalar !== null && typeof scalar !== 'string' && typeof scalar !== 'number' && typeof scalar !== 'boolean') {
-        return [];
-      }
-      return [{
-        key: field.key.slice(0, 80),
-        label: field.label.slice(0, 120),
-        value: scalar,
-        unit: typeof field.unit === 'string' ? field.unit.slice(0, 40) : null,
-        category: typeof field.category === 'string' ? field.category : 'general',
-        source_url: safeHttpUrl(field.source_url),
-        order: typeof field.order === 'number' ? field.order : 0,
-      }];
-    })
-    : [];
-  return {
-    inspection_id: value.inspection_id,
-    title: value.title.slice(0, 240),
-    association: typeof value.association === 'string' ? value.association : 'non_spatial',
-    provider: typeof value.provider === 'string' ? value.provider : null,
-    feature_id: typeof value.feature_id === 'string' ? value.feature_id : null,
-    fields,
-    source_url: safeHttpUrl(value.source_url),
-    freshness: typeof value.freshness === 'string' ? value.freshness : null,
-    stale: Boolean(value.stale),
-    warnings: isStringArray(value.warnings) ? value.warnings.slice(0, 5) : [],
-    geometry: isValidGeoJsonGeometry(value.geometry) ? value.geometry : null,
-  };
-};
-
 const normalizeOverlayCollection = (value: unknown): OverlayCollectionState | null => {
   if (
     !isRecord(value)
@@ -547,7 +507,6 @@ const normalizeOverlayCollection = (value: unknown): OverlayCollectionState | nu
       || entry.opacity > 1
       || !isRecord(entry.render_variant)
       || !isRecord(entry.descriptor)
-      || !Array.isArray(entry.inspections)
     ) {
       return null;
     }
@@ -557,14 +516,6 @@ const normalizeOverlayCollection = (value: unknown): OverlayCollectionState | nu
         return null;
       }
       renderVariant[key] = item;
-    }
-    const inspections: MapInspection[] = [];
-    for (const inspection of entry.inspections) {
-      const normalized = normalizeInspection(inspection);
-      if (!normalized) {
-        return null;
-      }
-      inspections.push(normalized);
     }
     instances.push({
       instance_id: entry.instance_id,
@@ -585,7 +536,6 @@ const normalizeOverlayCollection = (value: unknown): OverlayCollectionState | nu
       opacity: entry.opacity,
       render_variant: renderVariant,
       descriptor: entry.descriptor as Record<string, JsonValue>,
-      inspections,
     });
   }
   return { collection_id: value.collection_id, revision: Math.max(0, value.revision), instances };
@@ -687,12 +637,6 @@ export const normalizeMapOverlayEntry = (value: unknown): MapOverlayEntry | null
     request_parameters: safeJsonRecord(value.request_parameters) ?? undefined,
     warnings: isStringArray(value.warnings) ? value.warnings : render?.warnings,
     data: normalizedData,
-    inspections: Array.isArray(value.inspections)
-      ? value.inspections.flatMap((inspection) => {
-        const normalized = normalizeInspection(inspection);
-        return normalized ? [normalized] : [];
-      })
-      : [],
     render,
   };
 };
@@ -709,7 +653,6 @@ export const mapOverlayEntryFromInstance = (instance: OverlayInstance): MapOverl
     rendering_mode: instance.rendering_mode,
     visible: instance.visible,
     default_opacity: instance.opacity,
-    inspections: instance.inspections,
   })
 );
 

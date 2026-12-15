@@ -68,7 +68,6 @@ describe('e2e/geospatial browser smoke', () => {
         opacity: typeof descriptor.default_opacity === 'number' ? descriptor.default_opacity : 1,
         render_variant: {},
         descriptor: descriptor as unknown as Record<string, JsonValue>,
-        inspections: [],
       };
     }),
   });
@@ -436,7 +435,6 @@ describe('e2e/geospatial browser smoke', () => {
             result_status: 'valid_empty',
             data: { type: 'FeatureCollection', features: [] },
           },
-          inspections: [],
         }],
       },
     };

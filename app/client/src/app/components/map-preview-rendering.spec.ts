@@ -40,7 +40,6 @@ describe('map-preview-rendering', () => {
         opacity: overlay.default_opacity ?? 1,
         render_variant: {},
         descriptor: overlay as never,
-        inspections: overlay.inspections || [],
       })),
     },
   });

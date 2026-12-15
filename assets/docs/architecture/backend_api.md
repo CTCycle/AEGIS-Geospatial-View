@@ -83,18 +83,15 @@ High-level fields:
 
 `map_session.overlay_collection` is the required, revisioned authoritative
 overlay collection. Its `instances` contain the render descriptor, stable
-capability/scope/variant identity, visibility, opacity, and bounded
-inspections. Render-entry arrays and separate overlay-ID projections are not
+capability/scope/variant identity, visibility, and opacity. Render-entry arrays and separate overlay-ID projections are not
 part of the map-session wire contract; clients derive those views from the
 collection. The native `apply_map_plan` tool describes deterministic
 add/remove/keep-only/show/hide/update operations against the revisioned
 collection and returns the resulting map candidate. Browser render
 acknowledgement is the only promotion path for a realtime map run.
 
-Map-session inspections are carried by their owning overlay instance and may
-represent feature, location, overlay, or non-spatial associations. Clients
-should render only the normalized inspection contract and must not expose raw
-provider metadata or unsafe links.
+Feature details are not part of the wire contract: the client builds them from
+feature properties and must not expose credentials or unsafe links.
 
 `operation` is the stable frontend-facing summary of verified backend outcome.
 
