@@ -204,7 +204,15 @@ class CapabilityExecutionService:
                     started=started,
                     error_type="provider_unavailable",
                     code="capability_access_unavailable",
-                    message="The requested capability is not currently available.",
+                    message=" ".join(
+                        filter(
+                            None,
+                            [
+                                "The requested capability is not currently available.",
+                                self.runtime_registry.access_reason(capability_id),
+                            ],
+                        )
+                    ),
                     recovery="choose_alternate_tool",
                 )
         except Exception as exc:

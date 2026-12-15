@@ -12,6 +12,7 @@
   ],
   "coverage": "united-states",
   "metadata": {
+    "empty_tiles_expected": true,
     "label": "NOAA Radar",
     "requires_key": false,
     "attribution": "NOAA/NCEP nowCOAST",

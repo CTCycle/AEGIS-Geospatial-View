@@ -122,6 +122,38 @@ describe('raster visibility evidence', () => {
     expect(nonImage.failureCode).toBe('raster_tile_not_image');
   });
 
+  it('finds pixels elsewhere in view when the centre tile is blank or fails', async () => {
+    const context = {
+      viewportBounds: [-106, 26, -94, 36] as [number, number, number, number],
+      zoom: 6,
+      center: [-100, 31] as [number, number],
+      sourcePresent: true,
+      layerPresent: true,
+      sourceLoaded: true,
+      layerVisible: true,
+      opacity: 1,
+    };
+    for (const centralStatus of [200, 502]) {
+      let calls = 0;
+      const pixels = new Uint8ClampedArray(16);
+      const result = await observeRasterOverlay(overlay(), context, {
+        ...dependencies(pixels),
+        fetch: async () => {
+          calls += 1;
+          // Only the centre tile, requested first, is blank or failing.
+          pixels[3] = calls === 1 ? 0 : 255;
+          return new Response(new Blob(['fixture']), {
+            status: calls === 1 ? centralStatus : 200,
+            headers: { 'content-type': 'image/png' },
+          });
+        },
+      });
+      expect(result.resultVisible).withContext(`centre ${centralStatus}`).toBeTrue();
+      expect(calls).toBeGreaterThan(1);
+      expect(calls).toBeLessThanOrEqual(9);
+    }
+  });
+
   it('keeps hidden, transparent, and outside-viewport rasters non-visible', async () => {
     const hidden = await observeRasterOverlay(overlay(), {
       viewportBounds: [12, 41, 13, 42],
@@ -254,12 +286,11 @@ describe('raster visibility evidence', () => {
     expect(result.resultVisible).toBeTrue();
   });
 
-  it('keeps a failed tile unknown and proves visibility after recovery', async () => {
-    let calls = 0;
+  it('keeps failed tiles unknown and proves visibility after recovery', async () => {
+    let outage = true;
     const probeDependencies: RasterTileInspectionDependencies = {
       fetch: async () => {
-        calls += 1;
-        if (calls === 1) {
+        if (outage) {
           return new Response('upstream failure', {
             status: 503,
             headers: { 'content-type': 'text/plain' },
@@ -295,12 +326,12 @@ describe('raster visibility evidence', () => {
     };
 
     const failed = await observeRasterOverlay(overlay(), context, probeDependencies);
+    outage = false;
     const recovered = await observeRasterOverlay(overlay(), context, probeDependencies);
 
     expect(failed.resultVisible).toBeNull();
     expect(failed.failureCode).toBe('raster_tile_http_503');
     expect(recovered.resultVisible).toBeTrue();
     expect(recovered.nonTransparentPixelCount).toBe(1);
-    expect(calls).toBe(2);
   });
 });

@@ -11,6 +11,8 @@ if TYPE_CHECKING:
     from server.domain.agent.capability_route import AgentRunState
 
 RouteReferenceKind = Literal["location", "layer", "capability", "evidence"]
+# "the temperature layer" describes a layer of the shown map by its subject.
+_LAYER_PHRASE = re.compile(r"\w\s+(?:layer|overlay)s?\s*$", re.IGNORECASE)
 
 
 ###############################################################################
@@ -39,7 +41,9 @@ def route_reference_kind(target: str, state: "AgentRunState") -> RouteReferenceK
     ):
         return "location"
     session = state.active_map_session
-    if session is not None and spells_layer(target, session):
+    if session is not None and (
+        spells_layer(target, session) or _LAYER_PHRASE.search(target)
+    ):
         return "layer"
     folded = target.strip().casefold()
     if folded in {str(ref).casefold() for ref in state.evidence_refs}:

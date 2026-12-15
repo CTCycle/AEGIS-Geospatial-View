@@ -844,7 +844,14 @@ candidate.on('load', () => {
           // Scale-dependent raster overlays (for example FEMA NFHL layer 28)
           // only draw above their declared minimum zoom. Present them at a
           // visible zoom so the acknowledged map contains real pixels.
-          candidate.setZoom(rasterMinZoom, { duration: 0 });
+          // The view is now narrower than the fitted area, so keep the place
+          // itself in it: its point is rarely the centre of its bounds.
+          const target = this.targetAnchors()[0];
+          if (target) {
+            candidate.jumpTo({ center: target, zoom: rasterMinZoom });
+          } else {
+            candidate.setZoom(rasterMinZoom, { duration: 0 });
+          }
         }
       }
       if (!this.hasRenderableCanvas(candidate, candidateContainer)) {
@@ -1317,6 +1324,12 @@ candidate.on('load', () => {
     return this.measureFrame(map)?.padding ?? MARKER_FIT_PADDING_PX;
   }
 
+  private targetAnchors(): Array<[number, number]> {
+    return this.overlays
+      .filter((overlay) => !isMetadataOnlyOverlay(overlay) && isGeoJsonOverlay(overlay))
+      .flatMap((overlay) => featureAnchors(overlay.data));
+  }
+
   /** Whether every rendered target feature lies in the unobstructed viewport. */
   private targetsInViewCheck(map: Map | null): Record<string, boolean> {
     const frame = this.measureFrame(map);
@@ -1326,9 +1339,7 @@ candidate.on('load', () => {
     if (!frame || !map || typeof project !== 'function') {
       return {};
     }
-    const anchors = this.overlays
-      .filter((overlay) => !isMetadataOnlyOverlay(overlay) && isGeoJsonOverlay(overlay))
-      .flatMap((overlay) => featureAnchors(overlay.data));
+    const anchors = this.targetAnchors();
     if (!anchors.length) {
       return {};
     }

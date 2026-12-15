@@ -42,6 +42,7 @@
     "map_type_tags": [
       "thematic"
     ],
+    "empty_tiles_expected": true,
     "coverage_scope": "eu-eea",
     "temporal_behavior": "static",
     "constraints": "Research/non-profit use only; nationally restricted contours are excluded. Preserve EEA attribution.",

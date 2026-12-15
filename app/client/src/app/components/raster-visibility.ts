@@ -9,6 +9,8 @@ export interface RasterTileProbe {
   y: number;
   tileIntersectsViewport: boolean | null;
   zoomSupported: boolean | null;
+  /** Other tiles in view, nearest the centre first, for when the centre tile is blank. */
+  surroundingUrls: string[];
   failureCode?: string | null;
 }
 
@@ -57,6 +59,8 @@ export interface RasterTileInspectionDependencies {
 const WEB_MERCATOR_HALF_WORLD = 20037508.342789244;
 const MAX_PROBE_ZOOM = 30;
 const MAX_IMAGE_PIXELS = 1024 * 1024;
+const MAX_SURROUNDING_PROBES = 8;
+const DEFAULT_PROBE_TIMEOUT_MS = 8000;
 const RASTER_MODES = new Set(['tile', 'raster-tile', 'xyz', 'wms', 'wmts']);
 
 export const isRasterOverlay = (overlay: OverlayEntry): boolean => RASTER_MODES.has(
@@ -151,6 +155,31 @@ const materializeTileUrl = (template: string, z: number, x: number, y: number): 
   return /\{[^{}]+\}/.test(resolved) ? null : resolved;
 };
 
+const surroundingTileUrls = (
+  template: string,
+  bounds: GeographicBounds,
+  z: number,
+  centerX: number,
+  centerY: number,
+): string[] => {
+  const tiles: Array<{ x: number; y: number; distance: number }> = [];
+  for (let dx = -2; dx <= 2; dx += 1) {
+    for (let dy = -2; dy <= 2; dy += 1) {
+      const x = centerX + dx;
+      const y = centerY + dy;
+      const inGrid = x >= 0 && y >= 0 && x < (1 << z) && y < (1 << z);
+      if ((dx || dy) && inGrid && boundsIntersect(tileBounds(z, x, y), bounds)) {
+        tiles.push({ x, y, distance: Math.hypot(dx, dy) });
+      }
+    }
+  }
+  return tiles
+    .sort((left, right) => left.distance - right.distance)
+    .slice(0, MAX_SURROUNDING_PROBES)
+    .map((tile) => materializeTileUrl(template, z, tile.x, tile.y))
+    .filter((url): url is string => url !== null);
+};
+
 export const buildRasterTileProbe = (
   overlay: OverlayEntry,
   viewportBounds: GeographicBounds | undefined,
@@ -205,6 +234,9 @@ export const buildRasterTileProbe = (
     y,
     tileIntersectsViewport,
     zoomSupported,
+    surroundingUrls: requestedBounds && zoomSupported
+      ? surroundingTileUrls(template, requestedBounds, probeZoom, x, y)
+      : [],
     failureCode: !requestedBounds
       ? 'raster_tile_outside_viewport'
       : !zoomSupported
@@ -269,7 +301,7 @@ export const inspectRasterTileContent = async (
     : undefined;
   const timeout = globalThis.setTimeout(
     () => controller?.abort(),
-    Math.max(250, dependencies.timeoutMs || 2500),
+    Math.max(250, dependencies.timeoutMs || DEFAULT_PROBE_TIMEOUT_MS),
   );
   try {
     const response = await fetcher(url, {
@@ -320,6 +352,24 @@ export const inspectRasterTileContent = async (
   }
 };
 
+/** Looks past a blank or failed centre tile: sparse layers often draw only elsewhere in view. */
+const inspectRasterTiles = async (
+  url: string,
+  surroundingUrls: string[],
+  dependencies: RasterTileInspectionDependencies,
+): Promise<RasterTileContentObservation> => {
+  const central = await inspectRasterTileContent(url, dependencies);
+  if (central.nonTransparentPixelCount || !surroundingUrls.length) {
+    return central;
+  }
+  const surrounding = await Promise.all(
+    surroundingUrls.map((item) => inspectRasterTileContent(item, dependencies)),
+  );
+  return surrounding.find((item) => item.nonTransparentPixelCount)
+    ?? [central, ...surrounding].find((item) => item.nonTransparentPixelCount === null)
+    ?? central;
+};
+
 export const observeRasterOverlay = async (
   overlay: OverlayEntry,
   context: RasterVisibilityContext,
@@ -359,7 +409,7 @@ export const observeRasterOverlay = async (
       failureCode: probe.failureCode || 'raster_tile_outside_viewport',
     };
   }
-  const content = await inspectRasterTileContent(probe.url, dependencies);
+  const content = await inspectRasterTiles(probe.url, probe.surroundingUrls, dependencies);
   return {
     ...observed,
     resultVisible: content.nonTransparentPixelCount === null

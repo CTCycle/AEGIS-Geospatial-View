@@ -54,6 +54,14 @@ def test_a_layer_capability_or_evidence_target_is_not_a_place_to_resolve() -> No
 
 
 ###############################################################################
+def test_a_layer_described_by_its_subject_is_not_a_place_to_resolve() -> None:
+    state = _state(["temperature layer", "Oslo"])
+
+    assert route_reference_kind("temperature layer", state) == "layer"
+    assert unresolved_route_targets(state) == ["Oslo"]
+
+
+###############################################################################
 def test_a_place_whose_name_merely_contains_a_layer_word_stays_a_place() -> None:
     state = _state(["Rainview Heights"])
 

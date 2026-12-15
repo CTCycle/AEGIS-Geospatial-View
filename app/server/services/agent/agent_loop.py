@@ -1105,6 +1105,9 @@ class AgentLoop:
             elif stop[0] == "insufficient_evidence" and final_text:
                 stop = (stop[0], self._limitation_disclosure(state, final_text))
                 final_text = stop[1]
+            elif stop[0] == "clarification_required" and recovery_results:
+                # The recovery lookup itself asks; the model wrote nothing.
+                final_text = stop[1]
             await self._emit_completion_decision(
                 request, reason=stop[0], status="terminal"
             )
@@ -1603,7 +1606,7 @@ class AgentLoop:
         ]
         if not labels:
             return None
-        return f"Note: {', '.join(labels)} loaded, but it has no detections in the current view."
+        return f"Note: {', '.join(labels)} loaded, but there is nothing to draw in the current view."
 
     # -------------------------------------------------------------------------
     def _basemap_mismatch_note(self, state: AgentRunState) -> str | None:
@@ -4694,7 +4697,7 @@ class AgentLoop:
         if AgentLoop._render_recovery_requires_map_action(state, results):
             return (
                 "no_progress",
-                "Render recovery requires a materially different map action.",
+                "The map could not be corrected after it failed its display check.",
             )
         uncovered_date = next(
             (

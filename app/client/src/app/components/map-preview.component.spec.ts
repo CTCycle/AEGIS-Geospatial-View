@@ -64,6 +64,7 @@ describe('components/map-preview.component', () => {
     setPaintProperty: jasmine.Spy;
     moveLayer: jasmine.Spy;
     setZoom: jasmine.Spy;
+    jumpTo: jasmine.Spy;
     getZoom: jasmine.Spy;
     zoomIn: jasmine.Spy;
     zoomOut: jasmine.Spy;
@@ -89,6 +90,7 @@ describe('components/map-preview.component', () => {
       setPaintProperty: jasmine.createSpy('setPaintProperty'),
       moveLayer: jasmine.createSpy('moveLayer'),
       setZoom: jasmine.createSpy('setZoom'),
+      jumpTo: jasmine.createSpy('jumpTo'),
       getZoom: jasmine.createSpy('getZoom').and.returnValue(9),
       zoomIn: jasmine.createSpy('zoomIn'),
       zoomOut: jasmine.createSpy('zoomOut'),
@@ -430,6 +432,37 @@ describe('components/map-preview.component', () => {
     fixture.detectChanges();
 
     expect(fakeMap.setZoom).toHaveBeenCalledWith(14, { duration: 0 });
+  });
+
+  it('keeps the place in view when a raster minimum zoom narrows the fitted area', () => {
+    component.payload = {
+      map_session: makeMapSession({
+        overlay_collection: makeOverlayCollection([{
+          id: 'place',
+          type: 'geojson',
+          rendering_mode: 'clustered-points',
+          data: {
+            type: 'FeatureCollection',
+            features: [{
+              type: 'Feature',
+              properties: {},
+              geometry: { type: 'Point', coordinates: [12.1, 41.9] },
+            }],
+          },
+        }, {
+          id: 'scale-dependent',
+          type: 'raster-overlay',
+          rendering_mode: 'raster-tile',
+          tile_url_template: '/api/geospatial/tiles/scale-dependent/{z}/{x}/{y}.png',
+          min_zoom: 14,
+        }]),
+        bounds: [12, 41, 13, 42],
+      }) as never,
+    };
+
+    fixture.detectChanges();
+
+    expect(fakeMap.jumpTo).toHaveBeenCalledWith({ center: [12.1, 41.9], zoom: 14 });
   });
 
   it('does not zoom an overlay whose minimum zoom is already reached', () => {

@@ -813,7 +813,7 @@ def test_failed_render_requires_a_new_map_candidate_for_tool_progress() -> None:
 
     expected = (
         "no_progress",
-        "Render recovery requires a materially different map action.",
+        "The map could not be corrected after it failed its display check.",
     )
     assert (
         AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
@@ -1049,7 +1049,7 @@ async def test_verified_render_suppresses_raw_dsml_finalization_content(
         LLMResult(content='<|DSML| calls>\n<|DSML| invoke name="inspect_evidence">'),
         LLMResult(
             content=None,
-            tool_calls=[LLMToolCall(id="late", name="inspect_evidence", arguments={})]
+            tool_calls=[LLMToolCall(id="late", name="inspect_evidence", arguments={})],
         ),
     ],
 )

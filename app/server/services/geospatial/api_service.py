@@ -74,15 +74,16 @@ _SENSITIVE_TILE_QUERY_MARKERS = (
 
 _FEMA_RELAY_HOST = "hazards-fema.maps.arcgis.com"
 _FEMA_RELAY_PATH = "/sharing/proxy"
-# The official relay intermittently answers 5xx/timeouts for valid tiles, so
-# relayed fetches get a bounded retry on transient failures only.
+# Tile fetches get a bounded retry on transient failures only. The official
+# FEMA relay intermittently answers 5xx/timeouts for valid tiles, so it gets more.
 _RELAY_MAX_ATTEMPTS = 4
-_RELAY_RETRY_BACKOFF_SECONDS = 0.5
+_TILE_MAX_ATTEMPTS = 2
+_TILE_RETRY_BACKOFF_SECONDS = 0.5
 # Sampled tiles kept in process so hover and point queries on one map area
 # do not refetch the same tile. Bounded by count and age (latest-time layers).
 _SAMPLE_TILE_CACHE_SIZE = 128
 _SAMPLE_TILE_CACHE_TTL_SECONDS = 300.0
-_RELAY_TRANSIENT_CATEGORIES = frozenset(
+_TILE_TRANSIENT_CATEGORIES = frozenset(
     {
         "upstream_http_5xx",
         "connect_timeout",
@@ -272,10 +273,12 @@ class GeospatialApiService:
                 provider_id=provider or "unknown",
                 capability_id=capability_id,
             ):
-                return await self._fetch_tile_with_relay_retry(
+                return await self._fetch_tile_with_retry(
                     upstream_url,
                     fetch_headers,
-                    attempts=_RELAY_MAX_ATTEMPTS if relay is not None else 1,
+                    attempts=_RELAY_MAX_ATTEMPTS
+                    if relay is not None
+                    else _TILE_MAX_ATTEMPTS,
                 )
         except ProviderAuthError as exc:
             raise GeospatialTileCredentialError(
@@ -1023,7 +1026,7 @@ class GeospatialApiService:
         return {"base_url": base_url, "required_headers": headers}
 
     # -------------------------------------------------------------------------
-    async def _fetch_tile_with_relay_retry(
+    async def _fetch_tile_with_retry(
         self,
         url: str,
         headers: dict[str, str] | None,
@@ -1036,10 +1039,10 @@ class GeospatialApiService:
             except RasterHttpError as exc:
                 if (
                     attempt == attempts
-                    or exc.diagnostic.category not in _RELAY_TRANSIENT_CATEGORIES
+                    or exc.diagnostic.category not in _TILE_TRANSIENT_CATEGORIES
                 ):
                     raise
-                await asyncio.sleep(_RELAY_RETRY_BACKOFF_SECONDS * attempt)
+                await asyncio.sleep(_TILE_RETRY_BACKOFF_SECONDS * attempt)
         raise AssertionError("unreachable")
 
     # -------------------------------------------------------------------------

@@ -599,7 +599,7 @@ def test_geospatial_tile_proxy_logs_safe_raster_diagnostic_and_normalizes_respon
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_service_module, "_RELAY_RETRY_BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(api_service_module, "_TILE_RETRY_BACKOFF_SECONDS", 0)
     diagnostic = RasterHttpDiagnostic(
         category="upstream_http_5xx",
         failure_phase="response_headers",
@@ -676,7 +676,7 @@ def test_geospatial_tile_proxy_reports_upstream_404_as_no_data_not_provider_faul
 def test_geospatial_relay_tile_proxy_retries_transient_upstream_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_service_module, "_RELAY_RETRY_BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(api_service_module, "_TILE_RETRY_BACKOFF_SECONDS", 0)
     diagnostic = RasterHttpDiagnostic(
         category="upstream_http_5xx",
         failure_phase="response_headers",
