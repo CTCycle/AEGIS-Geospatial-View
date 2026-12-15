@@ -30,12 +30,12 @@ def backend(tmp_path: Path):
 
 
 ###############################################################################
-def test_canonical_schema_has_seventeen_application_tables_and_version_table(
+def test_canonical_schema_has_ten_application_tables_and_version_table(
     backend,
 ) -> None:
     tables = set(inspect(backend.engine).get_table_names())
     assert "alembic_version" in tables
-    assert len(tables - {"alembic_version"}) == 17
+    assert len(tables - {"alembic_version"}) == 10
     assert {"chat_sessions", "conversation_contexts"}.isdisjoint(tables)
     assert "active_run_id" not in {
         column["name"]

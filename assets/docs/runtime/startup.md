@@ -58,9 +58,8 @@ Startup loads and validates `<AEGIS_DATA_DIR or data/runtime>/database-settings.
 before opening a database, so selecting the database never depends on database
 contents. A first-run file defaults to `database.db`; database synchronization
 runs before repositories and run-lifecycle services are constructed. A missing
-SQLite file is initialized at the current revision, `202608200001`, and seeded.
-Existing files must already use that revision; unknown and retired revisions
-fail with an actionable error and are never stamped or replaced. Menu option 3
+SQLite file is initialized at the current Alembic head and seeded.
+Existing files at a known earlier revision are upgraded; unknown revisions fail with an actionable error and are never stamped or replaced. Menu option 3
 invokes the same guarded workflow. A populated database without an Alembic
 revision and structurally invalid files are also rejected. The migration lock
 protects read-only schema and required-seed checks. SQLite creates a temporary

@@ -4,7 +4,7 @@ import re
 import pytest
 import shutil
 from pathlib import Path
-from server.services.catalog.loader import get_catalog_root, load_reference_catalog
+from server.services.catalog.loader import get_catalog_root, load_countries
 from server.services.geospatial.layer_auditor import (
     audit_all_manifests,
     profile_claims_unrenderable_map_support,
@@ -32,22 +32,6 @@ from server.contracts.geospatial import (
     CapabilityKind,
     CapabilityManifestV2,
 )
-from server.configurations import DatabaseSettings
-from server.repositories.database.sqlite import SQLiteRepository
-from server.repositories.schemas import (
-    ReferenceCountryAliasRecord,
-    ReferenceCountryRecord,
-    ReferenceGeospatialLayerAliasRecord,
-    ReferenceGeospatialLayerKeywordRecord,
-    ReferenceGeospatialLayerRecord,
-    ReferenceGibsLayerDefaultRecord,
-    ReferenceGibsTileMatrixSetRecord,
-    Base,
-)
-from server.repositories.catalog.reference_seeder import ReferenceCatalogSeeder
-from server.repositories.database.initializer import initialize_database
-from server.repositories.catalog.reference_repository import ReferenceCatalogRepository
-from server.services.catalog.startup import seed_reference_catalog
 
 # --- test_catalog_reference_loader.py ---
 
@@ -58,162 +42,57 @@ def _write_json(path: Path, payload: dict) -> None:
 
 
 ###############################################################################
-def _build_reference_root(tmp_path: Path) -> Path:
-    root = tmp_path / "catalog" / "reference"
-    root.mkdir(parents=True)
+def _write_countries(
+    tmp_path: Path, countries: list[dict], aliases: list[dict]
+) -> Path:
+    root = tmp_path / "catalog"
+    (root / "reference").mkdir(parents=True)
     _write_json(
-        root / "countries.json",
-        {
-            "version": 1,
-            "countries": [{"iso2": "MO", "name": "Macau SAR China"}],
-            "aliases": [
-                {"alias": "Macau SAR China", "iso2": "MO"},
-                {"alias": "Macau", "iso2": "MO"},
-            ],
-        },
+        root / "reference" / "countries.json",
+        {"version": 1, "countries": countries, "aliases": aliases},
     )
-    _write_json(
-        root / "geospatial_layers.json",
-        {
-            "version": 1,
-            "layers": [
-                {
-                    "layerId": "VIIRS_SNPP_CorrectedReflectance_TrueColor",
-                    "displayName": "True Color Satellite (VIIRS, Daily)",
-                    "group": "gibs_nrt",
-                    "provider": "gibs",
-                    "aliases": ["true color"],
-                    "keywords": ["true color"],
-                }
-            ],
-        },
-    )
-    _write_json(
-        root / "gibs_tile_matrix_sets.json",
-        {
-            "version": 1,
-            "tileMatrixSets": [{"tileMatrixSetId": "250m", "metersPerPixel": 250.0}],
-        },
-    )
-    _write_json(
-        root / "gibs_layer_defaults.json",
-        {
-            "version": 1,
-            "layerDefaults": [
-                {
-                    "layerId": "VIIRS_SNPP_CorrectedReflectance_TrueColor",
-                    "nativeResolutionM": 375.0,
-                    "dateFallbackDays": 7,
-                }
-            ],
-        },
-    )
-    return tmp_path / "catalog"
+    return root
 
 
 ###############################################################################
-def test_loads_all_reference_files_from_catalog_root() -> None:
-    catalog = load_reference_catalog(get_catalog_root())
+def test_shipped_country_catalog_loads() -> None:
+    catalog = load_countries(get_catalog_root())
 
     assert catalog.countries
-    assert catalog.country_aliases
-    assert catalog.geospatial_layers
-    assert catalog.gibs_tile_matrix_sets
-    assert catalog.gibs_layer_defaults
+    assert catalog.aliases
 
 
 ###############################################################################
 def test_country_aliases_must_resolve_to_existing_iso2(tmp_path: Path) -> None:
-    root = _build_reference_root(tmp_path)
-    _write_json(
-        root / "reference" / "countries.json",
-        {
-            "version": 1,
-            "countries": [{"iso2": "US", "name": "United States"}],
-            "aliases": [{"alias": "USA", "iso2": "ZZ"}],
-        },
+    root = _write_countries(
+        tmp_path,
+        [{"iso2": "US", "name": "United States"}],
+        [{"alias": "USA", "iso2": "ZZ"}],
     )
 
     with pytest.raises(ValueError, match="unknown ISO2"):
-        load_reference_catalog(root)
+        load_countries(root)
 
 
 ###############################################################################
 def test_duplicate_country_alias_keys_fail(tmp_path: Path) -> None:
-    root = _build_reference_root(tmp_path)
-    _write_json(
-        root / "reference" / "countries.json",
-        {
-            "version": 1,
-            "countries": [{"iso2": "US", "name": "United States"}],
-            "aliases": [
-                {"alias": "USA", "iso2": "US"},
-                {"alias": " usa ", "iso2": "US"},
-            ],
-        },
+    root = _write_countries(
+        tmp_path,
+        [{"iso2": "US", "name": "United States"}],
+        [
+            {"alias": "USA", "iso2": "US"},
+            {"alias": " usa ", "iso2": "US"},
+        ],
     )
 
     with pytest.raises(ValueError, match="Duplicate country alias key"):
-        load_reference_catalog(root)
-
-
-###############################################################################
-def test_duplicate_layer_ids_fail(tmp_path: Path) -> None:
-    root = _build_reference_root(tmp_path)
-    _write_json(
-        root / "reference" / "geospatial_layers.json",
-        {
-            "version": 1,
-            "layers": [
-                {
-                    "layerId": "layer-1",
-                    "displayName": "Layer 1",
-                    "group": "common",
-                    "provider": "gibs",
-                    "aliases": [],
-                    "keywords": [],
-                },
-                {
-                    "layerId": "layer-1",
-                    "displayName": "Layer 1 duplicate",
-                    "group": "common",
-                    "provider": "gibs",
-                    "aliases": [],
-                    "keywords": [],
-                },
-            ],
-        },
-    )
-
-    with pytest.raises(ValueError, match="Duplicate geospatial layer ID"):
-        load_reference_catalog(root)
-
-
-###############################################################################
-def test_gibs_layer_defaults_require_a_populated_value(tmp_path: Path) -> None:
-    root = _build_reference_root(tmp_path)
-    _write_json(
-        root / "reference" / "gibs_layer_defaults.json",
-        {
-            "version": 1,
-            "layerDefaults": [
-                {
-                    "layerId": "layer-1",
-                    "nativeResolutionM": None,
-                    "dateFallbackDays": None,
-                }
-            ],
-        },
-    )
-
-    with pytest.raises(ValueError, match="must define at least one value"):
-        load_reference_catalog(root)
+        load_countries(root)
 
 
 ###############################################################################
 def test_macau_alias_resolves_to_mo() -> None:
-    catalog = load_reference_catalog(get_catalog_root())
-    aliases = {entry.alias: entry.iso2 for entry in catalog.country_aliases}
+    catalog = load_countries(get_catalog_root())
+    aliases = {entry.alias: entry.iso2 for entry in catalog.aliases}
 
     assert aliases["Macau"] == "MO"
 
@@ -677,197 +556,11 @@ def test_loaded_manifests_expose_v2_capability_kinds() -> None:
     )
 
 
-# --- test_reference_catalog_seeder.py ---
-
-
-###############################################################################
-def _build_database(tmp_path: Path) -> SQLiteRepository:
-    repository = SQLiteRepository(
-        DatabaseSettings(
-            database_path=str(tmp_path / "database.db"),
-        )
-    )
-    Base.metadata.create_all(repository.engine)
-    return repository
-
-
-###############################################################################
-def test_fresh_sqlite_database_creates_reference_tables(tmp_path: Path) -> None:
-    repository = _build_database(tmp_path)
-
-    assert repository.count_records(ReferenceCountryRecord) == 0
-    assert repository.count_records(ReferenceGeospatialLayerRecord) == 0
-    assert repository.count_records(ReferenceGibsTileMatrixSetRecord) == 0
-    assert repository.count_records(ReferenceGibsLayerDefaultRecord) == 0
-
-
-###############################################################################
-def test_first_seed_inserts_all_reference_rows(tmp_path: Path) -> None:
-    repository = _build_database(tmp_path)
-
-    result = ReferenceCatalogSeeder(repository).seed_if_needed(load_reference_catalog())
-
-    assert result.countries_seeded is True
-    assert result.geospatial_layers_seeded is True
-    assert result.gibs_tile_matrix_sets_seeded is True
-    assert result.gibs_layer_defaults_seeded is True
-    assert repository.count_records(ReferenceCountryRecord) > 0
-    assert repository.count_records(ReferenceCountryAliasRecord) > 0
-    assert repository.count_records(ReferenceGeospatialLayerRecord) > 0
-    assert repository.count_records(ReferenceGeospatialLayerAliasRecord) > 0
-    assert repository.count_records(ReferenceGeospatialLayerKeywordRecord) > 0
-    assert repository.count_records(ReferenceGibsTileMatrixSetRecord) > 0
-    assert repository.count_records(ReferenceGibsLayerDefaultRecord) > 0
-
-
-###############################################################################
-def test_second_seed_does_not_insert_duplicates(tmp_path: Path) -> None:
-    repository = _build_database(tmp_path)
-    seeder = ReferenceCatalogSeeder(repository)
-
-    seeder.seed_if_needed(load_reference_catalog())
-    first_counts = {
-        "countries": repository.count_records(ReferenceCountryRecord),
-        "aliases": repository.count_records(ReferenceCountryAliasRecord),
-        "layers": repository.count_records(ReferenceGeospatialLayerRecord),
-        "layer_aliases": repository.count_records(ReferenceGeospatialLayerAliasRecord),
-        "layer_keywords": repository.count_records(
-            ReferenceGeospatialLayerKeywordRecord
-        ),
-        "tile_matrix_sets": repository.count_records(ReferenceGibsTileMatrixSetRecord),
-        "layer_defaults": repository.count_records(ReferenceGibsLayerDefaultRecord),
-    }
-
-    result = seeder.seed_if_needed(load_reference_catalog())
-
-    assert result.countries_seeded is False
-    assert result.geospatial_layers_seeded is False
-    assert result.gibs_tile_matrix_sets_seeded is False
-    assert result.gibs_layer_defaults_seeded is False
-    assert first_counts == {
-        "countries": repository.count_records(ReferenceCountryRecord),
-        "aliases": repository.count_records(ReferenceCountryAliasRecord),
-        "layers": repository.count_records(ReferenceGeospatialLayerRecord),
-        "layer_aliases": repository.count_records(ReferenceGeospatialLayerAliasRecord),
-        "layer_keywords": repository.count_records(
-            ReferenceGeospatialLayerKeywordRecord
-        ),
-        "tile_matrix_sets": repository.count_records(ReferenceGibsTileMatrixSetRecord),
-        "layer_defaults": repository.count_records(ReferenceGibsLayerDefaultRecord),
-    }
-
-
-###############################################################################
-def test_country_seeding_is_skipped_when_reference_countries_populated(
-    tmp_path: Path,
-) -> None:
-    repository = _build_database(tmp_path)
-    with repository.session() as session:
-        session.add(ReferenceCountryRecord(iso2="ZZ", name="Seeded Country"))
-        session.commit()
-
-    result = ReferenceCatalogSeeder(repository).seed_if_needed(load_reference_catalog())
-
-    assert result.countries_seeded is False
-
-
-###############################################################################
-def test_layer_seeding_is_skipped_when_reference_layers_populated(
-    tmp_path: Path,
-) -> None:
-    repository = _build_database(tmp_path)
-    with repository.session() as session:
-        session.add(
-            ReferenceGeospatialLayerRecord(
-                layer_id="seeded-layer",
-                display_name="Seeded Layer",
-                group="common",
-                provider="gibs",
-            )
-        )
-        session.commit()
-
-    result = ReferenceCatalogSeeder(repository).seed_if_needed(load_reference_catalog())
-
-    assert result.geospatial_layers_seeded is False
-
-
-###############################################################################
-def test_tile_matrix_seeding_is_skipped_when_table_populated(tmp_path: Path) -> None:
-    repository = _build_database(tmp_path)
-    with repository.session() as session:
-        session.add(
-            ReferenceGibsTileMatrixSetRecord(
-                tile_matrix_set_id="seeded",
-                meters_per_pixel=1.0,
-            )
-        )
-        session.commit()
-
-    result = ReferenceCatalogSeeder(repository).seed_if_needed(load_reference_catalog())
-
-    assert result.gibs_tile_matrix_sets_seeded is False
-
-
-###############################################################################
-def test_layer_default_seeding_is_skipped_when_table_populated(tmp_path: Path) -> None:
-    repository = _build_database(tmp_path)
-    with repository.session() as session:
-        session.add(
-            ReferenceGibsLayerDefaultRecord(
-                layer_id="seeded",
-                native_resolution_m=1.0,
-                date_fallback_days=None,
-            )
-        )
-        session.commit()
-
-    result = ReferenceCatalogSeeder(repository).seed_if_needed(load_reference_catalog())
-
-    assert result.gibs_layer_defaults_seeded is False
-
-
 # --- test_source_health_and_attribution.py ---
-
-
-# --- test_gibs_reference_defaults.py ---
-
-
-###############################################################################
-def _seeded_repository(tmp_path: Path) -> SQLiteRepository:
-    repository = SQLiteRepository(
-        DatabaseSettings(
-            database_path=str(tmp_path / "database.db"),
-        )
-    )
-    initialize_database(
-        repository,
-        on_ready=lambda: seed_reference_catalog(repository),
-    )
-    return repository
-
-
-###############################################################################
-def test_gibs_reference_maps_load_from_reference_tables(tmp_path: Path) -> None:
-    repository = _seeded_repository(tmp_path)
-    reference_repository = ReferenceCatalogRepository(repository)
-
-    native_resolution_map = reference_repository.load_gibs_layer_native_resolution_map()
-    date_fallback_map = reference_repository.load_gibs_layer_date_fallback_days_map()
-    tile_matrix_map = reference_repository.load_gibs_tile_matrix_resolution_map()
-
-    assert native_resolution_map["VIIRS_SNPP_CorrectedReflectance_TrueColor"] == 375.0
-    assert date_fallback_map["MODIS_Combined_Thermal_Anomalies_All"] == 3
-    assert tile_matrix_map["250m"] == 250.0
 
 
 ###############################################################################
 def test_modis_true_color_layers_are_registered_like_viirs() -> None:
-    catalog = load_reference_catalog(get_catalog_root())
-    resolution = {
-        item.layer_id: item.native_resolution_m for item in catalog.gibs_layer_defaults
-    }
-    layers = {item.layer_id for item in catalog.geospatial_layers}
     for layer in (
         "MODIS_Terra_CorrectedReflectance_TrueColor",
         "MODIS_Aqua_CorrectedReflectance_TrueColor",
@@ -878,5 +571,3 @@ def test_modis_true_color_layers_are_registered_like_viirs() -> None:
             )
         )
         assert manifest["metadata"]["layers"] == layer
-        assert resolution[layer] == 250.0
-        assert layer in layers

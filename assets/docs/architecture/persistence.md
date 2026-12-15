@@ -68,15 +68,15 @@ not used.
 ## Initialization and migrations
 
 `app/server/repositories/database/initializer.py` invokes
-`migration_runner.py`, then runs the credential and reference-catalog seeders.
+`migration_runner.py`, then seeds the credential material, model settings, and
+runtime settings.
 Alembic under `app/server/migrations` is the production schema mechanism;
 runtime code never calls `Base.metadata.create_all()`.
 
-- an empty file is created at the single current Alembic revision,
-  `202608200001`, and seeded;
-- an existing file at `202608200001` is validated and seeded idempotently;
-- any other or unknown revision fails closed; old schemas require an explicit
-  rebuild or a separately reviewed migration before activation;
+- an empty file is migrated to the Alembic head and seeded;
+- an existing file at a known earlier revision is backed up and upgraded to the
+  head; a file already at the head is seeded idempotently;
+- an unknown revision fails closed and requires an explicit rebuild;
 - a populated file without `alembic_version` fails without stamping or deleting
   data;
 - migration and first-start seeding run under a neighboring file lock;
@@ -85,17 +85,18 @@ runtime code never calls `Base.metadata.create_all()`.
 Operators must back up a database before deployment. A failed startup never
 silently replaces an existing database file.
 
-The canonical schema contains 17 application tables plus `alembic_version`.
+The canonical schema contains 10 application tables plus `alembic_version`.
 Conversations own their context state, message history, message sequence, and
 active-run relationship directly; there are no `chat_sessions` or
 `conversation_contexts` tables.
 
 ## Stored domains
 
-The current relational schema is defined by one squashed Alembic baseline,
-`202608200001`. It contains conversations and messages, agent runs and events,
-steering messages, model settings, encrypted model credentials, application
-runtime settings, and seeded geospatial reference data.
+The relational schema is the squashed Alembic baseline `202608200001` plus the
+reviewed revisions that follow it (`202612150001` retires inert settings,
+`202612150002` drops the unread reference tables). It contains conversations and messages, agent runs and events,
+steering messages, model settings, encrypted model credentials, and application
+runtime settings.
 Conversation-scoped native-agent evidence is
 stored in compressed `agent_evidence` rows with bounded summaries, provenance,
 checksums, and parent references; conversation deletion cascades metadata and
@@ -114,10 +115,9 @@ only bootstrap and deployment values such as the data root and service ports.
 ## Runtime database switching
 
 Settings tests the selected SQLite file for integrity and the current Alembic
-revision before activation. Empty files are initialized at the baseline;
-existing files must already use revision `202608200001`. Unknown or retired
-revisions fail closed and require an explicit rebuild or separately reviewed
-migration. A candidate runtime is built before the active runtime is replaced;
+revision before activation. Empty files are initialized at the Alembic
+head, and files at a known earlier revision are upgraded when switched. Unknown
+revisions fail closed and require an explicit rebuild. A candidate runtime is built before the active runtime is replaced;
 activation failures restore the previous connection configuration and runtime.
 The app rejects a switch while API or WebSocket work or active agent runs are
 in flight. Each database retains its own settings and data. Switching does not

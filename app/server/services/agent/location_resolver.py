@@ -25,7 +25,7 @@ from server.contracts.location import LocationSignal
 from server.services.geospatial.nominatim import NominatimService
 from server.services.catalog.loader import (
     find_macro_region_entry,
-    load_reference_catalog,
+    load_countries,
 )
 
 # Reason for a target the geocoder never matched, as opposed to an ambiguity.
@@ -1671,15 +1671,15 @@ class LocationResolver:
         """Normalized country name/alias to lowercase ISO2 from the reference catalog."""
 
         if self._catalog_codes is None:
-            reference = load_reference_catalog()
+            catalog = load_countries()
             lookup = {
                 self._normalize_text(entry.name): entry.iso2.lower()
-                for entry in reference.countries
+                for entry in catalog.countries
             }
             lookup.update(
                 {
                     self._normalize_text(entry.alias): entry.iso2.lower()
-                    for entry in reference.country_aliases
+                    for entry in catalog.aliases
                 }
             )
             self._catalog_codes = lookup

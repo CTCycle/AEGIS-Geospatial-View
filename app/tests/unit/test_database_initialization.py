@@ -22,7 +22,6 @@ from server.repositories.database.sqlite import SQLiteRepository
 from server.repositories.schemas import (
     Base,
     CredentialEncryptionMaterial,
-    ReferenceCountryRecord,
 )
 from server.repositories.schemas.models import (
     ApplicationRuntimeSettingsRecord,
@@ -32,7 +31,6 @@ from server.repositories.schemas.models import (
 from server.configurations.settings import AppSettings
 from server.repositories.model_settings import ModelSettingsRepository
 from server.repositories.runtime_settings import RuntimeSettingsRepository
-from server.services.catalog.startup import seed_reference_catalog
 from fastapi.testclient import TestClient
 from server.repositories.database.engine import configure_sqlite_connection
 
@@ -144,10 +142,7 @@ def _settings(database_path: Path, *, timeout: int = 60) -> DatabaseSettings:
 
 ###############################################################################
 def _initialize(repository: SQLiteRepository):
-    return initialize_database(
-        repository,
-        on_ready=lambda: seed_reference_catalog(repository),
-    )
+    return initialize_database(repository)
 
 
 ###############################################################################
@@ -162,7 +157,6 @@ def test_missing_sqlite_database_migrates_schema_and_seeds(tmp_path: Path) -> No
     assert database_path.is_file()
     assert "alembic_version" in inspect(repository.engine).get_table_names()
     assert repository.count_records(CredentialEncryptionMaterial) == 1
-    assert repository.count_records(ReferenceCountryRecord) > 0
     assert repository.count_records(ApplicationRuntimeSettingsRecord) == 1
 
 
@@ -171,10 +165,7 @@ def test_existing_sqlite_database_is_idempotent(monkeypatch, tmp_path: Path) -> 
     database_path = tmp_path / "database.db"
     repository = SQLiteRepository(_settings(database_path))
     _initialize(repository)
-    first_counts = (
-        repository.count_records(CredentialEncryptionMaterial),
-        repository.count_records(ReferenceCountryRecord),
-    )
+    first_count = repository.count_records(CredentialEncryptionMaterial)
     repository.engine.dispose()
 
     monkeypatch.setattr(
@@ -186,10 +177,7 @@ def test_existing_sqlite_database_is_idempotent(monkeypatch, tmp_path: Path) -> 
     result = _initialize(second_repository)
 
     assert result.migrations_applied is False
-    assert (
-        second_repository.count_records(CredentialEncryptionMaterial),
-        second_repository.count_records(ReferenceCountryRecord),
-    ) == first_counts
+    assert second_repository.count_records(CredentialEncryptionMaterial) == first_count
 
 
 ###############################################################################
@@ -300,6 +288,9 @@ def test_upgrade_keeps_effective_settings_and_drops_the_inert_ones(
     assert upgraded.rainviewer.tile_smooth == 0
     assert upgraded.gibs.model_dump() == expected_gibs
     assert upgraded.agent_execution.max_unproductive_steps == 9
+    assert set(inspect(repository.engine).get_table_names()) - {"alembic_version"} == (
+        set(Base.metadata.tables)
+    )
     repository.engine.dispose()
 
 
@@ -354,7 +345,6 @@ def test_seeding_failure_restores_existing_sqlite_database(
 
     verification_repository = SQLiteRepository(settings)
     assert verification_repository.count_records(CredentialEncryptionMaterial) == 1
-    assert verification_repository.count_records(ReferenceCountryRecord) > 0
     assert not ModelSettingsRepository(verification_repository).has_required()
 
 
@@ -435,13 +425,9 @@ def test_application_starts_against_isolated_sqlite_database(
         credential_count = connection.execute(
             "SELECT COUNT(*) FROM credential_encryption_materials"
         ).fetchone()
-        reference_count = connection.execute(
-            "SELECT COUNT(*) FROM reference_countries"
-        ).fetchone()
 
-        assert version == ("202612150001",)
+        assert version == ("202612150002",)
     assert credential_count == (1,)
-    assert reference_count is not None and reference_count[0] > 0
 
 
 ###############################################################################
@@ -667,8 +653,8 @@ def test_repository_counts_records_using_short_lived_sessions(tmp_path: Path) ->
     Base.metadata.create_all(repository.engine)
 
     with repository.session() as session:
-        session.add(ReferenceCountryRecord(iso2="IT", name="Italy", name_key="italy"))
+        session.add(ConversationRecord(id="conversation-1", title="Italy"))
         session.commit()
 
-    assert repository.count_records(ReferenceCountryRecord) == 1
+    assert repository.count_records(ConversationRecord) == 1
     repository.engine.dispose()

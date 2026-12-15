@@ -7,13 +7,6 @@ from server.repositories.schemas.models import (
     CredentialEncryptionMaterial,
     ModelCredentialRecord,
     ModelProviderSettingsRecord,
-    ReferenceCountryAliasRecord,
-    ReferenceCountryRecord,
-    ReferenceGeospatialLayerAliasRecord,
-    ReferenceGeospatialLayerKeywordRecord,
-    ReferenceGeospatialLayerRecord,
-    ReferenceGibsLayerDefaultRecord,
-    ReferenceGibsTileMatrixSetRecord,
 )
 
 __all__ = [
@@ -23,11 +16,4 @@ __all__ = [
     "CredentialEncryptionMaterial",
     "ModelCredentialRecord",
     "ModelProviderSettingsRecord",
-    "ReferenceCountryAliasRecord",
-    "ReferenceCountryRecord",
-    "ReferenceGeospatialLayerAliasRecord",
-    "ReferenceGeospatialLayerKeywordRecord",
-    "ReferenceGeospatialLayerRecord",
-    "ReferenceGibsLayerDefaultRecord",
-    "ReferenceGibsTileMatrixSetRecord",
 ]

@@ -16,16 +16,4 @@ NASA_ATTRIBUTION = (
     "(ESDIS) project."
 )
 
-
-REFERENCE_COUNTRIES_TABLE_NAME = "reference_countries"
-REFERENCE_COUNTRY_ALIASES_TABLE_NAME = "reference_country_aliases"
-REFERENCE_GEOSPATIAL_LAYERS_TABLE_NAME = "reference_geospatial_layers"
-REFERENCE_GEOSPATIAL_LAYER_ALIASES_TABLE_NAME = "reference_geospatial_layer_aliases"
-REFERENCE_GEOSPATIAL_LAYER_KEYWORDS_TABLE_NAME = "reference_geospatial_layer_keywords"
-REFERENCE_GIBS_TILE_MATRIX_SETS_TABLE_NAME = "reference_gibs_tile_matrix_sets"
-REFERENCE_GIBS_LAYER_DEFAULTS_TABLE_NAME = "reference_gibs_layer_defaults"
-
-GIBS_MIN_IMAGE_DIMENSION = 512
-GIBS_MAX_IMAGE_DIMENSION = 2048
-
 DEFAULT_SQLITE_LOCK_TIMEOUT_SECONDS = 60

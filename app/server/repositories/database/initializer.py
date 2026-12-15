@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-
 from server.common.logger import logger
-from server.repositories.catalog.reference_seeder import ReferenceCatalogSeeder
 from server.repositories.credential_material import (
     CredentialEncryptionMaterialRepository,
     seed_credential_encryption_material,
@@ -24,22 +21,15 @@ def required_seed_data_missing(database: SQLiteRepository) -> bool:
         CredentialEncryptionMaterialRepository(database).get_active_material() is None
         or not ModelSettingsRepository(database).has_required()
         or database.count_records(ApplicationRuntimeSettingsRecord) == 0
-        or ReferenceCatalogSeeder(database).needs_seed()
     )
 
 
 ###############################################################################
-def initialize_database(
-    database: SQLiteRepository,
-    *,
-    on_ready: Callable[[], None] | None = None,
-) -> MigrationResult:
+def initialize_database(database: SQLiteRepository) -> MigrationResult:
     def seed_required_data() -> None:
         seed_credential_encryption_material(database)
         ModelSettingsRepository(database).seed_required()
         RuntimeSettingsRepository(database).initialize_defaults()
-        if on_ready is not None:
-            on_ready()
 
     result = synchronize_database(
         database,

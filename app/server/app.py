@@ -54,7 +54,6 @@ from server.services.geospatial.render_capture import RenderCaptureStore
 from server.repositories.agent_run_events import AgentRunEventRepository
 from server.repositories.agent_runs import AgentRunRepository
 from server.repositories.agent_steering import AgentSteeringRepository
-from server.services.catalog.startup import seed_reference_catalog
 from server.services.startup_validation import run_startup_validations
 from server.services.settings.runtime_settings import RuntimeSettingsService
 from server.services.database_runtime import (
@@ -132,10 +131,7 @@ class _RuntimeBundle:
 def _build_runtime_bundle(database_settings: DatabaseSettings) -> _RuntimeBundle:
     database = SQLiteRepository(database_settings)
     try:
-        initialize_database(
-            database,
-            on_ready=lambda: seed_reference_catalog(database),
-        )
+        initialize_database(database)
     except BaseException:
         _dispose_sqlite_engine(database)
         raise

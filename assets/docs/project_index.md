@@ -8,9 +8,9 @@ This file is the root index for `assets/docs`. Read it first, then open the smal
 
 ## Current Implementation Snapshot
 
-The runtime catalog currently contains 99 capability/reference JSON documents: 6 basemaps, 55
+The runtime catalog currently contains 96 capability/reference JSON documents: 6 basemaps, 55
 overlays, 18 provider descriptors, 5 direct tools, 7 camera networks, 3
-transit capabilities, and 5 reference catalogs, plus simplified Natural Earth
+transit capabilities, and 2 reference catalogs, plus simplified Natural Earth
 country shapes (`reference/country_shapes.geojson`) for region and land masks.
 `runtime_profiles.json` adds environment and credential availability on top of
 those manifests.
@@ -96,7 +96,7 @@ conversation-scoped `agent_evidence` store rather than model messages.
 - `geospatial/manifests/schema_v2.md`
   Required schema-v2 fields and strict manifest rules.
 - `geospatial/manifests/reference_catalog.md`
-  Seedable static catalog/reference data and startup seeding behavior.
+  Static country and region reference data and how it is loaded.
 - `geospatial/manifests/agent_catalog_contract.md`
   Stable native tools used to expose manifests to the agent.
 

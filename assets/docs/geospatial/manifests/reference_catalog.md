@@ -1,26 +1,24 @@
 # Reference Catalog
 
-Last updated: 2026-11-11
+Last updated: 2026-12-15
 
 ## Purpose
 
-`data/catalog/reference` stores seedable static reference data that should not live in Python constants.
+`data/catalog/reference` stores static reference data that should not live in Python constants.
 
 ## Current Files
 
 - `countries.json` (ISO2, ISO3 from GeoNames countryInfo, name, aliases)
-- `geospatial_layers.json`
-- `gibs_tile_matrix_sets.json`
-- `gibs_layer_defaults.json`
+- `macro_regions.json` (named multi-country regions)
+- `country_shapes.geojson` (simplified Natural Earth shapes for region and land masks)
 
-## Startup Behavior
+## Loading
 
-1. The app creates relational schema first.
-2. It loads reference catalog files.
-3. It seeds only empty target reference tables.
-4. Populated target tables are not reseeded or upserted during startup.
+The files are read directly by the services that need them, through
+`services/catalog/loader.py` and the region mask service. Nothing is copied
+into the database.
 
 ## GIBS Notes
 
-- GIBS layer defaults and tile-matrix resolutions are maintained here as reviewable reference data.
+- GIBS layer defaults live in the schema-v2 overlay manifests.
 - Runtime GIBS layer capabilities are resolved live from NASA endpoints rather than synchronized into a local relational table.

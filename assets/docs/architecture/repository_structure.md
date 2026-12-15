@@ -73,7 +73,7 @@ Key backend directories under `app/server`:
   separated by parser, native-agent, grounded-response, context, and provider
   responsibilities; builders perform composition.
 - `repositories/`
-  Persistence, serialization, database helpers, credential encryption material, and reference catalog seeding.
+  Persistence, serialization, database helpers, and credential encryption material.
 - `repositories/runtime_settings.py`
   Typed SQLite ownership and atomic partial updates for application runtime
   settings.
@@ -89,9 +89,8 @@ Key backend directories under `app/server`:
   `direct_turn_response.py`, `turn_history.py`, `turn_state_assembler.py`, and
   `turn_support.py` to keep `AgentOrchestrator` under the repository Python
   size constraint without changing the public chat-turn contract.
-- `services/catalog/startup.py`
-  Startup callback that loads static reference files and delegates database
-  writes to the catalog repository.
+- `services/catalog/loader.py`
+  Loader for the country and macro-region reference files.
 - `services/agent_runs/`
   Durable conversation-run lifecycle, steering, event publication, WebSocket
   lifecycle/replay services, and bounded realtime metrics.
