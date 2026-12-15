@@ -248,6 +248,8 @@ def test_openmeteo_provider_selects_weather_or_air_quality() -> None:
     )
 
     assert weather.payload["kind"] == "weather_forecast"
+    assert weather.payload["features"][0]["name"] == "Open-Meteo weather forecast"
+    assert weather.payload["features"][0]["category"] == "weather"
     assert weather.payload["renderingMode"] == "clustered-points"
     assert air.payload["kind"] == "air_quality_forecast"
     assert air.payload["renderingMode"] == "clustered-points"

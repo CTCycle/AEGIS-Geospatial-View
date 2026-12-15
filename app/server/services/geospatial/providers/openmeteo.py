@@ -115,8 +115,7 @@ class OpenMeteoProvider(GeospatialProvider):
             payload["request_parameters"] = safe_request_params(request.params)
         if requested is not None and window is not None:
             payload = _apply_window(payload, requested, now)
-        rendering_mode = "clustered-points"
-        normalized = self._payload(payload, rendering_mode=rendering_mode)
+        normalized = self._payload(payload, capability_id=request.capability_id)
         partial = bool(payload.get("partial"))
         coverage = json_object(payload.get("coverage")) or None
         warnings: list[str] = []
@@ -382,10 +381,10 @@ class OpenMeteoProvider(GeospatialProvider):
 
     # -------------------------------------------------------------------------
     def _payload(
-        self, payload: dict[str, Any], *, rendering_mode: str
+        self, payload: dict[str, Any], *, capability_id: str
     ) -> dict[str, Any]:
         return {
-            "renderingMode": rendering_mode,
+            "renderingMode": "clustered-points",
             "provider": self.provider_id,
             "kind": payload.get("kind"),
             "latitude": payload.get("latitude"),
@@ -395,7 +394,7 @@ class OpenMeteoProvider(GeospatialProvider):
             "current": json_object(payload.get("current")),
             "hourlyPreview": json_array(payload.get("hourly_preview")),
             "hourlyForecast": json_array(payload.get("hourly_forecast")),
-            "features": self._features(payload, rendering_mode=rendering_mode),
+            "features": self._features(payload, capability_id=capability_id),
             "resolvedAt": payload.get("resolved_at"),
             "observation_time": payload.get("observation_time"),
             "units": payload.get("units") or {},
@@ -413,10 +412,8 @@ class OpenMeteoProvider(GeospatialProvider):
 
     # -------------------------------------------------------------------------
     def _features(
-        self, payload: dict[str, Any], *, rendering_mode: str
+        self, payload: dict[str, Any], *, capability_id: str
     ) -> list[dict[str, Any]]:
-        if rendering_mode != "clustered-points":
-            return []
         if str(payload.get("result_status") or "ok") == "valid_empty":
             return []
         latitude = payload.get("latitude")
@@ -503,6 +500,9 @@ class OpenMeteoProvider(GeospatialProvider):
                     },
                 }
             ]
+        category = (
+            "wind" if capability_id == "openmeteo_pressure_humidity_wind" else "weather"
+        )
         weather_values = {
             key: self._prefer(current.get(key), first_hour.get(key))
             for key in (
@@ -519,9 +519,9 @@ class OpenMeteoProvider(GeospatialProvider):
         }
         return [
             {
-                "id": f"openmeteo:wind:{latitude:.4f}:{longitude:.4f}",
-                "name": "Open-Meteo wind forecast",
-                "category": "wind",
+                "id": f"openmeteo:{category}:{latitude:.4f}:{longitude:.4f}",
+                "name": f"Open-Meteo {category} forecast",
+                "category": category,
                 "source": self.provider_id,
                 "latitude": float(latitude),
                 "longitude": float(longitude),
