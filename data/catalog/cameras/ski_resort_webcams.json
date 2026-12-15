@@ -42,8 +42,8 @@
       "search"
     ],
     "supported_scope_kinds": [
-      "point",
       "bbox",
+      "radius",
       "viewport"
     ],
     "temporal_modes": [

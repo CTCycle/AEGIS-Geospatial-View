@@ -13,10 +13,12 @@ from collections.abc import Sequence
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from shapely import make_valid
 from shapely.geometry import box
+from shapely.ops import unary_union
 from shapely.errors import GEOSException
 
-from server.services.geospatial.geometry_ops import record_geometry
+from server.services.geospatial.geometry_ops import GEOD, record_geometry
 
 from server.common.identifiers import normalize_target_key
 from server.common.logging_handlers import log_unexpected_failure
@@ -264,9 +266,8 @@ class CapabilityExecutionService:
         )
         fallbacks_tried: list[str] = []
         try:
-            response = await self.provider_registry.fetch(
-                provider_id,
-                provider_request,
+            response = _require_data(
+                await self.provider_registry.fetch(provider_id, provider_request)
             )
         except Exception as exc:
             fallback = await self._fetch_declared_fallback(
@@ -297,6 +298,9 @@ class CapabilityExecutionService:
                 provider_id = _provider_id(manifest)
                 request = request.model_copy(update={"capability_id": capability_id})
 
+        response, spatial_satisfied = _within_requested_area(
+            response, request, location
+        )
         response = _with_honest_partial(response)
         response = _with_unapplied_filters(response, request)
         status = _tool_status(response)
@@ -366,27 +370,8 @@ class CapabilityExecutionService:
                 )
             )
         elif request.bbox is not None:
-            features = response.payload.get("features")
-            if is_json_array(features) and features:
-                area = box(
-                    request.bbox[0], request.bbox[1], request.bbox[2], request.bbox[3]
-                )
-                try:
-                    satisfied = True
-                    for feature in features:
-                        geometry = record_geometry(feature)
-                        if (
-                            not is_json_object(feature)
-                            or geometry is None
-                            or geometry.is_empty
-                            or not geometry.is_valid
-                            or not area.intersects(geometry)
-                        ):
-                            satisfied = False
-                            break
-                    coverage["spatial_scope_satisfied"] = satisfied
-                except ValueError, TypeError, KeyError, GEOSException:
-                    coverage["spatial_scope_satisfied"] = False
+            if spatial_satisfied is not None:
+                coverage["spatial_scope_satisfied"] = spatial_satisfied
             elif response.result_status == "valid_empty":
                 # A bounded empty result still applied the requested extent.
                 coverage["spatial_scope_satisfied"] = True
@@ -756,9 +741,12 @@ class CapabilityExecutionService:
             message = (
                 f"{message} (failure class: {failure_class}; {attempts} attempt(s))"
             )
-            if isinstance(error, ProviderInvalidQueryError) and str(error).strip():
-                # Query rejections are deterministic and carry the provider's
-                # own explanation, which is what the next call must change.
+            if (
+                isinstance(error, ProviderInvalidQueryError | ProviderUnsupportedError)
+                and str(error).strip()
+            ):
+                # These failures are deterministic and carry their own
+                # explanation, which is what the next call must change.
                 message = f"{message}: {str(error).strip()[:240]}"
         return self._failure(
             context=context,
@@ -1000,6 +988,105 @@ def _failure_shape(error: Exception) -> tuple[Any, str, str, Any, bool, str | No
         "terminal",
         False,
         None,
+    )
+
+
+# Payload statuses by which an adapter says it has no data to return: a source
+# that must be ingested or configured first is not an answer.
+_NO_DATA_STATUSES = frozenset(
+    {
+        "configuration-needed",
+        "dataset-ingestion",
+        "location-query-needed",
+        "metadata-only",
+        "server-side-only",
+        "source-ready",
+    }
+)
+
+
+###############################################################################
+def _require_data(response: ProviderResponse) -> ProviderResponse:
+    """Reject a descriptor returned in place of data."""
+
+    if response.payload.get("status") in _NO_DATA_STATUSES:
+        raise ProviderUnsupportedError(
+            str(response.payload.get("message") or "").strip()
+            or "This source returned a description instead of data; it must be "
+            "configured or ingested before it can be queried."
+        )
+    return response
+
+
+###############################################################################
+def _within_requested_area(
+    response: ProviderResponse,
+    request: ExecuteCapabilityInput,
+    location: ResolvedLocation | None,
+) -> tuple[ProviderResponse, bool | None]:
+    """Drop the features a source returned from outside the requested area.
+
+    Feeds that publish one file for a whole agency or country cannot filter
+    themselves. The second value is the spatial verdict, or None when the
+    response holds no features to judge.
+    """
+
+    features = response.payload.get("features")
+    if (
+        request.bbox is None
+        or not is_json_array(features)
+        or not features
+        or str((response.coverage or {}).get("type") or "").casefold()
+        in {"circle", "grid_sample"}
+    ):
+        return response, None
+    west, south, east, north = request.bbox
+    area = (
+        box(west, south, east, north)
+        if west <= east
+        else unary_union([box(west, south, 180, north), box(-180, south, east, north)])
+    )
+    kept: list[Any] = []
+    located = False
+    for feature in features:
+        geometry = record_geometry(feature)
+        if geometry is None:
+            # A record without a usable position stays as data.
+            kept.append(feature)
+            continue
+        try:
+            # Official boundaries often carry small self-intersections.
+            inside = area.intersects(
+                geometry if geometry.is_valid else make_valid(geometry)
+            )
+        except GEOSException:
+            kept.append(feature)
+            continue
+        located = True
+        if inside and request.radius_m and location and geometry.geom_type == "Point":
+            _, _, distance_m = GEOD.inv(
+                location.longitude, location.latitude, geometry.x, geometry.y
+            )
+            inside = distance_m <= request.radius_m
+        if inside:
+            kept.append(feature)
+    removed = len(features) - len(kept)
+    if not removed:
+        return response, located
+    payload = {**response.payload, "features": kept}
+    if "totalResults" in payload:
+        payload["totalResults"] = len(kept)
+    return (
+        replace(
+            response,
+            payload=payload,
+            result_status=response.result_status if kept else "valid_empty",
+            coverage={
+                **(response.coverage or {}),
+                "features_outside_area_removed": removed,
+            },
+        ),
+        located,
     )
 
 

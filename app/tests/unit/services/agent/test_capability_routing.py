@@ -45,10 +45,16 @@ from server.services.geospatial.runtime_registry import RuntimeRegistry
 ###############################################################################
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "coordinates, expected", [([8.5, 47.3], True), ([100, 0], False), ([8.5], False)]
+    "coordinates, status, satisfied",
+    [
+        ([8.5, 47.3], "success", True),
+        # Outside the requested area: removed, so the area holds nothing.
+        ([100, 0], "valid_empty", True),
+        ([8.5], "success", False),
+    ],
 )
 async def test_provider_geometry_is_checked_against_requested_bbox(
-    coordinates, expected
+    coordinates, status, satisfied
 ) -> None:
     response = ProviderResponse(
         capability_id="places:hospitals",
@@ -68,7 +74,73 @@ async def test_provider_geometry_is_checked_against_requested_bbox(
         ExecuteCapabilityInput(capability_id="places:hospitals", bbox=[8, 47, 9, 48]),
         ToolExecutionContext(conversation_id="conversation-1"),
     )
-    assert result.metadata.coverage["spatial_scope_satisfied"] is expected
+    assert result.status == status
+    assert result.metadata.coverage["spatial_scope_satisfied"] is satisfied
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_unfiltered_feed_is_cut_to_the_area_and_invalid_shapes_are_kept() -> None:
+    """An agency-wide file answers for the asked area only, and one boundary
+    with a self-intersection does not void the rest."""
+
+    def point(longitude: float) -> dict[str, object]:
+        return {"geometry": {"type": "Point", "coordinates": [longitude, 47.5]}}
+
+    bow_tie = [[8.1, 47.1], [8.9, 47.9], [8.9, 47.1], [8.1, 47.9], [8.1, 47.1]]
+    response = ProviderResponse(
+        capability_id="places:hospitals",
+        provider_id="overpass",
+        result_type="features",
+        payload={
+            "features": [
+                point(8.5),
+                point(8.95),
+                point(120.0),
+                {"geometry": {"type": "Polygon", "coordinates": [bow_tie]}},
+            ],
+            "totalResults": 4,
+        },
+    )
+    request = ExecuteCapabilityInput(
+        capability_id="places:hospitals", bbox=[8, 47, 9, 48]
+    )
+    context = ToolExecutionContext(conversation_id="conversation-1")
+    result = await _service(FakeProviderRegistry(response)).execute_capability(
+        request, context
+    )
+    coverage = result.metadata.coverage
+    assert coverage["spatial_scope_satisfied"] is True
+    assert coverage["features_outside_area_removed"] == 1
+
+    # A radius is a circle, not the box around it.
+    result = await _service(FakeProviderRegistry(response)).execute_capability(
+        request.model_copy(update={"radius_m": 10_000}),
+        context,
+        location=ResolvedLocation(
+            label="Centre", latitude=47.5, longitude=8.5, source="test"
+        ),
+    )
+    assert result.metadata.coverage["features_outside_area_removed"] == 2
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_a_source_description_is_not_reported_as_data() -> None:
+    response = ProviderResponse(
+        capability_id="places:hospitals",
+        provider_id="overpass",
+        result_type="metadata",
+        payload={"status": "configuration-needed", "message": "Set a feed URL."},
+    )
+    result = await _service(FakeProviderRegistry(response)).execute_capability(
+        ExecuteCapabilityInput(capability_id="places:hospitals"),
+        ToolExecutionContext(conversation_id="conversation-1"),
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.code == "provider_unsupported"
+    assert "Set a feed URL." in result.error.message
 
 
 ###############################################################################
@@ -265,8 +337,7 @@ async def test_normalized_point_feature_is_checked_against_requested_bbox(
         ToolExecutionContext(conversation_id="conversation-1"),
     )
 
-    assert result.status == "success"
-    assert result.metadata.coverage["spatial_scope_satisfied"] is expected
+    assert result.status == ("success" if expected else "valid_empty")
 
 
 ###############################################################################

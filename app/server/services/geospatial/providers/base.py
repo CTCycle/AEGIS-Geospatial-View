@@ -111,7 +111,33 @@ def classify_provider_error(error: BaseException) -> ProviderFailureClass | None
     return error.failure_class if isinstance(error, ProviderError) else None
 
 
-SENSITIVE_PARAM_MARKERS = ("key", "secret", "token", "password", "authorization")
+SENSITIVE_PARAM_MARKERS = (
+    "apikey",
+    "accesskey",
+    "authkey",
+    "consumerkey",
+    "mapkey",
+    "privatekey",
+    "subscriptionkey",
+    "secret",
+    "token",
+    "password",
+    "authorization",
+)
+
+
+###############################################################################
+def _is_sensitive_name(name: str) -> bool:
+    """Whether a field carries a credential.
+
+    A bare "key" or an API/access key does; an identifier that merely ends in
+    "key" (``taxonKey``, ``datasetKey``, ``joinKey``) is provenance to keep.
+    """
+
+    compact = "".join(char for char in name.casefold() if char.isalnum())
+    return compact == "key" or any(
+        marker in compact for marker in SENSITIVE_PARAM_MARKERS
+    )
 
 
 ###############################################################################
@@ -119,7 +145,7 @@ def safe_request_params(params: dict[str, Any]) -> dict[str, Any]:
     safe: dict[str, Any] = {}
     for key, value in sorted(params.items()):
         key_text = str(key)
-        if any(marker in key_text.lower() for marker in SENSITIVE_PARAM_MARKERS):
+        if _is_sensitive_name(key_text):
             safe[key_text] = "<redacted>"
         else:
             safe[key_text] = value
@@ -150,7 +176,7 @@ def _redact_secrets(value: Any) -> Any:
         redacted: dict[str, Any] = {}
         for key, nested in value.items():
             key_text = str(key)
-            if any(marker in key_text.lower() for marker in SENSITIVE_PARAM_MARKERS):
+            if _is_sensitive_name(key_text):
                 redacted[key_text] = "<redacted>"
             else:
                 redacted[key_text] = _redact_secrets(nested)
@@ -172,7 +198,7 @@ def _redact_url_query(value: str) -> str:
         return value
     query: list[tuple[str, str]] = []
     for key, nested in parse_qsl(parsed.query, keep_blank_values=True):
-        if any(marker in key.lower() for marker in SENSITIVE_PARAM_MARKERS):
+        if _is_sensitive_name(key):
             query.append((key, "<redacted>"))
         else:
             query.append((key, nested))

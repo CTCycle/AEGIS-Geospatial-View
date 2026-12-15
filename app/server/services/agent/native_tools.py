@@ -570,6 +570,10 @@ POINT_PLACE_TYPES = FINE_LOCATION_TYPES | frozenset(
 )
 
 
+# Distance searched around a place when the request states none.
+SURROUNDINGS_RADIUS_M = 5_000.0
+
+
 ###############################################################################
 def _rank_ordering(state: AgentRunState, contract: Mapping[str, Any]) -> str | None:
     """The ordering a capped query needs so a top-k ranking sees every record."""
@@ -675,7 +679,9 @@ def _bind_execute_request(
         and not follow_up
     ):
         spatial = requirement.spatial_scope.model_dump(mode="json")
-    distance_m = _positive_float(spatial.get("distance_m"))
+    distance_m = _positive_float(spatial.get("distance_m")) or _argument_radius_m(
+        request.arguments
+    )
     if distance_m is not None:
         bound = bound.model_copy(update={"radius_m": distance_m})
     extent = _lower_execution_extent(
@@ -704,6 +710,7 @@ def _user_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
         "location_refs",
         "longitude",
         "radius",
+        "radius_km",
         "radius_m",
         "start",
         "start_time",
@@ -717,6 +724,16 @@ def _user_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
         for key, value in arguments.items()
         if str(key).strip().casefold() not in owned
     }
+
+
+###############################################################################
+def _argument_radius_m(arguments: Mapping[str, Any]) -> float | None:
+    """A radius the model put among the provider arguments, in metres."""
+
+    radius_km = _positive_float(arguments.get("radius_km"))
+    if radius_km is not None:
+        return radius_km * 1000
+    return _positive_float(arguments.get("radius_m"))
 
 
 ###############################################################################
@@ -752,6 +769,30 @@ def _bbox_for_radius(location: ResolvedLocation, radius_m: float) -> list[float]
 
 
 ###############################################################################
+def _surrounding_bbox(location: ResolvedLocation) -> list[float]:
+    """The place's extent, widened when the place is too small to search in.
+
+    "Near Tower Bridge" means the area around it: the bridge's own outline, a
+    few hundred metres wide, holds almost no station, camera or gauge.
+    """
+
+    around = _bbox_for_radius(location, SURROUNDINGS_RADIUS_M)
+    if not location.bbox:
+        return around
+    west, south, east, north = location.bbox
+    if west > east or (
+        east - west >= around[2] - around[0] and north - south >= around[3] - around[1]
+    ):
+        return list(location.bbox)
+    return [
+        min(west, around[0]),
+        min(south, around[1]),
+        max(east, around[2]),
+        max(north, around[3]),
+    ]
+
+
+###############################################################################
 def _lower_execution_extent(
     spatial: dict[str, Any],
     location: ResolvedLocation | None,
@@ -763,7 +804,7 @@ def _lower_execution_extent(
 
     ``point_scope`` is False for a source that cannot query a bare point (an
     event catalog would fall back to the whole world): a place with an extent
-    is then queried as that area.
+    is then queried as that area, and a bare point as its surroundings.
     """
 
     if location is None:
@@ -790,7 +831,7 @@ def _lower_execution_extent(
             kind="bbox",
             latitude=location.latitude,
             longitude=location.longitude,
-            bbox=list(location.bbox),
+            bbox=_surrounding_bbox(location),
             provenance_scope_kind=semantic_kind,
             target_ref=target_ref,
         )
@@ -812,7 +853,20 @@ def _lower_execution_extent(
             kind="bbox" if semantic_kind not in {"viewport"} else "viewport",
             latitude=location.latitude,
             longitude=location.longitude,
-            bbox=list(location.bbox),
+            bbox=(
+                _surrounding_bbox(location)
+                if not point_scope and semantic_kind in {None, "point"}
+                else list(location.bbox)
+            ),
+            provenance_scope_kind=semantic_kind,
+            target_ref=target_ref,
+        )
+    if not point_scope:
+        return ExecutionExtent(
+            kind="bbox",
+            latitude=location.latitude,
+            longitude=location.longitude,
+            bbox=_surrounding_bbox(location),
             provenance_scope_kind=semantic_kind,
             target_ref=target_ref,
         )

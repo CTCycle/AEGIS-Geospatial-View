@@ -29,6 +29,7 @@ from server.services.agent.native_tools import register_agent_tools
 from server.services.agent.native_tools import _execute_capability_handler
 from server.services.agent.native_tools import _bind_execute_request
 from server.services.agent.native_tools import _lower_execution_extent
+from server.services.geospatial.providers.base import safe_request_params
 from server.services.agent.native_tools import _location_for_request
 from server.services.agent.native_tools import _capability_semantic_validator
 from server.services.agent.native_tools import _map_plan_semantic_validator
@@ -1955,3 +1956,39 @@ def test_ranking_named_places_needs_each_places_value_not_derived_records() -> N
     for result in state.tool_results:
         result.data = {**(result.data or {}), "feature_count": 40}
     assert not analysis_complete(state)
+
+
+###############################################################################
+def test_a_collection_source_searches_around_a_small_place_or_bare_point() -> None:
+    bridge = ResolvedLocation(
+        label="Tower Bridge",
+        latitude=51.5055,
+        longitude=-0.0754,
+        source="test",
+        bbox=[-0.0764, 51.5045, -0.0744, 51.5065],
+    )
+    for location, spatial in (
+        (bridge, {"kind": "radius"}),
+        (bridge, {"kind": "point"}),
+        (bridge.model_copy(update={"bbox": None}), {}),
+    ):
+        extent = _lower_execution_extent(
+            spatial, location, radius_m=None, point_scope=False
+        )
+        assert extent is not None and extent.bbox is not None
+        west, south, east, north = extent.bbox
+        assert 0.08 < north - south < 0.1
+        assert west < location.longitude < east
+
+
+###############################################################################
+def test_only_credential_fields_are_redacted() -> None:
+    assert safe_request_params(
+        {"api_key": "a", "key": "b", "X-Api-Key": "c", "taxonKey": 212, "joinKey": "d"}
+    ) == {
+        "X-Api-Key": "<redacted>",
+        "api_key": "<redacted>",
+        "joinKey": "d",
+        "key": "<redacted>",
+        "taxonKey": 212,
+    }
