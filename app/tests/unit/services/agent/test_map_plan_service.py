@@ -1122,6 +1122,34 @@ async def test_named_basemap_style_overrides_a_different_model_choice() -> None:
 
 ###############################################################################
 @pytest.mark.asyncio
+async def test_basemap_switch_with_a_layer_as_target_keeps_the_shown_place() -> None:
+    state = _state(active_map_session=_active_session())
+    state.route = CapabilityRoute(
+        primary_domain=CapabilityDomain.MAP_STATE,
+        task_mode="execute",
+        presentation="map",
+        location_mode="target",
+        operation="switch_basemap",
+        target_refs=["temperature layer"],
+    )
+    result = await _service().apply(
+        MapPlan.model_validate(
+            {
+                "expected_collection_revision": 2,
+                "actions": [
+                    {"action": "set_basemap", "capability_id": "esri_world_imagery"}
+                ],
+            }
+        ),
+        state,
+        ToolExecutionContext(conversation_id="conversation-1"),
+    )
+
+    assert result.status == "success"
+
+
+###############################################################################
+@pytest.mark.asyncio
 async def test_named_basemap_applies_on_an_active_map_without_set_basemap() -> None:
     state = _state(
         active_map_session=_active_session().model_copy(

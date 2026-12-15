@@ -8,12 +8,13 @@ from urllib.parse import urlencode
 
 from shapely.geometry import Point
 
-from server.common.typing import is_json_array, is_json_object, json_object
+from server.common.typing import is_json_array, is_json_object, json_array, json_object
 from server.services.catalog.loader import find_macro_region_entry
 from server.services.geospatial.land_mask import land_mask
 
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
+    ProviderError,
     ProviderInvalidQueryError,
     ProviderMalformedPayloadError,
     ProviderRequest,
@@ -28,6 +29,8 @@ from server.services.geospatial.spatial_constraints import geodesic_distance_m
 
 EARTHQUAKE_FDSN_URL = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 EARTHQUAKE_RANGE_LIMIT = 2000
+# USGS parameter codes a gauge is read for, by the field that holds the value.
+_GAUGE_PARAMETERS = {"00060": "streamflow_ft3_s", "00065": "gauge_height_ft"}
 EARTHQUAKE_RANGE_MAX_DAYS = 366
 # Events within about 50 km of a macro region's member countries count as in it.
 REGION_OFFSHORE_BUFFER_DEG = 0.5
@@ -48,6 +51,7 @@ class USGSProvider(GeospatialProvider):
     WATER_DATA_ITEMS_URL = (
         "https://api.waterdata.usgs.gov/ogcapi/v0/collections/latest-continuous/items"
     )
+    WATER_SITES_URL = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/monitoring-locations/items"
 
     # -------------------------------------------------------------------------
     def __init__(self, *, fetcher: JsonFetcher | None = None) -> None:
@@ -208,8 +212,9 @@ class USGSProvider(GeospatialProvider):
         limit = max(1, min(int(request.params.get("limit") or 1000), 10000))
         params: dict[str, str | int] = {
             "f": "json",
-            "limit": limit,
-            "parameter_code": str(request.params.get("parameterCd") or "00065"),
+            # Each gauge reports every parameter as its own series.
+            "limit": min(limit * len(_GAUGE_PARAMETERS), 10000),
+            "parameter_code": ",".join(_GAUGE_PARAMETERS),
         }
         west, south, east, north = scope_bbox
         params["bbox"] = f"{west},{south},{east},{north}"
@@ -217,9 +222,12 @@ class USGSProvider(GeospatialProvider):
         if request.params.get("live"):
             payload = await call_json_fetcher(self.fetcher, features_url)
             features = _normalize_water_gauge_features(payload)
-            truncated = _raw_feature_count(payload) >= limit
+            truncated = _raw_feature_count(payload) >= int(params["limit"])
             features = _filter_features_to_bbox(features, scope_bbox)
             features = _filter_features_to_radius(features, request.params)
+            truncated = truncated or len(features) > limit
+            features = features[:limit]
+            await self._name_gauges(features)
             return ProviderResponse(
                 capability_id=request.capability_id,
                 provider_id=self.provider_id,
@@ -244,6 +252,7 @@ class USGSProvider(GeospatialProvider):
                 ),
                 result_status="valid_empty" if not features else "ok",
                 result_type="features",
+                units={"streamflow_ft3_s": "ft³/s", "gauge_height_ft": "ft"},
                 coverage={"truncated": truncated},
             )
         return ProviderResponse(
@@ -259,6 +268,36 @@ class USGSProvider(GeospatialProvider):
             attribution=["U.S. Geological Survey"],
             result_type="metadata",
         )
+
+    # -------------------------------------------------------------------------
+    async def _name_gauges(self, features: list[dict[str, object]]) -> None:
+        """Add the station names, which the observation series do not carry."""
+
+        ids = [str(feature["id"]) for feature in features if feature["id"]][:200]
+        if not ids:
+            return
+        params = {
+            "f": "json",
+            "id": ",".join(ids),
+            "limit": len(ids),
+            "properties": "monitoring_location_name",
+            "skipGeometry": "true",
+        }
+        try:
+            payload = await call_json_fetcher(
+                self.fetcher, f"{self.WATER_SITES_URL}?{urlencode(params)}"
+            )
+        except ProviderError:
+            # A gauge without its name is still a valid reading.
+            return
+        names = {
+            str(json_object(site).get("id") or ""): json_object(
+                json_object(site).get("properties")
+            ).get("monitoring_location_name")
+            for site in json_array(json_object(payload).get("features"))
+        }
+        for feature in features:
+            feature["name"] = names.get(str(feature["id"])) or feature["name"]
 
 
 ###############################################################################
@@ -374,7 +413,7 @@ def _normalize_water_gauge_features(payload: object) -> list[dict[str, object]]:
         raise ProviderMalformedPayloadError(
             "USGS latest-continuous payload is missing features."
         )
-    features: list[dict[str, object]] = []
+    gauges: dict[str, dict[str, object]] = {}
     for raw_feature in raw_features:
         feature = json_object(raw_feature)
         geometry = json_object(feature.get("geometry"))
@@ -391,28 +430,33 @@ def _normalize_water_gauge_features(payload: object) -> list[dict[str, object]]:
             or properties.get("monitoringLocationId")
             or feature.get("id")
         )
-        features.append(
-            {
-                "id": str(station_id or ""),
-                "name": properties.get("monitoring_location_name")
-                or properties.get("name")
-                or station_id,
-                "category": "water_gauge",
-                "latitude": float(latitude),
-                "longitude": float(longitude),
-                "value": value,
-                "timestamp": properties.get("time"),
-                "metadata": {
-                    "parameterCode": properties.get("parameter_code"),
-                    "unit": properties.get("unit_of_measure"),
-                    "observedProperty": properties.get("observed_property"),
-                    "verticalDatum": properties.get("vertical_datum"),
-                    "approvalStatus": properties.get("approval_status"),
-                    "huc": properties.get("huc"),
-                },
-            }
-        )
-    return features
+        field = _GAUGE_PARAMETERS.get(str(properties.get("parameter_code")))
+        gauge = gauges.get(str(station_id or ""))
+        if gauge is not None:
+            if field:
+                gauge.setdefault(field, value)
+            continue
+        gauges[str(station_id or "")] = {
+            "id": str(station_id or ""),
+            "name": properties.get("monitoring_location_name")
+            or properties.get("name")
+            or station_id,
+            "category": "water_gauge",
+            "latitude": float(latitude),
+            "longitude": float(longitude),
+            "value": value,
+            "timestamp": properties.get("time"),
+            "metadata": {
+                "parameterCode": properties.get("parameter_code"),
+                "unit": properties.get("unit_of_measure"),
+                "observedProperty": properties.get("observed_property"),
+                "verticalDatum": properties.get("vertical_datum"),
+                "approvalStatus": properties.get("approval_status"),
+                "huc": properties.get("huc"),
+            },
+            **({field: value} if field else {}),
+        }
+    return list(gauges.values())
 
 
 ###############################################################################

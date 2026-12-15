@@ -1346,9 +1346,13 @@ candidate.on('load', () => {
     if (!anchors.length || wholeWorld) {
       return {};
     }
+    // The copy of the world nearest to the centre shows a target across 180 degrees.
+    const centre = map.getCenter?.().lng ?? 0;
     return {
       targets_in_view: allTargetsInView(
-        anchors.map((anchor) => project.call(map, anchor)),
+        anchors.map(([longitude, latitude]) => (
+          project.call(map, [longitude + 360 * Math.round((centre - longitude) / 360), latitude])
+        )),
         frame.container,
         frame.insets,
       ),

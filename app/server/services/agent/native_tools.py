@@ -1100,7 +1100,17 @@ def _map_plan_semantic_validator(
                 )
                 for ref in result.evidence_refs
             }
-            if action.evidence_ref not in derived_refs | follow_up_refs:
+            # Ranking names the top records; the user may still want them shown
+            # among all the records they were ranked from.
+            ranked_refs = {
+                str(ref)
+                for result in state.tool_results
+                if state.route.analysis.kind == "rank"
+                and result.tool_name == "transform_evidence"
+                and result.status == "success"
+                for ref in json_array(json_object(result.data).get("parent_refs"))
+            }
+            if action.evidence_ref not in derived_refs | follow_up_refs | ranked_refs:
                 errors.append(
                     "Analysis maps must use located derived evidence or data queried at a resolved result point; for valid_empty use fit_location without an evidence layer."
                 )

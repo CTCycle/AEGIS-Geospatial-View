@@ -463,7 +463,13 @@ class NominatimService:
             # "the central station" names no place: every station worldwide
             # fits, whatever result type the geocoder happens to return.
             same_level_candidates = list(ranked)
-        elif expected in {"region", "state", "province", "county"}:
+        elif expected in {
+            "region",
+            "state",
+            "province",
+            "county",
+            "administrative_geometry",
+        }:
             same_level_candidates = [
                 candidate
                 for candidate in ranked

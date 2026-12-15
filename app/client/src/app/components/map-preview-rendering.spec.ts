@@ -156,6 +156,7 @@ describe('map-preview-rendering', () => {
 
   it('returns maplibre bounds for finite tuples', () => {
     expect(normalizeBounds([12.4, 41.9, 13.1, 42.1])).toEqual([[12.4, 41.9], [13.1, 42.1]]);
+    expect(normalizeBounds([172, 51, -130, 71])).toEqual([[172, 51], [230, 71]]);
   });
 
   it('uses the proxied default OSM basemap tile URL', () => {

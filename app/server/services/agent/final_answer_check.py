@@ -86,6 +86,10 @@ _ANY_NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?!\w)")
 _NEGATION = re.compile(
     r"(?:\bnot|n't|\bnever|\bunable to|\bno)\s+(?:\w+\s+){0,2}$", re.IGNORECASE
 )
+# "couldn't get them to draw on the map": the clause denies what follows.
+_DENIED_CLAUSE = re.compile(
+    r"(?:\bnot|n't|\bnever|\bunable to)\b[^.!?;:,\n]*$", re.IGNORECASE
+)
 # "can be shown on the map" offers a map; it does not describe one.
 # "I can still put London on the map" offers; "you can see fires on the map" claims.
 _OFFER = re.compile(
@@ -336,7 +340,11 @@ def check_final_answer(
         for match in _MAP_CLAIM.finditer(text):
             before = text[max(0, match.start() - 24) : match.start()]
             clause = text[max(0, match.start() - 80) : match.start()]
-            if not _NEGATION.search(before) and not _OFFER.search(clause):
+            if not (
+                _NEGATION.search(before)
+                or _DENIED_CLAUSE.search(clause)
+                or _OFFER.search(clause)
+            ):
                 violations.append(
                     f"describes map content ({match.group(0)!r}) but no map was verified"
                 )

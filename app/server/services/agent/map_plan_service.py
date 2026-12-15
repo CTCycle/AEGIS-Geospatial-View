@@ -47,6 +47,7 @@ from server.services.agent.completion import (
     layer_edit_count,
 )
 from server.services.agent.final_answer_check import value_is_supported
+from server.services.agent.route_references import place_targets
 from server.services.agent.tool_registry import (
     is_active_map_update,
     unresolved_route_targets,
@@ -1019,7 +1020,8 @@ class MapPlanService:
                 location = MapPlanService._resolved_ref(str(target_ref), state)
                 if location is not None:
                     return location
-            return None
+            if place_targets(route_target_refs, state) or active_session is None:
+                return None
         if active_session is not None:
             return active_session.resolved_location
         return next(iter(state.location_refs.values()), None)

@@ -18,7 +18,7 @@ from shapely.geometry import Point, box
 from shapely.ops import unary_union
 from shapely.errors import GEOSException
 
-from server.services.geospatial.geometry_ops import GEOD, record_geometry
+from server.services.geospatial.geometry_ops import GEOD, extent_bbox, record_geometry
 
 from server.common.identifiers import normalize_target_key
 from server.common.logging_handlers import log_unexpected_failure
@@ -1391,6 +1391,14 @@ def _response_summary(
     record_fields = _record_fields(features, payload)
     if record_fields:
         summary["record_fields"] = record_fields
+    if features is None and response.result_type == "metadata":
+        # A single reading is the answer itself, not only a list of its fields.
+        values = {
+            key: value[:160] if isinstance(value, str) else value
+            for key, value in with_nested_scalars(payload).items()
+            if isinstance(value, (str, int, float)) and "url" not in key.casefold()
+        }
+        summary["values"] = dict(list(values.items())[:24])
     if response.attribution:
         summary["attribution"] = [str(item)[:200] for item in response.attribution[:8]]
     if response.warnings:
@@ -1576,8 +1584,9 @@ def _record_fields(features: Any, payload: dict[str, Any]) -> str:
 def _feature_preview(features: list[Any]) -> list[dict[str, Any]]:
     """Expose a small, allowlisted feature sample for bounded answer synthesis."""
 
-    # The values of a few records are the answer itself, so they are shown in full.
-    with_values = len(features) <= 3
+    # The values of a few records are the answer itself, so they are shown in full;
+    # a longer list shows each record's leading measurements.
+    few = len(features) <= 3
     preview: list[dict[str, Any]] = []
     for feature in features[:10]:
         if not is_json_object(feature):
@@ -1615,12 +1624,14 @@ def _feature_preview(features: list[Any]) -> list[dict[str, Any]]:
             and isinstance(coordinates[1], (int, float))
         ):
             item["longitude"], item["latitude"] = coordinates[:2]
-        if with_values:
-            for key, value in list(with_nested_scalars(values).items())[:24]:
-                if isinstance(value, (str, int, float)):
-                    item.setdefault(
-                        key, value[:160] if isinstance(value, str) else value
-                    )
+        extra = {
+            key: value[:160] if isinstance(value, str) else value
+            for key, value in (with_nested_scalars(values) if few else values).items()
+            if key not in item
+            and key not in {"source", "url"}
+            and isinstance(value, (str, int, float))
+        }
+        item.update(list(extra.items())[: 24 if few else 6])
         if item:
             preview.append(item)
     return preview
@@ -1718,11 +1729,7 @@ def _feature_bbox(value: object) -> list[float] | None:
         if is_json_object(geometry):
             for longitude, latitude in _geometry_positions(geometry):
                 coordinates.append((longitude, latitude))
-    if not coordinates:
-        return None
-    longitudes = [item[0] for item in coordinates]
-    latitudes = [item[1] for item in coordinates]
-    return [min(longitudes), min(latitudes), max(longitudes), max(latitudes)]
+    return extent_bbox([(lon, lat, lon, lat) for lon, lat in coordinates])
 
 
 ###############################################################################

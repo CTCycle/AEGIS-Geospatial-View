@@ -961,6 +961,8 @@ def viewport_covering_evidence(
     current = session_view_bbox(session)
     if extent is None:
         return session
+    if extent[2] > 180.0 and current[2] < 0.0:
+        current = [current[0] + 360.0, current[1], current[2] + 360.0, current[3]]
     if (
         current[0] <= extent[0]
         and current[1] <= extent[1]
@@ -1200,7 +1202,7 @@ def _with_min_span(bbox: list[float], span: float) -> list[float]:
     return [
         max(-180.0, center_lon - half_lon),
         max(-90.0, center_lat - half_lat),
-        min(180.0, center_lon + half_lon),
+        min(max(180.0, max_lon), center_lon + half_lon),
         min(90.0, center_lat + half_lat),
     ]
 
@@ -1208,8 +1210,10 @@ def _with_min_span(bbox: list[float], span: float) -> list[float]:
 ###############################################################################
 def _viewport_for_bbox(bbox: list[float], previous: ViewportPolicy) -> ViewportPolicy:
     min_lon, min_lat, max_lon, max_lat = bbox
+    if max_lon - min_lon >= 360.0:
+        min_lon, max_lon = -180.0, 180.0
     center_latitude = (min_lat + max_lat) / 2
-    center_longitude = (min_lon + max_lon) / 2
+    center_longitude = _wrapped((min_lon + max_lon) / 2)
     lat_radius = max(abs(max_lat - min_lat) * 111_320 / 2, 1.0)
     lon_radius = max(
         abs(max_lon - min_lon)
@@ -1222,12 +1226,19 @@ def _viewport_for_bbox(bbox: list[float], previous: ViewportPolicy) -> ViewportP
         center_latitude=center_latitude,
         center_longitude=center_longitude,
         radius_m=max(lat_radius, lon_radius, previous.radius_m * 0.1),
-        bbox=bbox,
+        bbox=[min_lon, min_lat, _wrapped(max_lon), max_lat],
     )
 
 
 ###############################################################################
+def _wrapped(longitude: float) -> float:
+    return longitude - 360.0 if longitude > 180.0 else longitude
+
+
+###############################################################################
 def _valid_bbox(value: object) -> list[float] | None:
+    """A usable box; one across the antimeridian continues east of 180 degrees."""
+
     if isinstance(value, (list, tuple)):
         items = cast(Sequence[object], value)
     else:
@@ -1243,6 +1254,9 @@ def _valid_bbox(value: object) -> list[float] | None:
         except ValueError:
             return None
     min_lon, min_lat, max_lon, max_lat = result
+    if 0 < min_lon <= 180 and -180 <= max_lon < 0 and min_lon - max_lon > 180:
+        max_lon = result[2] = max_lon + 360.0
+        return result if -90 <= min_lat <= max_lat <= 90 else None
     if not (-180 <= min_lon <= max_lon <= 180 and -90 <= min_lat <= max_lat <= 90):
         return None
     return result

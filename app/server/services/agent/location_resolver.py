@@ -936,7 +936,7 @@ class LocationResolver:
                     json_object(item),
                     signal=signal,
                     context_signals=context_signals,
-                    allow_related_type=True,
+                    allow_related_type=allow_related_type,
                 )
             ]
             if len(options) > 1:

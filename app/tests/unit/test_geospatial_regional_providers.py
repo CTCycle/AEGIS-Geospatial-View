@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+from typing import Any
 from datetime import UTC, datetime
 from tests.conftest import run_async_in_thread
 import json
@@ -213,26 +215,36 @@ def test_usgs_bbox_filter_preserves_antimeridian_scope() -> None:
 
 ###############################################################################
 def test_usgs_provider_normalizes_live_water_gauges() -> None:
+    def series(code: str, value: str, unit: str) -> dict[str, Any]:
+        return {
+            "id": f"series-{code}",
+            "geometry": {"type": "Point", "coordinates": [-77.127, 38.949]},
+            "properties": {
+                "monitoring_location_id": "USGS-01646500",
+                "parameter_code": code,
+                "value": value,
+                "time": "2026-05-11T12:00:00Z",
+                "unit_of_measure": unit,
+            },
+        }
+
     async def fetcher(url: str, headers=None):  # noqa: ANN001
-        assert (
-            "api.waterdata.usgs.gov/ogcapi/v0/collections/latest-continuous/items"
-            in url
-        )
+        if "/monitoring-locations/items" in url:
+            assert "USGS-01646500" in url
+            return {
+                "features": [
+                    {
+                        "id": "USGS-01646500",
+                        "properties": {"monitoring_location_name": "POTOMAC RIVER"},
+                    }
+                ]
+            }
+        assert "/latest-continuous/items" in url and "00060%2C00065" in url
         return {
             "type": "FeatureCollection",
             "features": [
-                {
-                    "id": "USGS-01646500",
-                    "geometry": {"type": "Point", "coordinates": [-77.127, 38.949]},
-                    "properties": {
-                        "monitoring_location_id": "01646500",
-                        "monitoring_location_name": "Potomac River",
-                        "parameter_code": "00065",
-                        "value": 4.1,
-                        "time": "2026-05-11T12:00:00Z",
-                        "unit_of_measure": "ft",
-                    },
-                }
+                series("00065", "4.1", "ft"),
+                series("00060", "9870", "ft^3/s"),
             ],
         }
 
@@ -247,8 +259,9 @@ def test_usgs_provider_normalizes_live_water_gauges() -> None:
     )
 
     assert response.payload["totalResults"] == 1
-    assert response.payload["features"][0]["id"] == "01646500"
-    assert response.payload["features"][0]["metadata"]["unit"] == "ft"
+    gauge = response.payload["features"][0]
+    assert (gauge["id"], gauge["name"]) == ("USGS-01646500", "POTOMAC RIVER")
+    assert (gauge["gauge_height_ft"], gauge["streamflow_ft3_s"]) == (4.1, 9870.0)
 
 
 ###############################################################################
@@ -1428,27 +1441,27 @@ def _alert(alert_id: str, message_type: str = "Alert") -> dict:
 
 
 ###############################################################################
-def test_noaa_alerts_sample_the_area_keep_updates_and_reject_foreign_areas() -> None:
+def test_noaa_alerts_cover_a_large_area_by_state_and_reject_foreign_areas() -> None:
     urls: list[str] = []
 
     async def fetcher(url: str, headers=None):  # noqa: ANN001
         urls.append(url)
-        if "point=0." in url:  # outside NWS coverage
-            raise ProviderInvalidQueryError("out of bounds")
+        if "/zones?" in url:
+            area = "AK" if "64.0000,-150.0000" in url else "PK"
+            return {"features": [{"properties": {"id": f"{area}Z001"}}]}
         return {"type": "FeatureCollection", "features": [_alert("same", "Update")]}
 
     request = ProviderRequest(
         capability_id="noaa_weather_alerts",
         bbox=(170.0, 50.0, -160.0, 56.0),  # across the antimeridian
-        params={"live": True},
+        params={"live": True, "latitude": 64.0, "longitude": -150.0},
     )
     response = run_async_in_thread(NOAAProvider(fetcher=fetcher).fetch(request))
 
-    assert all("message_type" not in url and "point=" in url for url in urls)
-    assert len(urls) > 4 and all(
-        -180 <= float(url.split("point=")[1].split(",")[1]) <= 180 for url in urls
-    )
-    assert response.payload["totalResults"] == 1  # merged by id, Update kept
+    sampled = [url.split("point=")[1].split(",")[1] for url in urls if "point=" in url]
+    assert len(sampled) > 4 and all(-180 <= float(item) <= 180 for item in sampled)
+    assert urls[-1].endswith("status=actual&area=AK,PK")
+    assert response.payload["totalResults"] == 1  # an Update is still active
     assert response.coverage == {"truncated": True} and response.warnings
 
     async def outside(url: str, headers=None):  # noqa: ANN001

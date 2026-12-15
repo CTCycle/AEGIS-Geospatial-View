@@ -128,7 +128,7 @@ const isFiniteBoundsTuple = (value: unknown): value is [number, number, number, 
   && value[3] >= -90
   && value[3] <= 90
   && value[1] <= value[3]
-  && !(value[0] > value[2] && (value[0] < 150 || value[2] > -150))
+  && !(value[0] > value[2] && (value[0] <= 0 || value[2] >= 0 || value[0] - value[2] <= 180))
 );
 
 const normalizeOverlayBounds = (
@@ -837,7 +837,8 @@ export const normalizeBounds = (bounds: unknown): LngLatBoundsLike | null => {
     return null;
   }
   const [minx, miny, maxx, maxy] = bounds;
-  return [[minx, miny], [maxx, maxy]];
+  // Bounds across the antimeridian continue east of 180 degrees.
+  return [[minx, miny], [minx > maxx ? maxx + 360 : maxx, maxy]];
 };
 
 export interface FrameInsets {

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode, urlsplit
+
+from shapely import to_geojson
+from shapely.geometry import shape
 
 from server.services.geospatial.normalizers import float_or_none
 from server.common.typing import is_json_array, is_json_object, json_array, json_object
@@ -25,12 +29,22 @@ from server.services.geospatial.providers.http import (
 )
 from server.services.geospatial.spatial_constraints import geodesic_distance_m
 
-# NWS answers alerts per point or per state, never per box, so an area is sampled
-# on a grid of points (corners included) with this spacing, at most this many
-# points per axis.
+# NWS answers alerts per point or per state and marine area, never per box. A small
+# box is sampled on a grid of points (corners included) with this spacing and at
+# most this many points per axis; a larger one is asked by the state and marine
+# areas found at those points.
 ALERT_GRID_SPACING_DEGREES = 0.5
 ALERT_GRID_MAX_AXIS_POINTS = 6
-ALERT_REQUEST_CONCURRENCY = 8
+# Wider gaps between the points can step over a whole state.
+ALERT_AREA_MAX_SPACING_DEGREES = 3.0
+ALERT_REQUEST_CONCURRENCY = 16
+# Zone outlines follow the coastline in full detail, up to megabytes each.
+ALERT_ZONE_TOLERANCE_DEGREES = 0.01
+ALERT_COVERAGE_MESSAGE = (
+    "NWS alerts cover the United States and its marine areas only; "
+    "the requested area is outside that coverage."
+)
+NWS_HEADERS = {"User-Agent": "AEGIS-Geospatial-View/1.0"}
 # Extent of the CONUS reflectivity mosaic (west, south, east, north).
 RADAR_COVERAGE_BBOX = (-130.0, 20.0, -60.0, 55.0)
 COOPS_REQUEST_CONCURRENCY = 8
@@ -47,7 +61,7 @@ class NOAAProvider(GeospatialProvider):
 
     ALERT_ZONE_CACHE_TTL_SECONDS = 86_400
     ALERT_ZONE_CACHE_STALE_SECONDS = 86_400
-    MAX_ALERT_ZONE_LOOKUPS = 32
+    MAX_ALERT_ZONE_LOOKUPS = 200
 
     COOPS_STATIONS_URL = (
         "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/"
@@ -87,8 +101,18 @@ class NOAAProvider(GeospatialProvider):
         )
         points = _alert_sample_points(request.bbox)
         if request.params.get("live"):
-            payload = await self._load_alerts(features_url, points)
-            sampled = _alert_grid_is_coarse(request.bbox)
+            if request.bbox is not None and _alert_grid_is_coarse(request.bbox):
+                points.extend(_request_centre(request))
+                payload = await self._load_area_alerts(features_url, points)
+                west, south, east, north = request.bbox
+                reach = max((east - west) % 360.0 or 360.0, north - south)
+                sampled = (
+                    reach / (ALERT_GRID_MAX_AXIS_POINTS - 1)
+                    > ALERT_AREA_MAX_SPACING_DEGREES
+                )
+            else:
+                payload = await self._load_alerts(features_url, points)
+                sampled = False
             zone_geometries, zone_warnings = await self._load_alert_zone_geometries(
                 payload
             )
@@ -104,9 +128,9 @@ class NOAAProvider(GeospatialProvider):
             warnings = list(zone_warnings)
             if sampled:
                 warnings.append(
-                    f"The large area was sampled at {len(points)} points because NWS "
-                    "cannot filter alerts by box; alerts covering only unsampled parts "
-                    "may be missing."
+                    "NWS cannot filter alerts by box, so the states and marine areas "
+                    f"of this large area were found at {len(points)} sample points; "
+                    "alerts of one between the points may be missing."
                 )
             if unresolved_geometry_count:
                 warnings.append(
@@ -156,11 +180,7 @@ class NOAAProvider(GeospatialProvider):
 
         if not points:
             return json_object(
-                await call_json_fetcher(
-                    self.fetcher,
-                    features_url,
-                    {"User-Agent": "AEGIS-Geospatial-View/1.0"},
-                )
+                await call_json_fetcher(self.fetcher, features_url, NWS_HEADERS)
             )
         gate = asyncio.Semaphore(ALERT_REQUEST_CONCURRENCY)
 
@@ -170,7 +190,7 @@ class NOAAProvider(GeospatialProvider):
                     return await call_json_fetcher(
                         self.fetcher,
                         f"{features_url}&point={latitude:.4f},{longitude:.4f}",
-                        {"User-Agent": "AEGIS-Geospatial-View/1.0"},
+                        NWS_HEADERS,
                     )
                 except ProviderInvalidQueryError:
                     # NWS rejects points outside its US and marine coverage.
@@ -179,10 +199,7 @@ class NOAAProvider(GeospatialProvider):
         collections = await asyncio.gather(*(one(lat, lon) for lat, lon in points))
         answered = [item for item in collections if item is not None]
         if not answered:
-            raise ProviderInvalidQueryError(
-                "NWS alerts cover the United States and its marine areas only; "
-                "the requested area is outside that coverage."
-            )
+            raise ProviderInvalidQueryError(ALERT_COVERAGE_MESSAGE)
         merged: dict[str, object] = {}
         for collection in answered:
             raw_features = json_object(collection).get("features")
@@ -192,10 +209,46 @@ class NOAAProvider(GeospatialProvider):
         return {"type": "FeatureCollection", "features": list(merged.values())}
 
     # -------------------------------------------------------------------------
+    async def _load_area_alerts(
+        self, features_url: str, points: list[tuple[float, float]]
+    ) -> dict[str, object]:
+        """Fetch the active alerts of every state and marine area at the points."""
+
+        gate = asyncio.Semaphore(ALERT_REQUEST_CONCURRENCY)
+
+        async def areas_at(latitude: float, longitude: float) -> set[str]:
+            url = (
+                "https://api.weather.gov/zones?type=forecast&include_geometry=false"
+                f"&point={latitude:.4f},{longitude:.4f}"
+            )
+            async with gate:
+                try:
+                    payload = await call_json_fetcher(self.fetcher, url, NWS_HEADERS)
+                except ProviderInvalidQueryError:
+                    return set()
+            return {
+                # A zone id starts with its area: AKZ846, PKZ766.
+                str(json_object(json_object(zone).get("properties")).get("id"))[:2]
+                for zone in json_array(json_object(payload).get("features"))
+            }
+
+        found = await asyncio.gather(*(areas_at(lat, lon) for lat, lon in points))
+        areas = sorted(set[str]().union(*found))
+        if not areas:
+            raise ProviderInvalidQueryError(ALERT_COVERAGE_MESSAGE)
+        return json_object(
+            await call_json_fetcher(
+                self.fetcher,
+                f"{features_url}&area={','.join(areas)}",
+                NWS_HEADERS,
+            )
+        )
+
+    # -------------------------------------------------------------------------
     async def _load_alert_zone(
         self, zone_url: str
     ) -> tuple[str, dict[str, object] | None, bool]:
-        cache_key = f"noaa:alert-zone:v1:{zone_url}"
+        cache_key = f"noaa:alert-zone:v2:{zone_url}"
         cached = self.cache.get(cache_key)
         if cached.status in {CacheLookupStatus.HIT, CacheLookupStatus.STALE}:
             cached_geometry = cached.value
@@ -205,11 +258,7 @@ class NOAAProvider(GeospatialProvider):
                 False,
             )
         try:
-            zone_payload = await call_json_fetcher(
-                self.fetcher,
-                zone_url,
-                {"User-Agent": "AEGIS-Geospatial-View/1.0"},
-            )
+            zone_payload = await call_json_fetcher(self.fetcher, zone_url, NWS_HEADERS)
             geometry = _normalize_noaa_zone_geometry(zone_payload)
         except Exception:
             return zone_url, None, True
@@ -259,9 +308,13 @@ class NOAAProvider(GeospatialProvider):
             )
             ordered_urls = ordered_urls[: self.MAX_ALERT_ZONE_LOOKUPS]
 
-        results = await asyncio.gather(
-            *(self._load_alert_zone(url) for url in ordered_urls)
-        )
+        gate = asyncio.Semaphore(ALERT_REQUEST_CONCURRENCY)
+
+        async def load(url: str) -> tuple[str, dict[str, object] | None, bool]:
+            async with gate:
+                return await self._load_alert_zone(url)
+
+        results = await asyncio.gather(*(load(url) for url in ordered_urls))
         geometries: dict[str, dict[str, object]] = {}
         failures = 0
         for zone_url, geometry, failed in results:
@@ -669,6 +722,19 @@ def _alert_grid_is_coarse(
 
 
 ###############################################################################
+def _request_centre(request: ProviderRequest) -> list[tuple[float, float]]:
+    """The resolved place itself, which a world-wide box hardly samples."""
+
+    latitude, longitude = (
+        request.params.get("latitude"),
+        request.params.get("longitude"),
+    )
+    if isinstance(latitude, (int, float)) and isinstance(longitude, (int, float)):
+        return [(float(latitude), float(longitude))]
+    return []
+
+
+###############################################################################
 def _alert_sample_points(
     bbox: tuple[float, float, float, float] | None,
 ) -> list[tuple[float, float]]:
@@ -788,7 +854,13 @@ def _noaa_alert_zone_urls(properties: dict[str, object]) -> list[str]:
 def _normalize_noaa_zone_geometry(payload: object) -> dict[str, object] | None:
     if not is_json_object(payload):
         return None
-    return _normalize_noaa_geometry(payload.get("geometry"))
+    geometry = _normalize_noaa_geometry(payload.get("geometry"))
+    if geometry is None:
+        return None
+    outline = shape(geometry).simplify(ALERT_ZONE_TOLERANCE_DEGREES)
+    return (
+        geometry if outline.is_empty else json_object(json.loads(to_geojson(outline)))
+    )
 
 
 ###############################################################################

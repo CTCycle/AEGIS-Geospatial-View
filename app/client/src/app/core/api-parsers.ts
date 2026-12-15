@@ -410,10 +410,10 @@ const normalizeBoundsTuple = (
     || !isValidLongitude(east)
     || !isValidLatitude(north)
     || south > north
-    // A west/east reversal is only a valid wrap when the interval reaches
-    // both sides of the antimeridian.  Ordinary reversed bounds are rejected
-    // so coordinate-order regressions cannot become a world-spanning map.
-    || (west > east && (west < 150 || east > -150))
+    // A west/east reversal is only a valid wrap when the interval crosses the
+    // antimeridian in less than half a turn.  Ordinary reversed bounds are
+    // rejected so coordinate-order regressions cannot become a world-spanning map.
+    || (west > east && (west <= 0 || east >= 0 || west - east <= 180))
   ) {
     return null;
   }

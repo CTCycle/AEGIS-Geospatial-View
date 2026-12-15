@@ -8,7 +8,7 @@ around each geometry so a distance in kilometres stays a true distance.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, TypeGuard, cast
 
 import shapely
@@ -145,6 +145,39 @@ def _polar_cap(ring: BaseGeometry, pole: float) -> BaseGeometry:
         key=lambda point: point[0],
     )
     return shapely.Polygon([(-180.0, pole), *edge, (180.0, pole)])
+
+
+###############################################################################
+def parts(geometry: BaseGeometry) -> list[BaseGeometry]:
+    """The single-part geometries a geometry consists of."""
+
+    members = getattr(geometry, "geoms", None)
+    if members is None:
+        return [geometry]
+    return [part for member in members for part in parts(member)]
+
+
+###############################################################################
+def extent_bbox(boxes: Sequence[Sequence[float]]) -> list[float] | None:
+    """Smallest [west, south, east, north] box around boxes; west > east crosses +-180.
+
+    Data on both sides of the antimeridian (Alaska, Fiji) would otherwise get an
+    extent around the whole globe.
+    """
+
+    if not boxes:
+        return None
+    west, east = min(box[0] for box in boxes), max(box[2] for box in boxes)
+    eastern = [box[0] for box in boxes if box[0] > 0]
+    western = [box[2] for box in boxes if box[2] <= 0]
+    if (
+        eastern
+        and western
+        and len(eastern) + len(western) == len(boxes)
+        and min(eastern) - max(western) > 180
+    ):
+        west, east = min(eastern), max(western)
+    return [west, min(box[1] for box in boxes), east, max(box[3] for box in boxes)]
 
 
 ###############################################################################

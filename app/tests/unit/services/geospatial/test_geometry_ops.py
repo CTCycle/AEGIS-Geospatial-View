@@ -5,7 +5,16 @@ import math
 import pytest
 
 from server.services.geospatial import geometry_ops
-from server.services.geospatial.geometry_ops import GeometryOperationError
+from server.contracts.geospatial import ViewportPolicy
+from server.services.agent_runs.render_completion import _visible_fraction
+from server.services.geospatial.geometry_ops import (
+    GeometryOperationError,
+    extent_bbox,
+)
+from server.services.geospatial.map_session_builder import (
+    _valid_bbox,
+    _viewport_for_bbox,
+)
 from server.services.agent.tool_handlers.evidence import _apply_operations, _properties
 
 
@@ -238,3 +247,21 @@ def test_temporal_filter_needs_an_existing_field_and_an_ordered_range() -> None:
     assert absent is not None and "timestamp" in absent and "time" in absent
     assert reversed_range is not None and "after" in reversed_range
     assert ok is None and len(kept) == 1
+
+
+###############################################################################
+def test_extent_across_the_antimeridian_stays_small() -> None:
+    def points(*longitudes: float) -> list[tuple[float, float, float, float]]:
+        return [(item, 60.0, item, 62.0) for item in longitudes]
+
+    assert extent_bbox(points(172.0, -175.0, -150.0)) == [172.0, 60.0, -150.0, 62.0]
+    assert extent_bbox(points(-120.0, 10.0, 140.0)) == [-120.0, 60.0, 140.0, 62.0]
+    assert extent_bbox([]) is None
+    viewport = _viewport_for_bbox(
+        _valid_bbox([172.0, 60.0, -150.0, 62.0]) or [],
+        ViewportPolicy(center_latitude=0, center_longitude=0, radius_m=1000),
+    )
+    assert viewport.center_longitude == -169.0
+    assert viewport.bbox == [172.0, 60.0, -150.0, 62.0]
+    assert _visible_fraction([170.0, 50.0, -140.0, 70.0], viewport.bbox) == 1.0
+    assert _visible_fraction([-180.0, 50.0, -140.0, 70.0], viewport.bbox) == 0.789

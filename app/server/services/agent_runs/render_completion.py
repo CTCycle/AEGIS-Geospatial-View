@@ -63,10 +63,16 @@ def _visible_fraction(viewport: object, bounds: object) -> float | None:
         west, south, east, north = (float(item) for item in cast(list[Any], bounds))
     except TypeError, ValueError:
         return None
+    # West of east denotes a box across the antimeridian.
+    ve += 360.0 if vw > ve else 0.0
+    east += 360.0 if west > east else 0.0
     area = (east - west) * (north - south)
     if area <= 0:
         return None
-    width = max(0.0, min(east, ve) - max(west, vw))
+    width = max(
+        0.0,
+        *(min(east, ve + turn) - max(west, vw + turn) for turn in (-360.0, 0.0, 360.0)),
+    )
     height = max(0.0, min(north, vn) - max(south, vs))
     return round(min(1.0, width * height / area), 3)
 

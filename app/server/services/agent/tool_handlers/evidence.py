@@ -494,16 +494,8 @@ class EvidenceToolHandler:
             for item in transformed
             if (geometry := geometry_ops.record_geometry(item)) is not None
         ]
-        bounds = [geometry.bounds for geometry in shapes]
-        bbox = (
-            [
-                min(b[0] for b in bounds),
-                min(b[1] for b in bounds),
-                max(b[2] for b in bounds),
-                max(b[3] for b in bounds),
-            ]
-            if bounds
-            else None
+        bbox = geometry_ops.extent_bbox(
+            [part.bounds for item in shapes for part in geometry_ops.parts(item)]
         )
         value_fields = sorted(
             {
