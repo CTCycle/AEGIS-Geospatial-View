@@ -74,6 +74,7 @@ class OverpassProvider(GeospatialProvider):
                 raise ProviderUnavailableError(str(exc)) from exc
             except (OverpassServiceError, ValueError) as exc:
                 raise ProviderUnavailableError(str(exc)) from exc
+            truncated = bool(payload.get("truncated"))
             return ProviderResponse(
                 capability_id=request.capability_id,
                 provider_id=self.provider_id,
@@ -83,12 +84,19 @@ class OverpassProvider(GeospatialProvider):
                     "type": "circle",
                     "center": {"latitude": latitude, "longitude": longitude},
                     "radius_m": radius_m,
+                    "truncated": truncated,
                 },
+                warnings=_truncation_warning(payload.get("limit")) if truncated else [],
+                partial=truncated,
                 spatial_resolution="building footprints",
                 source_url=getattr(self.service, "active_url", None),
                 result_type="features",
                 result_status=(
-                    "valid_empty" if not json_array(payload.get("features")) else "ok"
+                    "partial"
+                    if truncated
+                    else "valid_empty"
+                    if not json_array(payload.get("features"))
+                    else "ok"
                 ),
             )
         tags = request.params.get("amenity_tags")
@@ -173,7 +181,11 @@ class OverpassProvider(GeospatialProvider):
                 "type": "circle",
                 "center": {"latitude": latitude, "longitude": longitude},
                 "radius_m": radius_m,
+                "truncated": bool(payload.get("truncated")),
             },
+            warnings=_truncation_warning(payload.get("limit"))
+            if payload.get("truncated")
+            else [],
             spatial_resolution="point features",
             units={"distance_m": "m", "radius_m": "m"},
             source_url=getattr(self.service, "active_url", None),
@@ -187,6 +199,14 @@ class OverpassProvider(GeospatialProvider):
             ),
             partial=bool(payload.get("truncated")),
         )
+
+
+###############################################################################
+def _truncation_warning(limit: object) -> list[str]:
+    return [
+        f"Results were capped at {limit}; nearer or further features may be missing. "
+        "Narrow the area or raise limit."
+    ]
 
 
 ###############################################################################

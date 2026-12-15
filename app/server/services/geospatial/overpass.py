@@ -47,6 +47,9 @@ class OverpassRateLimitError(OverpassServiceError, ProviderRateLimitError):
     """Raised when Overpass rejects a request due to rate limits."""
 
 
+# Share of the remaining budget one instance may use before the next is tried.
+_INSTANCE_BUDGET_SHARE = 0.7
+
 # Overpass tag keys and values are interpolated into the query text.
 _OSM_TOKEN = re.compile(r"^[a-z][a-z0-9_:]*$")
 
@@ -310,7 +313,8 @@ class OverpassService:
             )
             points.append(
                 {
-                    "id": str(raw.get("id")),
+                    # Node, way and relation ids overlap, so the type is part of the id.
+                    "id": f"{raw.get('type')}/{raw.get('id')}",
                     "name": tags_payload.get("name") or f"{category.title()}",
                     "amenity": str(tags_payload.get("amenity") or ""),
                     "category": str(category),
@@ -414,41 +418,34 @@ class OverpassService:
         radius_m: float | None = None,
         limit: int | None = None,
     ) -> dict[str, Any]:
-        resolved_radius_m = max(radius_m or self.default_radius_m, 100.0)
-        resolved_limit = max(1, min(limit or self.default_limit, 500))
+        resolved_radius_m = min(
+            max(radius_m or self.default_radius_m, 100.0), self.MAX_RADIUS_M
+        )
+        resolved_limit = max(1, min(limit or self.default_limit, self.MAX_LIMIT))
+        # One extra element shows whether the limit hid anything.
         payload = await asyncio.to_thread(
             self._query_buildings,
             latitude=latitude,
             longitude=longitude,
             radius_m=resolved_radius_m,
-            limit=resolved_limit,
+            limit=resolved_limit + 1,
         )
-        elements = json_array(payload.get("elements"))
         features: list[dict[str, Any]] = []
-        for raw in elements:
-            if not is_json_object(raw) or raw.get("type") != "way":
+        for raw in json_array(payload.get("elements")):
+            if not is_json_object(raw):
                 continue
             tags = json_object(raw.get("tags"))
             building_type = str(tags.get("building") or "").strip()
             if building_type not in self.RESIDENTIAL_BUILDING_TAGS:
                 continue
-            geometry = json_array(raw.get("geometry"))
-            coordinates = [
-                [float(point["lon"]), float(point["lat"])]
-                for point in geometry
-                if is_json_object(point)
-                and isinstance(point.get("lat"), int | float)
-                and isinstance(point.get("lon"), int | float)
-            ]
-            if len(coordinates) < 3:
+            geometry = self._building_geometry(raw)
+            if geometry is None:
                 continue
-            if coordinates[0] != coordinates[-1]:
-                coordinates.append(coordinates[0])
             features.append(
                 {
                     "type": "Feature",
-                    "id": f"way/{raw.get('id')}",
-                    "geometry": {"type": "Polygon", "coordinates": [coordinates]},
+                    "id": f"{raw.get('type')}/{raw.get('id')}",
+                    "geometry": geometry,
                     "properties": {
                         "name": tags.get("name"),
                         "building": building_type,
@@ -456,11 +453,12 @@ class OverpassService:
                     },
                 }
             )
-            if len(features) >= resolved_limit:
-                break
+        truncated = len(features) > resolved_limit
         return {
             "type": "FeatureCollection",
-            "features": features,
+            "features": features[:resolved_limit],
+            "truncated": truncated,
+            "limit": resolved_limit,
             "metadata": {
                 "provider": "overpass",
                 "kind": "residential_buildings",
@@ -469,6 +467,57 @@ class OverpassService:
                 "resolved_at": datetime.now(UTC).isoformat(),
             },
         }
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _building_geometry(raw: dict[str, Any]) -> dict[str, Any] | None:
+        """Polygon of a building way, or multipolygon of a building relation."""
+
+        def ring(points: object) -> list[list[float]] | None:
+            coordinates = [
+                [float(point["lon"]), float(point["lat"])]
+                for point in json_array(points)
+                if is_json_object(point)
+                and isinstance(point.get("lat"), int | float)
+                and isinstance(point.get("lon"), int | float)
+            ]
+            if len(coordinates) < 3:
+                return None
+            if coordinates[0] != coordinates[-1]:
+                coordinates.append(coordinates[0])
+            return coordinates if len(coordinates) >= 4 else None
+
+        if raw.get("type") == "way":
+            outline = ring(raw.get("geometry"))
+            return (
+                None
+                if outline is None
+                else {"type": "Polygon", "coordinates": [outline]}
+            )
+        if raw.get("type") != "relation":
+            return None
+        outers: list[list[list[float]]] = []
+        inners: list[list[list[float]]] = []
+        for member in json_array(raw.get("members")):
+            member = json_object(member)
+            if (
+                member.get("type") != "way"
+                or (outline := ring(member.get("geometry"))) is None
+            ):
+                continue
+            (inners if member.get("role") == "inner" else outers).append(outline)
+        if not outers:
+            return None
+        polygons: list[list[list[list[float]]]] = [[outer] for outer in outers]
+        for hole in inners:
+            # Holes belong to the outer ring that contains them.
+            for polygon in polygons:
+                if _ring_contains(polygon[0], hole):
+                    polygon.append(hole)
+                    break
+        if len(polygons) == 1:
+            return {"type": "Polygon", "coordinates": polygons[0]}
+        return {"type": "MultiPolygon", "coordinates": polygons}
 
     # -------------------------------------------------------------------------
     def _query_overpass(
@@ -485,13 +534,14 @@ class OverpassService:
         if cached is not None:
             return cached
         self._wait_for_rate_limit_slot()
+        values_by_key: dict[str, list[str]] = {}
+        for key, value in selectors:
+            values_by_key.setdefault(key, []).append(value)
+        # One node/way/relation statement per key keeps the query light.
         filters = "\n".join(
-            [
-                f'node["{key}"="{value}"](around:{int(radius_m)},{latitude:.6f},{longitude:.6f});'
-                f'\nway["{key}"="{value}"](around:{int(radius_m)},{latitude:.6f},{longitude:.6f});'
-                f'\nrelation["{key}"="{value}"](around:{int(radius_m)},{latitude:.6f},{longitude:.6f});'
-                for key, value in selectors
-            ]
+            f'nwr["{key}"~"^({"|".join(values)})$"]'
+            f"(around:{int(radius_m)},{latitude:.6f},{longitude:.6f});"
+            for key, values in values_by_key.items()
         )
         query = f"[out:json][timeout:25];\n(\n{filters}\n);\nout center {limit};"
         data = self._post(query)
@@ -512,10 +562,10 @@ class OverpassService:
         if cached is not None:
             return cached
         self._wait_for_rate_limit_slot()
-        filters = "\n".join(
-            f'way["building"="{tag}"](around:{int(radius_m)},{latitude:.6f},{longitude:.6f});'
-            for tag in self.RESIDENTIAL_BUILDING_TAGS
-        )
+        tags = "|".join(self.RESIDENTIAL_BUILDING_TAGS)
+        area = f"(around:{int(radius_m)},{latitude:.6f},{longitude:.6f})"
+        # Large buildings are multipolygon relations, not ways.
+        filters = f'way["building"~"^({tags})$"]{area};\nrelation["building"~"^({tags})$"]{area};'
         query = f"[out:json][timeout:25];\n(\n{filters}\n);\nout tags geom {limit};"
         data = self._post(query)
         self._cache_set(cache_key, data)
@@ -552,7 +602,14 @@ class OverpassService:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
-                timeout = min(timeout, remaining / (count - offset))
+                # Busy instances queue for tens of seconds, so the app's budget
+                # goes mostly to the instance being tried; broken ones fail at
+                # once and cost nothing, and the last one gets all that is left.
+                timeout = (
+                    remaining
+                    if offset == count - 1
+                    else remaining * _INSTANCE_BUDGET_SHARE
+                )
             request = Request(
                 self.endpoints[index],
                 data=payload,
@@ -582,6 +639,12 @@ class OverpassService:
                 last_error = OverpassRequestError(
                     "Overpass response payload is malformed."
                 )
+                continue
+            # An overloaded or broken instance can answer 200 with a remark
+            # instead of data; that is a failed instance, not an empty result.
+            remark = str(data.get("remark") or "")
+            if "runtime error" in remark.casefold():
+                last_error = OverpassRequestError(f"Overpass instance error: {remark}")
                 continue
             self._preferred_endpoint = index
             return data
@@ -640,3 +703,15 @@ class OverpassService:
         )
         c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
         return radius * c
+
+
+###############################################################################
+def _ring_contains(outer: list[list[float]], inner: list[list[float]]) -> bool:
+    """Ray-casting test of the first vertex of ``inner`` against ``outer``."""
+
+    x, y = inner[0]
+    inside = False
+    for (x1, y1), (x2, y2) in zip(outer, outer[1:], strict=False):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            inside = not inside
+    return inside

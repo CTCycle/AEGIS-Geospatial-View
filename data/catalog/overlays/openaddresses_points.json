@@ -32,7 +32,7 @@
     "source_protocol": "download",
     "data_format": "csv",
     "geometry_type": "Point",
-    "queryable": true,
+    "queryable": false,
     "vectorizable": false,
     "endpoint_health": "partial",
     "auth_mode": "none",

@@ -299,7 +299,7 @@ PROVIDER_SMOKE_CHECKS = (
         source_env="AEGIS_GTFS_STATIC_FEED_URL",
         request_env=(("feed_url", "AEGIS_GTFS_STATIC_FEED_URL"),),
         response_contract="dataset",
-        required_payload_keys=("stops", "routes", "summary"),
+        required_payload_keys=("features", "routes", "summary"),
     ),
     LiveCheck(
         provider_id="gtfs_realtime",
@@ -311,7 +311,7 @@ PROVIDER_SMOKE_CHECKS = (
         source_env="AEGIS_GTFS_REALTIME_FEED_URL",
         request_env=(("feed_url", "AEGIS_GTFS_REALTIME_FEED_URL"),),
         response_contract="dataset",
-        required_payload_keys=("vehicles", "alerts", "tripUpdates", "summary"),
+        required_payload_keys=("features", "alerts", "tripUpdates", "summary"),
     ),
     LiveCheck(
         provider_id="natural_earth",

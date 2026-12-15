@@ -211,7 +211,7 @@ def test_census_demographic_payload_uses_choropleth_contract() -> None:
     response = run_async_in_thread(
         CensusProvider().fetch(
             ProviderRequest(
-                capability_id="census_tigerweb_demographics",
+                capability_id="census_acs_demographic_joins",
                 bbox=(-78.0, 38.0, -77.0, 39.0),
             )
         )
@@ -319,3 +319,174 @@ def test_deduplicate_poi_features_by_name_category_and_coordinates() -> None:
 
 
 # --- test_geospatial_service_regressions.py ---
+
+
+###############################################################################
+def test_local_camera_source_keeps_zero_coordinates_and_skips_unlocated_rows(
+    tmp_path,
+) -> None:
+    import json
+
+    from server.services.geospatial.providers.local_open_data import (
+        LocalOpenDataProvider,
+    )
+
+    source = tmp_path / "dot_traffic_cameras.json"
+    source.write_text(
+        json.dumps(
+            {
+                "cameras": [
+                    {
+                        "id": "eq",
+                        "latitude": 0,
+                        "longitude": 12.5,
+                        "source": "Agency A",
+                    },
+                    {"id": "ok", "lat": 41.9, "lon": 12.5, "source": "Agency A"},
+                    {"id": "unknown", "latitude": 0, "longitude": 0},
+                    {"id": "missing", "latitude": None, "longitude": 12.5},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    provider = LocalOpenDataProvider(source_map={"dot_traffic_cameras": str(source)})
+
+    response = run_async_in_thread(
+        provider.fetch(ProviderRequest(capability_id="dot_traffic_cameras"))
+    )
+
+    coordinates = {
+        feature["id"]: feature["geometry"]["coordinates"]
+        for feature in response.payload["features"]
+    }
+    assert coordinates == {"eq": [12.5, 0.0], "ok": [12.5, 41.9]}
+    assert response.attribution == ["Agency A"]
+    assert response.warnings
+
+
+###############################################################################
+def test_local_open_data_without_a_source_is_unsupported() -> None:
+    from server.services.geospatial.providers.base import ProviderUnsupportedError
+    from server.services.geospatial.providers.local_open_data import (
+        LocalOpenDataProvider,
+    )
+
+    with pytest.raises(ProviderUnsupportedError):
+        run_async_in_thread(
+            LocalOpenDataProvider(source_map={}).fetch(
+                ProviderRequest(capability_id="tourism_webcams")
+            )
+        )
+
+
+###############################################################################
+def _overpass_service(monkeypatch, replies: dict[str, bytes]):
+    import io
+    from urllib.parse import unquote_plus
+
+    from server.services.geospatial import overpass as overpass_module
+
+    queries: list[str] = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout):
+        queries.append(unquote_plus(request.data.decode()))
+        return Reply(replies[request.full_url])
+
+    monkeypatch.setattr(overpass_module, "urlopen", fake_urlopen)
+    service = overpass_module.OverpassService(
+        base_url="https://main.test/api",
+        fallback_urls=("https://mirror.test/api",),
+        min_call_interval_s=0.05,
+    )
+    return service, queries
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    "bad_reply",
+    [
+        b"<html><body>Error: runtime error: open64 ...</body></html>",
+        b'{"elements": [], "remark": "runtime error: Query timed out"}',
+    ],
+)
+def test_overpass_broken_instance_answers_fail_over_to_the_mirror(
+    monkeypatch, bad_reply
+) -> None:
+    good = (
+        b'{"elements": [{"type": "way", "id": 7, "center": {"lat": 47.37, "lon": 8.54},'
+        b' "tags": {"amenity": "hospital", "name": "Spital"}},'
+        b' {"type": "node", "id": 7, "lat": 47.371, "lon": 8.541,'
+        b' "tags": {"amenity": "hospital", "name": "Praxis"}}]}'
+    )
+    service, queries = _overpass_service(
+        monkeypatch,
+        {"https://main.test/api": bad_reply, "https://mirror.test/api": good},
+    )
+
+    result = run_async_in_thread(
+        service.get_nearby_poi(
+            latitude=47.37, longitude=8.54, radius_m=1000, amenity_tags=["hospital"]
+        )
+    )
+
+    assert len(queries) == 2
+    assert result["source_url"] == "https://mirror.test/api"
+    # A node and a way may share a number, so the id carries the element type.
+    assert {item["id"] for item in result["items"]} == {"way/7", "node/7"}
+
+
+###############################################################################
+def test_overpass_buildings_include_relations_and_flag_the_limit(monkeypatch) -> None:
+    def square(x: float, size: float) -> list[dict[str, float]]:
+        return [
+            {"lat": 47.0, "lon": x},
+            {"lat": 47.0, "lon": x + size},
+            {"lat": 47.0 + size, "lon": x + size},
+            {"lat": 47.0 + size, "lon": x},
+            {"lat": 47.0, "lon": x},
+        ]
+
+    import json
+
+    elements = [
+        {
+            "type": "relation",
+            "id": 1,
+            "tags": {"building": "apartments"},
+            "members": [
+                {"type": "way", "role": "outer", "geometry": square(8.0, 0.01)},
+                {"type": "way", "role": "inner", "geometry": square(8.002, 0.002)},
+            ],
+        },
+        {
+            "type": "way",
+            "id": 2,
+            "tags": {"building": "house"},
+            "geometry": square(8.1, 0.001),
+        },
+    ]
+    service, queries = _overpass_service(
+        monkeypatch,
+        {"https://main.test/api": json.dumps({"elements": elements}).encode()},
+    )
+
+    result = run_async_in_thread(
+        service.get_residential_buildings(
+            latitude=47.0, longitude=8.0, radius_m=500, limit=1
+        )
+    )
+
+    assert "relation[" in queries[0]
+    assert result["truncated"] is True
+    relation = result["features"][0]
+    assert relation["id"] == "relation/1"
+    assert relation["geometry"]["type"] == "Polygon"
+    assert len(relation["geometry"]["coordinates"]) == 2

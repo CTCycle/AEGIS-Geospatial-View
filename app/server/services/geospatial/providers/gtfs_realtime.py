@@ -2,23 +2,30 @@ from __future__ import annotations
 
 from server.common.typing import is_json_object, json_array, json_object
 
+import os
 from datetime import UTC, datetime
 from typing import Any
 
+from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2
 
 from server.services.geospatial.cache import CacheLookupStatus, GeospatialCache
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderError,
+    ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
+    ProviderUnsupportedError,
 )
 from server.services.geospatial.providers.http import (
     BytesFetcher,
     call_bytes_fetcher,
     fetch_bytes_url,
 )
+
+
+FEED_URL_ENV = "AEGIS_GTFS_REALTIME_FEED_URL"
 
 
 ###############################################################################
@@ -38,7 +45,10 @@ class GTFSRealtimeProvider(GeospatialProvider):
     # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         decoded_feed = request.params.get("decoded_feed")
-        feed_url = str(request.params.get("feed_url") or "").strip()
+        # The operator's configured feed is the default when none is passed.
+        feed_url = str(
+            request.params.get("feed_url") or os.getenv(FEED_URL_ENV) or ""
+        ).strip()
         feed_bytes = request.params.get("feed_bytes")
         if is_json_object(decoded_feed):
             payload = self._normalize_decoded_feed(decoded_feed, request=request)
@@ -47,16 +57,32 @@ class GTFSRealtimeProvider(GeospatialProvider):
         elif feed_url:
             payload = await self._fetch_and_parse_feed(feed_url, request=request)
         else:
-            payload = {
-                "renderingMode": "metadata-only",
-                "status": "configuration-needed",
-                "message": "Configure a GTFS Realtime feed URL or decoded feed payload before rendering vehicles and alerts.",
-            }
+            raise ProviderUnsupportedError(
+                "No GTFS Realtime feed is configured; set "
+                f"{FEED_URL_ENV} or pass feed_url."
+            )
+        warnings = [str(item) for item in json_array(payload.get("warnings"))]
+        if (
+            payload["summary"]["vehicleCount"]
+            and not payload["vehicleRenderingAllowed"]
+        ):
+            warnings.append(
+                "The feed is older than the freshness limit; vehicle positions "
+                "were withheld."
+            )
+        has_content = bool(
+            payload["features"] or payload["alerts"] or payload["tripUpdates"]
+        )
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
             payload=payload,
             attribution=["GTFS Realtime feed publisher"],
+            result_type="features" if payload["features"] else "metadata",
+            result_status="ok" if has_content else "valid_empty",
+            stale=bool(payload.get("stale")),
+            warnings=warnings,
+            source_url=payload.get("feedUrl"),
         )
 
     # -------------------------------------------------------------------------
@@ -95,7 +121,12 @@ class GTFSRealtimeProvider(GeospatialProvider):
         self, feed_bytes: bytes, *, request: ProviderRequest | None = None
     ) -> dict[str, Any]:
         feed = gtfs_realtime_pb2.FeedMessage()
-        feed.ParseFromString(feed_bytes)
+        try:
+            feed.ParseFromString(feed_bytes)
+        except DecodeError as exc:
+            raise ProviderMalformedPayloadError(
+                "The feed is not a valid GTFS Realtime protobuf message."
+            ) from exc
         entities: list[dict[str, Any]] = []
         for entity in feed.entity:
             entities.append(
@@ -103,9 +134,7 @@ class GTFSRealtimeProvider(GeospatialProvider):
                     "id": entity.id,
                     "vehicle": self._vehicle_from_entity(entity),
                     "alert": self._alert_from_entity(entity),
-                    "tripUpdate": {"tripId": entity.trip_update.trip.trip_id}
-                    if entity.HasField("trip_update")
-                    else None,
+                    "tripUpdate": self._trip_update_from_entity(entity),
                 }
             )
         return self._normalize_decoded_feed(
@@ -148,18 +177,20 @@ class GTFSRealtimeProvider(GeospatialProvider):
             feed_timestamp,
             request=request,
         )
+        vehicle_features = [
+            feature
+            for vehicle in vehicles
+            if vehicle_rendering_allowed
+            and (feature := self._vehicle_feature(vehicle)) is not None
+        ]
         return {
             "renderingMode": "clustered-points",
-            "vehicles": [self._vehicle_feature(vehicle) for vehicle in vehicles]
-            if vehicle_rendering_allowed
-            else [],
+            "features": vehicle_features,
             "alerts": alerts,
             "tripUpdates": trip_updates,
             "summary": {
                 "vehicleCount": len(vehicles),
-                "renderedVehicleCount": len(vehicles)
-                if vehicle_rendering_allowed
-                else 0,
+                "renderedVehicleCount": len(vehicle_features),
                 "alertCount": len(alerts),
                 "tripUpdateCount": len(trip_updates),
             },
@@ -168,17 +199,32 @@ class GTFSRealtimeProvider(GeospatialProvider):
         }
 
     # -------------------------------------------------------------------------
-    def _vehicle_feature(self, vehicle: dict[str, Any]) -> dict[str, Any]:
+    def _vehicle_feature(self, vehicle: dict[str, Any]) -> dict[str, Any] | None:
         position = json_object(vehicle.get("position"))
+        latitude = position.get("latitude")
+        longitude = position.get("longitude")
+        if not isinstance(latitude, int | float) or not isinstance(
+            longitude, int | float
+        ):
+            return None
+        # float32 on the wire: 5 decimals (~1 m) drops the representation noise.
+        coordinates = [round(float(longitude), 5), round(float(latitude), 5)]
+        identifier = (
+            vehicle.get("id") or vehicle.get("vehicleId") or vehicle.get("label")
+        )
         return {
-            "id": vehicle.get("id") or vehicle.get("vehicleId") or vehicle.get("label"),
-            "tripId": vehicle.get("tripId"),
-            "routeId": vehicle.get("routeId"),
-            "latitude": position.get("latitude"),
-            "longitude": position.get("longitude"),
-            "bearing": position.get("bearing"),
-            "speed": position.get("speed"),
-            "timestamp": vehicle.get("timestamp"),
+            "type": "Feature",
+            "id": identifier,
+            "geometry": {"type": "Point", "coordinates": coordinates},
+            "properties": {
+                "kind": "vehicle",
+                "label": vehicle.get("label"),
+                "tripId": vehicle.get("tripId"),
+                "routeId": vehicle.get("routeId"),
+                "bearing": position.get("bearing"),
+                "speed": position.get("speed"),
+                "timestamp": vehicle.get("timestamp"),
+            },
         }
 
     # -------------------------------------------------------------------------
@@ -225,6 +271,7 @@ class GTFSRealtimeProvider(GeospatialProvider):
             "effect": alert.get("effect"),
             "header": alert.get("header") or alert.get("headerText"),
             "description": alert.get("description") or alert.get("descriptionText"),
+            "informedEntities": alert.get("informedEntities") or [],
             "activePeriodCount": alert.get("activePeriodCount")
             or len(alert.get("activePeriods") or []),
         }
@@ -234,18 +281,48 @@ class GTFSRealtimeProvider(GeospatialProvider):
         if not entity.HasField("vehicle"):
             return None
         vehicle = entity.vehicle
+        position: dict[str, float] = {}
+        # An absent position must not read as 0,0.
+        if vehicle.HasField("position"):
+            position = {
+                "latitude": float(vehicle.position.latitude),
+                "longitude": float(vehicle.position.longitude),
+                "bearing": float(vehicle.position.bearing),
+                "speed": float(vehicle.position.speed),
+            }
         return {
             "id": vehicle.vehicle.id,
             "label": vehicle.vehicle.label,
             "tripId": vehicle.trip.trip_id,
             "routeId": vehicle.trip.route_id,
             "timestamp": int(vehicle.timestamp),
-            "position": {
-                "latitude": float(vehicle.position.latitude),
-                "longitude": float(vehicle.position.longitude),
-                "bearing": float(vehicle.position.bearing),
-                "speed": float(vehicle.position.speed),
-            },
+            "position": position,
+        }
+
+    # -------------------------------------------------------------------------
+    def _trip_update_from_entity(self, entity: Any) -> dict[str, Any] | None:
+        if not entity.HasField("trip_update"):
+            return None
+        update = entity.trip_update
+        return {
+            "tripId": update.trip.trip_id,
+            "routeId": update.trip.route_id,
+            "delay": update.delay if update.HasField("delay") else None,
+            "stopTimeUpdates": [
+                {
+                    "stopId": item.stop_id,
+                    "stopSequence": item.stop_sequence,
+                    "arrivalDelay": item.arrival.delay
+                    if item.arrival.HasField("delay")
+                    else None,
+                    "arrivalTime": item.arrival.time or None,
+                    "departureDelay": item.departure.delay
+                    if item.departure.HasField("delay")
+                    else None,
+                    "departureTime": item.departure.time or None,
+                }
+                for item in update.stop_time_update
+            ],
         }
 
     # -------------------------------------------------------------------------
@@ -254,7 +331,34 @@ class GTFSRealtimeProvider(GeospatialProvider):
             return None
         alert = entity.alert
         return {
-            "cause": int(alert.cause),
-            "effect": int(alert.effect),
+            "cause": gtfs_realtime_pb2.Alert.Cause.Name(alert.cause),
+            "effect": gtfs_realtime_pb2.Alert.Effect.Name(alert.effect),
+            "header": _translated_text(alert.header_text),
+            "description": _translated_text(alert.description_text),
+            "informedEntities": [
+                {
+                    key: value
+                    for key, value in (
+                        ("agencyId", item.agency_id),
+                        ("routeId", item.route_id),
+                        ("stopId", item.stop_id),
+                        ("tripId", item.trip.trip_id),
+                    )
+                    if value
+                }
+                for item in alert.informed_entity
+            ],
             "activePeriodCount": len(alert.active_period),
         }
+
+
+###############################################################################
+def _translated_text(text: Any) -> str | None:
+    """First translation, preferring English, of a GTFS-RT TranslatedString."""
+
+    translations = list(text.translation)
+    preferred = next(
+        (item for item in translations if item.language.casefold().startswith("en")),
+        translations[0] if translations else None,
+    )
+    return preferred.text if preferred is not None else None

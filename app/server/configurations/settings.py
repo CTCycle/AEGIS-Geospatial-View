@@ -112,7 +112,7 @@ class OverpassSettings(RuntimeSettingsBlock):
         "https://overpass.private.coffee/api/interpreter",
     )
     user_agent: str = "AEGIS-Overpass/1.0"
-    timeout: float = Field(default=20.0, ge=1.0)
+    timeout: float = Field(default=60.0, ge=1.0)
     cache_ttl_s: float = Field(default=600.0, ge=30.0)
     min_call_interval_s: float = Field(default=0.2, ge=0.05)
     default_radius_m: float = Field(default=2500.0, ge=100.0)

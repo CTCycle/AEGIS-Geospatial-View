@@ -6,12 +6,14 @@ from server.common.typing import json_object
 import csv
 import io
 import os
+import time
 from pathlib import Path
 from typing import Any
 
 from server.common.paths import ROOT_DIR
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
+    ProviderInvalidQueryError,
     ProviderRequest,
     ProviderResponse,
     ProviderUnavailableError,
@@ -23,6 +25,7 @@ from server.services.geospatial.providers.http import (
 )
 
 MOBILITY_DATABASE_CSV_URL = "https://files.mobilitydatabase.org/feeds_v2.csv"
+STALE_CATALOG_DAYS = 14
 
 
 ###############################################################################
@@ -57,29 +60,46 @@ class MobilityDatabaseProvider(GeospatialProvider):
         rows = await self._load_rows(refresh=_is_true(request.params.get("refresh")))
         query = str(request.params.get("query") or "").strip().casefold()
         limit = _bounded_limit(request.params.get("limit"))
-        feeds = [
+        if request.bbox and request.bbox[1] > request.bbox[3]:
+            raise ProviderInvalidQueryError(
+                "bbox must be west,south,east,north with south <= north."
+            )
+        matches = [
             normalized
             for row in rows
             if (normalized := self._normalize_row(row)) is not None
             and self._matches(normalized, query=query, bbox=request.bbox)
         ]
-        feeds.sort(
+        matches.sort(
             key=lambda item: (
                 str(item.get("name") or item.get("provider") or "").casefold(),
                 str(item.get("id") or ""),
             )
         )
-        feeds = feeds[:limit]
+        feeds = matches[:limit]
+        truncated = len(matches) > len(feeds)
+        warnings: list[str] = []
+        if truncated:
+            warnings.append(
+                f"Showing {len(feeds)} of {len(matches)} matching feeds; narrow the "
+                "area or query, or raise limit (max 200)."
+            )
+        age_days = self._catalog_age_days()
+        if age_days is not None and age_days > STALE_CATALOG_DAYS:
+            warnings.append(
+                f"The cached feed catalog is {age_days:.0f} days old; pass refresh=true to update it."
+            )
+        coverage: dict[str, Any] = {"truncated": truncated}
+        if request.bbox and request.params.get("radius_m") is None:
+            coverage |= {"bbox": list(request.bbox), "spatial_scope_satisfied": True}
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
             result_type="metadata",
             result_status="ok" if feeds else "valid_empty",
-            coverage=(
-                {"bbox": list(request.bbox), "spatial_scope_satisfied": True}
-                if request.bbox and request.params.get("radius_m") is None
-                else None
-            ),
+            partial=truncated,
+            warnings=warnings,
+            coverage=coverage,
             payload={
                 "renderingMode": "metadata-only",
                 "type": "search-index",
@@ -87,6 +107,7 @@ class MobilityDatabaseProvider(GeospatialProvider):
                 "catalogUrl": self.catalog_url,
                 "feeds": feeds,
                 "feedCount": len(feeds),
+                "matchCount": len(matches),
                 "catalogRecordCount": len(rows),
             },
             attribution=["Mobility Database Catalog (CC0 metadata)"],
@@ -116,6 +137,13 @@ class MobilityDatabaseProvider(GeospatialProvider):
             ) from exc
 
     # -------------------------------------------------------------------------
+    def _catalog_age_days(self) -> float | None:
+        try:
+            return (time.time() - self.catalog_path.stat().st_mtime) / 86400
+        except OSError:
+            return None
+
+    # -------------------------------------------------------------------------
     def _normalize_row(self, row: dict[str, str]) -> dict[str, Any] | None:
         source_id = _first(row, "mdb_source_id", "id", "source_id")
         provider = _first(row, "provider", "provider_name")
@@ -143,6 +171,8 @@ class MobilityDatabaseProvider(GeospatialProvider):
                 )
             ),
         }
+        data_type = _first(row, "data_type")
+        direct_download = _first(row, "urls.direct_download", "direct_download_url")
         authentication_type = (
             _first(row, "urls.authentication_type", "authentication_type") or "0"
         )
@@ -155,26 +185,24 @@ class MobilityDatabaseProvider(GeospatialProvider):
                 row, "location.subdivision_name", "subdivision_name"
             ),
             "municipality": _first(row, "location.municipality", "municipality"),
-            "dataType": _first(row, "data_type"),
+            "dataType": data_type,
             "status": _first(row, "status") or "active",
             "isOfficial": _bool(_first(row, "is_official")),
-            "staticFeedUrl": _first(
-                row, "urls.latest", "latest", "latest.url", "urls.direct_download"
-            ),
+            # A realtime row's download URL is the realtime feed, not a schedule.
+            "staticFeedUrl": _first(row, "urls.latest", "latest", "latest.url")
+            or (direct_download if data_type == "gtfs" else None),
             "license": _first(row, "urls.license", "license", "license_url"),
             "authentication": {
                 "type": authentication_type,
                 "required": authentication_type not in {"", "0", "none", "None"},
                 "infoUrl": _first(
-                    row, "urls.authentication_info_url", "authentication_info_url"
+                    row, "urls.authentication_info", "urls.authentication_info_url"
                 ),
                 "apiKeyParameterName": _first(
                     row, "urls.api_key_parameter_name", "api_key_parameter_name"
                 ),
             },
-            "realtimeUrl": _first(
-                row, "urls.direct_download_url", "direct_download_url"
-            ),
+            "realtimeUrl": direct_download if data_type == "gtfs_rt" else None,
             "bbox": bbox,
         }
 

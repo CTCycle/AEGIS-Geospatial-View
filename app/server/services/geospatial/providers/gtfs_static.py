@@ -5,6 +5,7 @@ from server.common.typing import is_json_object
 
 import csv
 import io
+import os
 import zipfile
 from typing import Any
 
@@ -12,15 +13,19 @@ from server.services.geospatial.cache import CacheLookupStatus, GeospatialCache
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderError,
+    ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
-    ProviderUnavailableError,
+    ProviderUnsupportedError,
 )
 from server.services.geospatial.providers.http import (
     BytesFetcher,
     call_bytes_fetcher,
     fetch_bytes_url,
 )
+
+
+FEED_URL_ENV = "AEGIS_GTFS_STATIC_FEED_URL"
 
 
 ###############################################################################
@@ -40,22 +45,34 @@ class GTFSStaticProvider(GeospatialProvider):
     # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         feed_bytes = request.params.get("feed_bytes")
-        feed_url = str(request.params.get("feed_url") or "").strip()
+        # The operator's configured feed is the default when none is passed.
+        feed_url = str(
+            request.params.get("feed_url") or os.getenv(FEED_URL_ENV) or ""
+        ).strip()
         if isinstance(feed_bytes, bytes):
             payload = self._parse_feed(feed_bytes)
         elif feed_url:
             payload = await self._fetch_and_parse_feed(feed_url)
         else:
-            payload = {
-                "renderingMode": "metadata-only",
-                "status": "configuration-needed",
-                "message": "Configure a GTFS static feed URL or provide ingested feed bytes before rendering stops and routes.",
-            }
+            raise ProviderUnsupportedError(
+                f"No GTFS static feed is configured; set {FEED_URL_ENV} or pass feed_url."
+            )
+        agencies = [
+            str(agency["name"])
+            for agency in payload.get("agency", [])
+            if agency.get("name")
+        ]
+        stale = bool(payload.get("stale"))
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
             payload=payload,
-            attribution=["GTFS Static feed publisher"],
+            attribution=agencies or ["GTFS Static feed publisher"],
+            result_type="features",
+            result_status="ok" if payload["features"] else "valid_empty",
+            stale=stale,
+            warnings=list(payload.get("warnings", [])),
+            source_url=payload.get("feedUrl"),
         )
 
     # -------------------------------------------------------------------------
@@ -95,25 +112,24 @@ class GTFSStaticProvider(GeospatialProvider):
                 calendar = self._read_csv(archive, "calendar.txt")
                 shapes = self._read_csv(archive, "shapes.txt")
         except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, csv.Error) as exc:
-            raise ProviderUnavailableError(f"Invalid GTFS static feed: {exc}") from exc
+            raise ProviderMalformedPayloadError(
+                f"Invalid GTFS static feed: {exc}"
+            ) from exc
 
         shape_lines = self._shape_lines(shapes)
+        stop_features = [
+            feature for row in stops if (feature := self._stop_feature(row)) is not None
+        ]
         return {
             "renderingMode": "clustered-points",
-            "stops": [
-                self._stop_feature(row) for row in stops if self._has_stop_geometry(row)
-            ],
+            # Stops and shape lines are the map-renderable, area-filterable records.
+            "features": [*stop_features, *shape_lines],
             "routes": [self._route_feature(row) for row in routes],
-            "shapes": shape_lines,
             "agency": [self._agency_record(row) for row in agency],
             "calendar": [self._calendar_record(row) for row in calendar],
-            "shapePointCount": sum(
-                1
-                for row in shapes
-                if row.get("shape_pt_lat") and row.get("shape_pt_lon")
-            ),
             "summary": {
                 "stopCount": len(stops),
+                "locatedStopCount": len(stop_features),
                 "routeCount": len(routes),
                 "agencyCount": len(agency),
                 "calendarCount": len(calendar),
@@ -134,20 +150,25 @@ class GTFSStaticProvider(GeospatialProvider):
         return [dict(row) for row in csv.DictReader(io.StringIO(text))]
 
     # -------------------------------------------------------------------------
-    def _has_stop_geometry(self, row: dict[str, str]) -> bool:
-        return bool(row.get("stop_lat") and row.get("stop_lon"))
-
-    # -------------------------------------------------------------------------
-    def _stop_feature(self, row: dict[str, str]) -> dict[str, Any]:
+    def _stop_feature(self, row: dict[str, str]) -> dict[str, Any] | None:
+        latitude = float_or_none(row.get("stop_lat"))
+        longitude = float_or_none(row.get("stop_lon"))
+        if latitude is None or longitude is None:
+            return None
+        stop_id = row.get("stop_id") or row.get("stop_code") or row.get("stop_name")
         return {
-            "id": row.get("stop_id") or row.get("stop_code") or row.get("stop_name"),
-            "name": row.get("stop_name"),
-            "latitude": float_or_none(row.get("stop_lat")),
-            "longitude": float_or_none(row.get("stop_lon")),
-            "metadata": {
+            "type": "Feature",
+            "id": stop_id,
+            "geometry": {"type": "Point", "coordinates": [longitude, latitude]},
+            "properties": {
+                "kind": "stop",
+                "name": row.get("stop_name"),
                 "code": row.get("stop_code"),
                 "zone": row.get("zone_id"),
                 "url": row.get("stop_url"),
+                # 1 = station, 2 = entrance, 4 = boarding area; 0/empty = stop.
+                "locationType": row.get("location_type") or "0",
+                "parentStation": row.get("parent_station") or None,
             },
         }
 
@@ -220,7 +241,7 @@ class GTFSStaticProvider(GeospatialProvider):
                         "type": "LineString",
                         "coordinates": coordinates,
                     },
-                    "properties": {"shape_id": shape_id},
+                    "properties": {"kind": "shape", "shape_id": shape_id},
                 }
             )
         return features

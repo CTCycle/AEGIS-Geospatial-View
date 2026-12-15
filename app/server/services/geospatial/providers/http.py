@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import inspect
 from contextlib import contextmanager
@@ -7,7 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 from typing import Any, Generator
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -66,6 +67,8 @@ _RASTER_DIAGNOSTIC_CONTEXT: ContextVar[_RasterDiagnosticContext | None] = Contex
 
 _DEFAULT_TIMEOUT = httpx.Timeout(20.0)
 DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_REDIRECTS = 3
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _ASYNC_HTTP_CLIENT = httpx.AsyncClient(
     timeout=_DEFAULT_TIMEOUT,
     follow_redirects=False,
@@ -142,33 +145,91 @@ async def fetch_bytes_url(
     max_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
 ) -> bytes:
     try:
-        request_kwargs: dict[str, Any] = {"headers": headers or {}}
+        request_kwargs: dict[str, Any] = {}
         timeout_seconds = _REQUEST_TIMEOUT_SECONDS.get()
         if timeout_seconds is not None:
             request_kwargs["timeout"] = timeout_seconds
-        async with _ASYNC_HTTP_CLIENT.stream("GET", url, **request_kwargs) as response:
-            _raise_for_status(response)
-            content_length = response.headers.get("content-length")
-            if content_length and _valid_content_length(content_length) > max_bytes:
-                raise ProviderUnavailableError(
-                    "Provider response exceeded the configured size limit."
-                )
-            chunks: list[bytes] = []
-            total = 0
-            async for chunk in response.aiter_bytes():
-                total += len(chunk)
-                if total > max_bytes:
+        current_url = url
+        request_headers = headers or {}
+        for _ in range(MAX_REDIRECTS + 1):
+            async with _ASYNC_HTTP_CLIENT.stream(
+                "GET", current_url, headers=request_headers, **request_kwargs
+            ) as response:
+                if response.status_code in _REDIRECT_STATUSES:
+                    next_url = _redirect_target(current_url, response)
+                    # Credentials stay with the host that was asked for them.
+                    if urlsplit(next_url).netloc != urlsplit(current_url).netloc:
+                        request_headers = {}
+                    current_url = next_url
+                    continue
+                _raise_for_status(response)
+                content_length = response.headers.get("content-length")
+                if content_length and _valid_content_length(content_length) > max_bytes:
                     raise ProviderUnavailableError(
                         "Provider response exceeded the configured size limit."
                     )
-                chunks.append(chunk)
-            return b"".join(chunks)
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ProviderUnavailableError(
+                            "Provider response exceeded the configured size limit."
+                        )
+                    chunks.append(chunk)
+                return b"".join(chunks)
+        raise ProviderUnavailableError("Provider redirected too many times.")
     except ProviderError:
         raise
     except httpx.TimeoutException as exc:
         raise ProviderTimeoutError("Provider request timed out.") from exc
     except httpx.HTTPError as exc:
         raise ProviderUnavailableError("Provider request failed.") from exc
+
+
+###############################################################################
+def is_private_host(host: str) -> bool:
+    """True for loopback, private, link-local and other non-public literals."""
+
+    if host in {"localhost", "localhost.localdomain"}:
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return bool(
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+    )
+
+
+###############################################################################
+def _redirect_target(current_url: str, response: httpx.Response) -> str:
+    """Resolve and vet a redirect hop with the same rules as a direct request.
+
+    Redirects were refused to stop an upstream bouncing the server onto an
+    internal address; each hop must therefore stay on public https hosts
+    without embedded credentials.
+    """
+
+    location = response.headers.get("location")
+    if not location:
+        raise ProviderUnavailableError("Provider returned an unexpected redirect.")
+    target = urljoin(current_url, location)
+    parsed = urlsplit(target)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if (
+        parsed.scheme != "https"
+        or not host
+        or parsed.username
+        or parsed.password
+        or is_private_host(host)
+    ):
+        raise ProviderUnavailableError("Provider redirected to a disallowed address.")
+    return target
 
 
 ###############################################################################

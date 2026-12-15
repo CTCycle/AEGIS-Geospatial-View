@@ -4,8 +4,10 @@ import io
 import zipfile
 from tests.conftest import run_async_in_thread
 from server.services.geospatial.providers.base import (
+    ProviderInvalidQueryError,
+    ProviderMalformedPayloadError,
     ProviderRequest,
-    ProviderUnavailableError,
+    ProviderUnsupportedError,
 )
 from server.services.geospatial.providers.openchargemap import OpenChargeMapProvider
 from server.services.geospatial.providers.overture import OvertureProvider
@@ -158,17 +160,20 @@ def test_gtfs_static_provider_normalizes_stops_routes_and_shapes() -> None:
     )
 
     assert response.payload["renderingMode"] == "clustered-points"
-    assert response.payload["stops"][0]["name"] == "Central"
+    stop, shape = response.payload["features"]
+    assert stop["properties"]["name"] == "Central"
+    assert stop["geometry"] == {"type": "Point", "coordinates": [12.5, 41.9]}
+    assert response.result_type == "features"
     assert response.payload["routes"][0]["shortName"] == "10"
     assert response.payload["agency"][0]["name"] == "Metro Test"
     assert response.payload["calendar"][0]["days"]["monday"] is True
-    assert response.payload["shapes"][0]["geometry"]["type"] == "LineString"
+    assert shape["geometry"]["type"] == "LineString"
     assert response.payload["summary"]["shapePointCount"] == 2
 
 
 ###############################################################################
 def test_gtfs_static_provider_rejects_bad_zip() -> None:
-    with pytest.raises(ProviderUnavailableError):
+    with pytest.raises(ProviderMalformedPayloadError):
         run_async_in_thread(
             GTFSStaticProvider().fetch(
                 ProviderRequest(
@@ -211,7 +216,7 @@ def test_gtfs_realtime_provider_normalizes_decoded_feed() -> None:
     )
 
     assert response.payload["renderingMode"] == "clustered-points"
-    assert response.payload["vehicles"][0]["id"] == "v1"
+    assert response.payload["features"][0]["id"] == "v1"
     assert response.payload["summary"] == {
         "vehicleCount": 1,
         "renderedVehicleCount": 1,
@@ -251,7 +256,8 @@ def test_gtfs_realtime_provider_suppresses_stale_vehicle_rendering() -> None:
 
     assert response.payload["summary"]["vehicleCount"] == 1
     assert response.payload["summary"]["renderedVehicleCount"] == 0
-    assert response.payload["vehicles"] == []
+    assert response.payload["features"] == []
+    assert response.warnings
     assert response.payload["vehicleRenderingAllowed"] is False
 
 
@@ -407,3 +413,235 @@ def test_gtfs_static_provider_fetches_configured_feed_url() -> None:
     assert calls == ["https://agency.example/gtfs.zip"]
     assert response.payload["feedUrl"] == "https://agency.example/gtfs.zip"
     assert response.payload["summary"]["stopCount"] == 1
+
+
+###############################################################################
+def test_gtfs_static_uses_the_configured_feed_and_requires_one(monkeypatch) -> None:
+    calls: list[str] = []
+
+    async def fetcher(url: str, headers: dict[str, str] | None = None) -> bytes:
+        calls.append(url)
+        return _sample_gtfs_static_zip()
+
+    request = ProviderRequest(capability_id="gtfs_static", params={})
+    monkeypatch.delenv("AEGIS_GTFS_STATIC_FEED_URL", raising=False)
+    with pytest.raises(ProviderUnsupportedError):
+        run_async_in_thread(GTFSStaticProvider(fetcher=fetcher).fetch(request))
+
+    monkeypatch.setenv("AEGIS_GTFS_STATIC_FEED_URL", "https://agency.example/env.zip")
+    response = run_async_in_thread(GTFSStaticProvider(fetcher=fetcher).fetch(request))
+
+    assert calls == ["https://agency.example/env.zip"]
+    assert response.attribution == ["Metro Test"]
+    assert response.source_url == "https://agency.example/env.zip"
+
+
+###############################################################################
+def _realtime_feed(*, with_position: bool = True) -> bytes:
+    feed = gtfs_realtime_pb2.FeedMessage()
+    feed.header.gtfs_realtime_version = "2.0"
+    feed.header.timestamp = int(datetime.now(UTC).timestamp())
+    vehicle = feed.entity.add()
+    vehicle.id = "e1"
+    vehicle.vehicle.vehicle.id = "bus-1"
+    vehicle.vehicle.trip.route_id = "r1"
+    if with_position:
+        vehicle.vehicle.position.latitude = 41.9
+        vehicle.vehicle.position.longitude = 12.5
+    alert = feed.entity.add()
+    alert.id = "e2"
+    alert.alert.effect = gtfs_realtime_pb2.Alert.DETOUR
+    alert.alert.header_text.translation.add(text="Route detour", language="en")
+    alert.alert.informed_entity.add(route_id="r1")
+    trip = feed.entity.add()
+    trip.id = "e3"
+    trip.trip_update.trip.trip_id = "t1"
+    trip.trip_update.trip.route_id = "r1"
+    trip.trip_update.delay = 120
+    trip.trip_update.stop_time_update.add(stop_id="s1").arrival.delay = 60
+    return feed.SerializeToString()
+
+
+###############################################################################
+def test_gtfs_realtime_keeps_alert_text_route_and_delay(monkeypatch) -> None:
+    async def fetcher(url: str, headers: dict[str, str] | None = None) -> bytes:
+        return _realtime_feed()
+
+    monkeypatch.setenv("AEGIS_GTFS_REALTIME_FEED_URL", "https://agency.example/rt.pb")
+    response = run_async_in_thread(
+        GTFSRealtimeProvider(fetcher=fetcher).fetch(
+            ProviderRequest(capability_id="gtfs_realtime", params={})
+        )
+    )
+
+    payload = response.payload
+    vehicle = payload["features"][0]
+    assert vehicle["geometry"]["coordinates"] == [12.5, 41.9]
+    assert vehicle["properties"]["routeId"] == "r1"
+    assert response.result_type == "features"
+    assert payload["alerts"][0]["header"] == "Route detour"
+    assert payload["alerts"][0]["effect"] == "DETOUR"
+    assert payload["alerts"][0]["informedEntities"] == [{"routeId": "r1"}]
+    assert payload["tripUpdates"][0]["routeId"] == "r1"
+    assert payload["tripUpdates"][0]["delay"] == 120
+    assert payload["tripUpdates"][0]["stopTimeUpdates"][0]["arrivalDelay"] == 60
+
+
+###############################################################################
+def test_gtfs_realtime_skips_vehicles_without_a_position() -> None:
+    response = run_async_in_thread(
+        GTFSRealtimeProvider().fetch(
+            ProviderRequest(
+                capability_id="gtfs_realtime",
+                params={"feed_bytes": _realtime_feed(with_position=False)},
+            )
+        )
+    )
+
+    assert response.payload["features"] == []
+    assert response.payload["summary"]["vehicleCount"] == 1
+
+
+###############################################################################
+def test_gtfs_realtime_rejects_a_feed_that_is_not_protobuf() -> None:
+    with pytest.raises(ProviderMalformedPayloadError):
+        run_async_in_thread(
+            GTFSRealtimeProvider().fetch(
+                ProviderRequest(
+                    capability_id="gtfs_realtime",
+                    params={"feed_bytes": b"<html>not a feed</html>"},
+                )
+            )
+        )
+
+
+###############################################################################
+def _mobility_provider(tmp_path, rows: list[str]):
+    from server.services.geospatial.providers.mobility_database import (
+        MobilityDatabaseProvider,
+    )
+
+    header = (
+        "id,data_type,provider,urls.direct_download,urls.latest,"
+        "location.bounding_box.minimum_latitude,location.bounding_box.maximum_latitude,"
+        "location.bounding_box.minimum_longitude,location.bounding_box.maximum_longitude"
+    )
+    catalog = tmp_path / "feeds.csv"
+    catalog.write_text("\n".join([header, *rows]), encoding="utf-8")
+    return MobilityDatabaseProvider(catalog_path=catalog)
+
+
+###############################################################################
+def test_mobility_database_separates_realtime_urls_and_flags_truncation(
+    tmp_path,
+) -> None:
+    box = "41.7,42.1,12.2,12.8"
+    rows = [
+        f"mdb-1,gtfs,Roma,https://x.test/static.zip,https://m.test/latest.zip,{box}",
+        f"mdb-2,gtfs_rt,Roma,https://x.test/rt.pb,,{box}",
+        f"mdb-3,gtfs,Roma Nord,https://x.test/n.zip,,{box}",
+    ]
+    response = run_async_in_thread(
+        _mobility_provider(tmp_path, rows).fetch(
+            ProviderRequest(
+                capability_id="mobility_database_feeds",
+                bbox=(12.2, 41.7, 12.8, 42.1),
+                params={"limit": 2},
+            )
+        )
+    )
+
+    feeds = {feed["id"]: feed for feed in response.payload["feeds"]}
+    assert feeds["mdb-2"]["realtimeUrl"] == "https://x.test/rt.pb"
+    assert feeds["mdb-2"]["staticFeedUrl"] is None
+    assert feeds["mdb-1"]["staticFeedUrl"] == "https://m.test/latest.zip"
+    assert response.coverage and response.coverage["truncated"] is True
+    assert response.payload["matchCount"] == 3
+    assert response.warnings
+
+
+###############################################################################
+def test_mobility_database_rejects_an_inverted_bbox(tmp_path) -> None:
+    with pytest.raises(ProviderInvalidQueryError):
+        run_async_in_thread(
+            _mobility_provider(tmp_path, []).fetch(
+                ProviderRequest(
+                    capability_id="mobility_database_feeds",
+                    bbox=(12.8, 42.1, 12.2, 41.7),
+                )
+            )
+        )
+
+
+###############################################################################
+def _redirecting_client(monkeypatch, routes: dict[str, str | bytes]):
+    import httpx
+
+    from server.services.geospatial.providers import http as provider_http
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        target = routes[str(request.url)]
+        if isinstance(target, str):
+            return httpx.Response(307, headers={"location": target})
+        return httpx.Response(200, content=target)
+
+    monkeypatch.setattr(
+        provider_http,
+        "_ASYNC_HTTP_CLIENT",
+        httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    return provider_http, seen
+
+
+###############################################################################
+def test_fetch_bytes_follows_public_https_redirects(monkeypatch) -> None:
+    provider_http, seen = _redirecting_client(
+        monkeypatch,
+        {"https://a.test/feed": "/final.zip", "https://a.test/final.zip": b"data"},
+    )
+
+    body = run_async_in_thread(provider_http.fetch_bytes_url("https://a.test/feed"))
+
+    assert body == b"data"
+    assert seen == ["https://a.test/feed", "https://a.test/final.zip"]
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    "target",
+    [
+        "http://a.test/plain",
+        "https://127.0.0.1/admin",
+        "https://localhost/admin",
+        "https://user:pw@a.test/x",
+        "https://169.254.169.254/latest",
+    ],
+)
+def test_fetch_bytes_refuses_unsafe_redirect_targets(monkeypatch, target) -> None:
+    from server.services.geospatial.providers.base import ProviderUnavailableError
+
+    provider_http, seen = _redirecting_client(
+        monkeypatch, {"https://a.test/feed": target}
+    )
+
+    with pytest.raises(ProviderUnavailableError):
+        run_async_in_thread(provider_http.fetch_bytes_url("https://a.test/feed"))
+
+    assert seen == ["https://a.test/feed"]
+
+
+###############################################################################
+def test_fetch_bytes_stops_after_a_bounded_number_of_redirects(monkeypatch) -> None:
+    from server.services.geospatial.providers.base import ProviderUnavailableError
+
+    provider_http, seen = _redirecting_client(
+        monkeypatch, {"https://a.test/loop": "https://a.test/loop"}
+    )
+
+    with pytest.raises(ProviderUnavailableError):
+        run_async_in_thread(provider_http.fetch_bytes_url("https://a.test/loop"))
+
+    assert len(seen) == provider_http.MAX_REDIRECTS + 1

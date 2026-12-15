@@ -4,7 +4,6 @@ from server.common.typing import is_json_array, is_json_object, json_array
 
 import json
 import os
-import ipaddress
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -15,11 +14,13 @@ from server.services.geospatial.providers.base import (
     ProviderRequest,
     ProviderResponse,
     ProviderUnavailableError,
+    ProviderUnsupportedError,
 )
 from server.services.geospatial.providers.http import (
     JsonFetcher,
     call_json_fetcher,
     fetch_json_url,
+    is_private_host,
 )
 
 
@@ -45,25 +46,40 @@ class LocalOpenDataProvider:
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         source_id = self._requested_source_id(request)
         source = self.source_map.get(source_id, "").strip()
-        if source:
-            payload = await self._load_source(source, source_id=source_id)
-        else:
-            payload = {
-                "renderingMode": "metadata-only",
-                "status": "configuration-needed",
-                "message": (
-                    "Configure a trusted local open-data source for this "
-                    "capability before rendering live agency data."
-                ),
-            }
+        if not source:
+            raise ProviderUnsupportedError(
+                "No trusted local open-data source is configured for this "
+                "capability; configure one before requesting live agency data."
+            )
+        payload = await self._load_source(source, source_id=source_id)
+        features = payload.get("features")
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
             payload=payload,
-            attribution=["Local open data provider"],
-            result_type="features" if payload.get("features") else "metadata",
-            result_status="valid_empty" if payload.get("features") == [] else "ok",
+            attribution=self._attribution(features),
+            warnings=[
+                f"{payload['skippedWithoutCoordinates']} record(s) without usable "
+                "coordinates were skipped."
+            ]
+            if payload.get("skippedWithoutCoordinates")
+            else [],
+            result_type="features" if features else "metadata",
+            result_status="valid_empty" if features == [] else "ok",
         )
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _attribution(features: object) -> list[str]:
+        # The publisher is named per record; a generic label credits nobody.
+        publishers = dict.fromkeys(
+            str(properties["source"])
+            for feature in json_array(features)
+            if is_json_object(feature)
+            and is_json_object(properties := feature.get("properties"))
+            and properties.get("source")
+        )
+        return list(publishers) or ["Local open data provider"]
 
     # -------------------------------------------------------------------------
     async def _load_source(self, source: str, *, source_id: str) -> dict[str, Any]:
@@ -103,22 +119,28 @@ class LocalOpenDataProvider:
             }
         cameras = payload.get("cameras")
         if is_json_array(cameras):
+            records = [item for item in cameras if is_json_object(item)]
+            features = [
+                feature
+                for item in records
+                if (feature := self._camera_feature(item)) is not None
+            ]
             return {
                 "renderingMode": "camera-points",
                 "type": "FeatureCollection",
-                "features": [
-                    self._camera_feature(item)
-                    for item in cameras
-                    if is_json_object(item)
-                ],
+                "features": features,
                 "sourceId": source_id,
+                "skippedWithoutCoordinates": len(records) - len(features),
             }
         return payload | {"sourceId": source_id}
 
     # -------------------------------------------------------------------------
-    def _camera_feature(self, item: dict[str, Any]) -> dict[str, Any]:
-        longitude = item.get("longitude") or item.get("lon")
-        latitude = item.get("latitude") or item.get("lat")
+    def _camera_feature(self, item: dict[str, Any]) -> dict[str, Any] | None:
+        longitude = _coordinate(item, "longitude", "lon")
+        latitude = _coordinate(item, "latitude", "lat")
+        # 0,0 is the placeholder some feeds use for "position unknown".
+        if latitude is None or longitude is None or (latitude == 0 and longitude == 0):
+            return None
         return {
             "type": "Feature",
             "id": item.get("id") or item.get("camera_id") or item.get("name"),
@@ -195,7 +217,7 @@ class LocalOpenDataProvider:
                 f"Configured local source '{source_id}' must use an HTTPS URL without embedded credentials."
             )
         host = parsed.hostname.lower().rstrip(".")
-        if host not in self.allowed_hosts or _is_private_host(host):
+        if host not in self.allowed_hosts or is_private_host(host):
             raise ProviderInvalidQueryError(
                 f"Configured local source '{source_id}' is not on the trusted host allowlist."
             )
@@ -208,17 +230,16 @@ class LocalOpenDataProvider:
 
 
 ###############################################################################
-def _is_private_host(host: str) -> bool:
-    if host in {"localhost", "localhost.localdomain"}:
-        return True
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return bool(
-        address.is_private
-        or address.is_loopback
-        or address.is_link_local
-        or address.is_multicast
-        or address.is_reserved
-    )
+def _coordinate(item: dict[str, Any], *names: str) -> float | None:
+    # Zero is a valid coordinate, so presence is tested by key, not truthiness.
+    for name in names:
+        value = item.get(name)
+        if value is None or isinstance(value, bool):
+            continue
+        try:
+            number = float(value)
+        except TypeError, ValueError:
+            continue
+        if number == number and abs(number) != float("inf"):
+            return number
+    return None
