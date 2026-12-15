@@ -1025,7 +1025,7 @@ class AgentLoop:
                 "model that reasons less.",
                 category="model_capability",
             )
-        final_text = result.content.strip()
+        final_text, _ = self._sanitize_finalization_candidate(result.content)
         if final_text and self._hit_output_limit(result):
             # A reply cut off mid-text is not an answer: ask once, tools off,
             # for a complete one grounded on the completion summary.

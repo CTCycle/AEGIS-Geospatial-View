@@ -510,12 +510,17 @@ async def test_final_route_attempt_infers_execute_for_a_map_route_without_task_m
 
 ###############################################################################
 @pytest.mark.asyncio
-async def test_conversation_with_empty_answers_uses_the_reserved_answer_call() -> None:
+@pytest.mark.parametrize(
+    "unusable", ["", "<｜DSML｜ calls><｜DSML｜ invoke name='list_capabilities'>"]
+)
+async def test_conversation_with_unusable_answers_uses_the_reserved_answer_call(
+    unusable: str,
+) -> None:
     conversation = _route_call_with(
         primary_domain="conversation", task_mode="answer", capability_queries=[]
     )
     provider = FakeProvider(
-        [conversation, LLMResult(content=""), LLMResult(content="Canberra.")]
+        [conversation, LLMResult(content=unusable), LLMResult(content="Canberra.")]
     )
     outcome = await _loop(provider).run(
         AgentLoopRequest(
@@ -531,7 +536,7 @@ async def test_conversation_with_empty_answers_uses_the_reserved_answer_call() -
     assert outcome.final_text == "Canberra."
     # An empty assistant turn is not replayed to the model.
     assert all(
-        message.get("content") != ""
+        message.get("content") != unusable
         for message in provider.requests[-1]["request"].messages
         if message.get("role") == "assistant"
     )
