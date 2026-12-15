@@ -3118,3 +3118,27 @@ def test_a_single_record_shows_its_values() -> None:
         )
     )
     assert fallback == ": elevation 512 m"
+
+
+###############################################################################
+def test_feed_fallback_discloses_the_preview_limit() -> None:
+    summary = _response_summary(
+        ProviderResponse(
+            capability_id="mobility_database_feeds",
+            provider_id="mobility_database",
+            payload={"feeds": [{"id": f"mdb-{n}"} for n in range(12)]},
+            result_type="metadata",
+        )
+    )
+    fallback = AgentLoop._record_values(  # pyright: ignore[reportPrivateUsage]
+        ToolResult(
+            call_id="feeds",
+            tool_name="execute_geospatial_capability",
+            status="success",
+            summary="Feed catalog",
+            data=summary,
+            metadata=ToolExecutionMetadata(duration_ms=0),
+        )
+    )
+    assert "10 of 12 returned" in fallback
+    assert "mdb-9" in fallback and "mdb-10" not in fallback

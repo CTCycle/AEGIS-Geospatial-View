@@ -1883,10 +1883,14 @@ class AgentLoop:
     # -------------------------------------------------------------------------
     @staticmethod
     def _record_values(result: ToolResult) -> str:
-        """Measured values of a result that consists of a single record."""
+        """Feed identifiers or measurements available in the bounded preview."""
 
         data = json_object(result.data)
         records = json_array(data.get("feature_preview"))
+        if isinstance(count := data.get("feed_count"), int) and count:
+            ids = [str(ref) for row in records if (ref := json_object(row).get("id"))]
+            if ids:
+                return f": feed IDs ({len(ids)} of {count} returned) " + ", ".join(ids)
         if len(records) != 1 or data.get("feature_count") != 1:
             return ""
         units = json_object(data.get("units"))
