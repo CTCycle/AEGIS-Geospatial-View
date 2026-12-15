@@ -1574,8 +1574,16 @@ def presentation_contract(
         and is_mark_locations_operation(route.operation)
         and state.active_map_session is not None
     )
-    # A buffer must frame its footprint. Its centre must still be in view.
-    frames_buffer = route is not None and "buffer" in route.geometry_operations
+    layer_refs = _map_layer_refs(session)
+    # A buffer, or data searched within a radius, must frame its footprint. The
+    # place at its centre must still be in view.
+    frames_surroundings = (
+        route is not None and "buffer" in route.geometry_operations
+    ) or any(
+        json_object(json_object(result.data).get("query")).get("radius_m")
+        for result in state.tool_results
+        if layer_refs.intersection(result.evidence_refs)
+    )
     targets: list[ContractTarget] = []
     for ref in [] if edits_current_map else obligation.target_ids:
         match = next(
@@ -1595,11 +1603,10 @@ def presentation_contract(
                     longitude=match[1].longitude,
                     location_type=match[1].location_type,
                     bbox=match[1].bbox,
-                    frame=not (marks_shown_map or frames_buffer),
+                    frame=not (marks_shown_map or frames_surroundings),
                 )
             )
     findings: list[str] = []
-    layer_refs = _map_layer_refs(session)
     labelled = _annotated_refs(session)
     missing = [
         target

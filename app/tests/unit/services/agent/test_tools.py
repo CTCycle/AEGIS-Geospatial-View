@@ -811,6 +811,18 @@ def test_analysis_follow_up_can_investigate_a_derived_point_inside_the_area() ->
         "located derived evidence" in error
         for error in _map_plan_semantic_validator(raw_plan, state)
     )
+    # Imagery is context for the result on the same map, never the result itself.
+    state.tool_results.append(
+        state.tool_results[-1].model_copy(
+            update={
+                "data": {"result_type": "raster"},
+                "evidence_refs": ["raw-earthquakes"],
+            }
+        )
+    )
+    assert _map_plan_semantic_validator(raw_plan, state) != []
+    both = plan.model_copy(update={"actions": [*plan.actions, *raw_plan.actions]})
+    assert _map_plan_semantic_validator(both, state) == []
 
 
 ###############################################################################

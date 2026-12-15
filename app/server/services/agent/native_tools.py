@@ -1110,7 +1110,20 @@ def _map_plan_semantic_validator(
                 and result.status == "success"
                 for ref in json_array(json_object(result.data).get("parent_refs"))
             }
-            if action.evidence_ref not in derived_refs | follow_up_refs | ranked_refs:
+            # Imagery cannot be ranked or filtered; it is context for a result
+            # that the same map shows.
+            raster_refs = {
+                ref
+                for result in state.tool_results
+                if result.tool_name == "execute_geospatial_capability"
+                and json_object(result.data).get("result_type") == "raster"
+                for ref in result.evidence_refs
+            }
+            located_refs = derived_refs | follow_up_refs | ranked_refs
+            if action.evidence_ref not in located_refs and not (
+                action.evidence_ref in raster_refs
+                and any(item.evidence_ref in located_refs for item in evidence_actions)
+            ):
                 errors.append(
                     "Analysis maps must use located derived evidence or data queried at a resolved result point; for valid_empty use fit_location without an evidence layer."
                 )

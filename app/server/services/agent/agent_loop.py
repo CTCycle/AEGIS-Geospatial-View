@@ -4781,6 +4781,12 @@ class AgentLoop:
                 all(result.status == "valid_empty" for result in results)
                 and not state.capability_ids
                 and state.discovery_attempts >= max_discovery_attempts
+                # Data another source did return is still mapped and answered.
+                and not any(
+                    result.tool_name == "execute_geospatial_capability"
+                    and result.status in {"success", "partial"}
+                    for result in state.tool_results
+                )
                 and not (
                     state.goal is not None
                     and state.goal.operation == "discover_available_map_data"

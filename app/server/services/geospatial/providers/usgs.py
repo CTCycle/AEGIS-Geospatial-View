@@ -29,6 +29,9 @@ from server.services.geospatial.spatial_constraints import geodesic_distance_m
 
 EARTHQUAKE_FDSN_URL = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 EARTHQUAKE_RANGE_LIMIT = 2000
+# The service keeps the last reading of retired gauges for years; a reading older
+# than this window is history, not the current water level.
+_CURRENT_GAUGE_WINDOW = "P7D"
 # USGS parameter codes a gauge is read for, by the field that holds the value.
 _GAUGE_PARAMETERS = {"00060": "streamflow_ft3_s", "00065": "gauge_height_ft"}
 EARTHQUAKE_RANGE_MAX_DAYS = 366
@@ -215,6 +218,7 @@ class USGSProvider(GeospatialProvider):
             # Each gauge reports every parameter as its own series.
             "limit": min(limit * len(_GAUGE_PARAMETERS), 10000),
             "parameter_code": ",".join(_GAUGE_PARAMETERS),
+            "time": _CURRENT_GAUGE_WINDOW,
         }
         west, south, east, north = scope_bbox
         params["bbox"] = f"{west},{south},{east},{north}"

@@ -470,6 +470,18 @@ def test_a_landmark_must_be_framed_at_landmark_scale_not_as_its_city() -> None:
     assert any("too wide" in item for item in contract.violations(berlin_view))
     assert not contract.violations([13.37, 52.51, 13.39, 52.52])
 
+    # Data searched within a radius is framed by that radius, not by the gate.
+    nearby = _evidence("brandenburg gate", "2026-12-15T12:00:00Z")
+    layer = _markers(None)
+    layer.descriptor["evidence_ref"] = nearby.evidence_refs[0]
+    state.tool_results.append(nearby)
+    at_point = presentation_contract(state, _map(layer))
+    assert at_point is not None and at_point.view_findings(berlin_view)
+    cast(Any, nearby.data)["query"]["radius_m"] = 20_000.0
+    around = presentation_contract(state, _map(layer))
+    assert around is not None and not around.view_findings(berlin_view)
+    state.tool_results.clear()
+
     state.route = route.model_copy(update={"geometry_operations": ["buffer"]})
     buffer_contract = presentation_contract(state, _map())
     assert buffer_contract is not None

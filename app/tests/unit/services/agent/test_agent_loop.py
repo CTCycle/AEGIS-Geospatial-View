@@ -1623,6 +1623,21 @@ def test_exhausted_discovery_after_provider_failure_names_the_provider() -> None
         "The overpass provider did not respond within its execution deadline, "
         "and no alternative capability matched the request after discovery.",
     )
+    failed_source = state.tool_results[0]
+    state.tool_results.append(
+        failed_source.model_copy(update={"status": "success", "error": None})
+    )
+    # Data from another source keeps the run going so it reaches the user.
+    assert (
+        AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+            state,
+            [empty_result],
+            max_consecutive_tool_failures=3,
+            max_validation_corrections=3,
+            max_discovery_attempts=2,
+        )
+        is None
+    )
     state.tool_results = []
     assert AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
         state,

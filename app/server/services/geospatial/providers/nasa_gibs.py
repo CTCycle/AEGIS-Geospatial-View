@@ -39,6 +39,8 @@ GIBS_USER_AGENT = {"User-Agent": "AEGIS/1.0"}
 # A daily layer whose newest image is older than this has stopped publishing
 # current imagery; near-real-time products lag by about a day.
 STALE_DAILY_LAYER_DAYS = 3
+# GIBS publishes a rolling composite such as "NDVI_8Day" as a daily extent.
+_COMPOSITE_LAYER_ID = re.compile(r"_\d+Day(?:_|$)")
 PARTIAL_LATEST_DAY_NOTE = (
     "The newest published day is often only partly filled and can render mostly "
     "empty; an earlier day is more complete."
@@ -294,7 +296,11 @@ class NASAGIBSProvider(GeospatialProvider):
         """
 
         extent = (layer.time_extent or "").split(",")[-1].strip()
-        if not extent.endswith("/P1D") or not layer.default_time:
+        if (
+            not extent.endswith("/P1D")
+            or not layer.default_time
+            or _COMPOSITE_LAYER_ID.search(layer.layer_id)
+        ):
             return None
         try:
             latest = date.fromisoformat(layer.default_time[:10])

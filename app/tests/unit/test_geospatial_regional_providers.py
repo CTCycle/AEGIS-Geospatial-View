@@ -241,6 +241,8 @@ def test_usgs_provider_normalizes_live_water_gauges() -> None:
                 ]
             }
         assert "/latest-continuous/items" in url and "00060%2C00065" in url
+        # Retired gauges keep their last reading for years.
+        assert "time=P7D" in url
         return {
             "type": "FeatureCollection",
             "features": [

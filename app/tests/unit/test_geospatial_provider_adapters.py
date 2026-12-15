@@ -815,24 +815,26 @@ def test_nasa_gibs_provider_says_a_date_cannot_apply_to_a_layer_without_dates() 
 
 ###############################################################################
 @pytest.mark.parametrize(
-    ("extent", "today", "days_behind"),
+    ("layer_id", "extent", "today", "days_behind"),
     [
         # A daily layer that stopped publishing weeks ago is not current.
-        ("2026-07-16/2026-11-02/P1D", date(2026, 11, 27), 25),
+        ("VIIRS_True", "2026-07-16/2026-11-02/P1D", date(2026, 11, 27), 25),
         # Near-real-time daily lag is normal.
-        ("2026-07-16/2026-11-02/P1D", date(2026, 11, 4), None),
+        ("VIIRS_True", "2026-07-16/2026-11-02/P1D", date(2026, 11, 4), None),
         # Multi-day products are legitimately older.
-        ("2026-01-01/2026-11-02/P8D", date(2026, 11, 27), None),
+        ("VIIRS_True", "2026-01-01/2026-11-02/P8D", date(2026, 11, 27), None),
+        # A rolling composite is published daily but still lags by its period.
+        ("NDVI_8Day", "2026-07-16/2026-11-02/P1D", date(2026, 11, 16), None),
     ],
 )
 def test_nasa_gibs_undated_request_flags_a_daily_layer_that_stopped(
-    extent: str, today: date, days_behind: int | None
+    layer_id: str, extent: str, today: date, days_behind: int | None
 ) -> None:
     from server.contracts.geospatial import GeospatialProviderLayerDescriptor
 
     layer = GeospatialProviderLayerDescriptor(
         provider="gibs",
-        layer_id="VIIRS_SNPP_CorrectedReflectance_TrueColor",
+        layer_id=layer_id,
         title="VIIRS",
         rendering_mode="wmts",
         source_protocol="WMTS",
