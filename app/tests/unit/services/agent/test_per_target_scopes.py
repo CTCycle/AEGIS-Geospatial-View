@@ -470,6 +470,12 @@ def test_a_landmark_must_be_framed_at_landmark_scale_not_as_its_city() -> None:
     assert any("too wide" in item for item in contract.violations(berlin_view))
     assert not contract.violations([13.37, 52.51, 13.39, 52.52])
 
+    state.route = route.model_copy(update={"geometry_operations": ["buffer"]})
+    buffer_contract = presentation_contract(state, _map())
+    assert buffer_contract is not None
+    assert not buffer_contract.view_findings([13.31, 52.46, 13.44, 52.57])
+    assert buffer_contract.view_findings([12.0, 41.5, 13.0, 42.3])
+
 
 ###############################################################################
 def test_requested_values_must_be_labelled_not_shown_as_bare_markers() -> None:
