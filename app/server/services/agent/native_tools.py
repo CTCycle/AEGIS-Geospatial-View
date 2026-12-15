@@ -232,6 +232,10 @@ def register_agent_tools(
         else None
     )
     basemap_ids = _validated_basemap_ids(capability_registry)
+    discovery_schema = ProviderLayerDiscoveryInput.model_json_schema()
+    discovery_ids = getattr(provider_registry, "layer_discovery_ids", ())
+    if discovery_ids:
+        discovery_schema["properties"]["provider_id"]["enum"] = list(discovery_ids)
 
     registrations = (
         _registration(
@@ -289,6 +293,7 @@ def register_agent_tools(
                 "routed provider when the manifest catalog is insufficient."
             ),
             input_model=ProviderLayerDiscoveryInput,
+            parameters_json_schema=discovery_schema,
             handler=provider_layers.discover,
             domains=frozenset({CapabilityDomain.PROVIDER_DISCOVERY}),
             phases=_MODEL_PHASE,

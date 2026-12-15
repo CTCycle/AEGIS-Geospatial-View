@@ -1351,6 +1351,12 @@ def test_chat_consumes_shared_geospatial_runtime(sqlite_backend) -> None:
         is chat_runtime.agent_orchestrator.agent_turn_runner
     )
     assert chat_runtime.agent_turn_runner is not None
+    discovery = chat_runtime.agent_loop.tool_registry.get(
+        "discover_geospatial_provider_layers"
+    )
+    assert discovery is not None
+    schema = discovery.definition.parameters_json_schema
+    assert schema["properties"]["provider_id"]["enum"] == ["gibs"]
     assert {
         tool.definition.name
         for tool in chat_runtime.agent_loop.tool_registry._registered_tools.values()

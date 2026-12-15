@@ -158,6 +158,15 @@ class ProviderRegistry:
         self._providers[provider_id] = provider
 
     # -------------------------------------------------------------------------
+    @property
+    def layer_discovery_ids(self) -> list[str]:
+        return sorted(
+            key
+            for key, provider in self._providers.items()
+            if callable(getattr(provider, "list_layers", None))
+        )
+
+    # -------------------------------------------------------------------------
     def get(self, provider_id: str) -> GeospatialProvider:
         normalized = str(provider_id).strip().lower()
         if not normalized:
