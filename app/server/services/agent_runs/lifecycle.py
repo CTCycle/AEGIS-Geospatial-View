@@ -71,15 +71,6 @@ class RunLifecycleService:
         return ConversationCreateResponse(conversation_id=record.id, title=record.title)
 
     # -------------------------------------------------------------------------
-    async def create_run(
-        self,
-        conversation_id: str,
-        payload: AgentRunCreateRequest,
-    ) -> AgentRunCreateResult:
-        result, _created = await self.create_run_with_status(conversation_id, payload)
-        return result
-
-    # -------------------------------------------------------------------------
     async def create_run_with_status(
         self,
         conversation_id: str,
@@ -149,22 +140,6 @@ class RunLifecycleService:
         ), created
 
     # -------------------------------------------------------------------------
-    async def execute_run(self, run_id: str) -> ChatTurnResponse | None:
-        """Execute or observe one persisted run through the canonical worker.
-
-        Realtime connections schedule runs through ``create_run_with_status``;
-        synchronous HTTP and NDJSON transports call this method with
-        ``schedule=False``.  Both paths therefore enter the exact same
-        persisted ``AgentRunOrchestrator`` boundary and never invoke the
-        native model directly from a transport.
-        """
-
-        existing = self._tasks_by_run.get(run_id)
-        if existing is not None and not existing.done():
-            return await existing
-        return await self.run_orchestrator.execute_run(run_id)
-
-    # -------------------------------------------------------------------------
     async def acknowledge_render(
         self,
         conversation_id: str,
@@ -182,30 +157,6 @@ class RunLifecycleService:
         if result.resume_required:
             self._schedule_run_if_idle(result.run_id)
         return result
-
-    # -------------------------------------------------------------------------
-    async def run_turn(
-        self,
-        conversation_id: str,
-        payload: AgentRunCreateRequest,
-        *,
-        owner_user_id: str | None = None,
-    ) -> tuple[ChatTurnResponse | None, AgentRunCreateResult, bool]:
-        """Create/observe one run and return its canonical response if ready."""
-
-        result, created = await self.create_run_with_status(
-            conversation_id,
-            payload,
-            schedule=False,
-            owner_user_id=owner_user_id,
-        )
-        response = await self.execute_run(result.run_id)
-        if response is None:
-            response = self.read_completed_response(
-                conversation_id,
-                result.run_id,
-            )
-        return response, result, created
 
     # -------------------------------------------------------------------------
     def read_completed_response(

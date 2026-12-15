@@ -14,8 +14,6 @@ from server.repositories.database.sqlite import SQLiteRepository
 from server.repositories.schemas import Base
 from server.services.cryptography import CredentialEncryptionService
 from server.repositories.credentials import CredentialRepository
-from fastapi.testclient import TestClient
-from server.app import create_app
 from server.services.geospatial.layer_auditor import audit_all_manifests
 
 # --- test_agent_evidence_repository.py ---
@@ -203,28 +201,6 @@ def test_credentials_repository_upsert_and_lookup(sqlite_backend) -> None:
 
 
 # --- test_geospatial_api_credentials.py ---
-
-
-###############################################################################
-def create_started_client() -> TestClient:
-    client = TestClient(create_app())
-    client.__enter__()
-    return client
-
-
-###############################################################################
-def test_credential_status_uses_saved_storage_and_does_not_return_secret_values(
-    monkeypatch,
-) -> None:
-    monkeypatch.setenv("WINDY_WEBCAMS_API_KEY", "windy-secret")
-    client = create_started_client()
-
-    response = client.get("/api/geospatial/sources/windy_webcams/credential-status")
-
-    assert response.status_code == 200
-    assert response.json()["configured"] is False
-    assert "windy-secret" not in response.text
-    assert "environmentVariable" not in response.json()
 
 
 # --- test_geospatial_manifest_secret_safety.py ---

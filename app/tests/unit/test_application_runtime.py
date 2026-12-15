@@ -101,7 +101,6 @@ def test_create_app_exposes_expected_entrypoint(monkeypatch) -> None:
         f"{FASTAPI_API_PREFIX}/geospatial/tiles/{{capability_id}}/{{z}}/{{x}}/{{y}}.png"
         in route_paths
     )
-    assert f"{FASTAPI_API_PREFIX}/chat/turn" in route_paths
     assert f"{FASTAPI_API_PREFIX}/settings/runtime" in route_paths
 
 
@@ -113,7 +112,6 @@ def test_create_app_uses_only_canonical_router_composition(monkeypatch) -> None:
     route_paths = {route.path for route in created.routes}
 
     assert f"{FASTAPI_API_PREFIX}/health" in route_paths
-    assert f"{FASTAPI_API_PREFIX}/chat/turn" in route_paths
     assert f"{FASTAPI_API_PREFIX}/conversations" in route_paths
     assert (
         f"{FASTAPI_API_PREFIX}/conversations/{{conversation_id}}/realtime"
@@ -988,7 +986,8 @@ def test_public_api_exposes_native_routes_without_shadow_or_legacy_routes() -> N
         if isinstance(getattr(route, "path", None), str)
     }
 
-    assert "/api/chat/turn" in paths
+    assert "/api/conversations/{conversation_id}/realtime" in paths
+    assert "/api/chat/turn" not in paths
     assert "/api/chat/stream" not in paths
     assert "/api/chat/jobs" not in paths
     assert not any(path.startswith("/api/jobs/") for path in paths)

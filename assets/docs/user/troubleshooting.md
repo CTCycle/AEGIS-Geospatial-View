@@ -48,8 +48,6 @@ Last updated: 2026-09-09
 These limitations are intentional and remain part of the current product
 contract:
 
-- Direct `POST /api/chat/turn` keeps its existing immediate response behavior;
-  AEGIS does not provide a second headless render-ack transport for that path.
 - Antimeridian handling is provider-dependent. Providers may accept, reject, or
   interpret a bounding box crossing the antimeridian differently.
 - Weather products that provide only point or metadata sampling cannot claim an

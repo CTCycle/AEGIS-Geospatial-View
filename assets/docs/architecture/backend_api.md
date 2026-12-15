@@ -1,6 +1,6 @@
 # Backend API
 
-Last updated: 2026-11-09
+Last updated: 2026-12-15
 
 ## Mounting
 
@@ -15,17 +15,6 @@ Defined in `app/server/api/geospatial.py`:
 
 - `GET /api/geospatial/capabilities`
   Returns `GeospatialCatalogResponse`.
-- `GET /api/geospatial/layers`
-  Returns `GeospatialLayersResponse`.
-- `GET /api/geospatial/layers/{layer_id}/features`
-  Returns `GeospatialProviderPayloadResponse`. A capability that is disabled
-  for the deployment (for example a `restricted_usage_opt_in` source without
-  `AEGIS_ALLOW_RESTRICTED_SOURCES`) returns `403` with its availability reason
-  and never reaches the provider. Unconfigured but enabled sources still return
-  their metadata payload.
-- `GET /api/geospatial/layers/{layer_id}/geojson`
-  Returns raw GeoJSON `FeatureCollection` for map rendering, with the same
-  `403` rule for disabled capabilities.
 - `GET /api/geospatial/tiles/{capability_id}/{z}/{x}/{y}.png`
   Proxies manifest-backed raster tiles.
 - `GET /api/geospatial/sample/{capability_id}?lon&lat&z&time`
@@ -37,16 +26,10 @@ Defined in `app/server/api/geospatial.py`:
   small bounded in-process LRU.
 - `GET /api/geospatial/proxy/tomtom/{kind}/{z}/{x}/{y}.png`
   Proxies TomTom tiles.
-- `GET /api/geospatial/cameras`
-  Returns camera-network payloads.
-- `GET /api/geospatial/cameras.geojson`
-  Returns raw GeoJSON `FeatureCollection` for camera-point rendering.
-- `GET /api/geospatial/sources/{provider_id}/credential-status`
-  Returns `GeospatialCredentialStatusResponse`.
 - `GET /api/geospatial/providers/account-setup`
   Returns provider account-setup metadata.
 
-Geospatial credential status and provider execution use the same
+Capability availability and provider execution use the same
 `GeospatialCredentialResolver`. It reads the active encrypted SQLite credential,
 decrypts and validates it, and reports a saved but undecryptable credential as
 unconfigured or as a structured credential-resolution error. There is no
@@ -56,16 +39,6 @@ environment-variable fallback.
 
 Defined in `app/server/api/chat.py`:
 
-- `POST /api/chat/turn`
-  Executes a chat turn and returns the structured result when the run reaches a
-  terminal response within the request window. `conversation_id` is required.
-  A run that has been accepted but is still `pending`, `running`, `updating`,
-  or `awaiting_render` returns `202 AgentRunAcceptedResponse`; it is not a
-  conflict. The response includes `run_id`, `run_version`, `state`,
-  `presentation_status`, a status URL, and the realtime URL. A `409` is reserved
-  for a genuine active-run/idempotency/ownership conflict. A message that is
-  empty or longer than 12,000 characters returns `422` with a sanitized
-  validation detail (never `404`).
 - `GET /api/chat/models`
   Returns available cloud and local models.
   Optional query: `provider=deepseek`, `provider=opencode`, or
@@ -89,8 +62,8 @@ Defined in `app/server/api/chat.py`:
 
 ### Chat Turn Response
 
-`POST /api/chat/turn` returns `ChatTurnResponse` (`200`) or
-`AgentRunAcceptedResponse` (`202`).
+Chat turns run over the `/api/conversations/{conversation_id}/realtime`
+WebSocket. A finished run carries a `ChatTurnResponse`.
 
 High-level fields:
 
@@ -139,24 +112,19 @@ Supported `operation.status` values:
 - `partial`
 - `failed`
 
-An accepted active run is polled with:
+A run can also be read over HTTP:
 
 - `GET /api/conversations/{conversation_id}/runs/{run_id}`
   Returns the typed `AgentRunSnapshot`. For a terminal run, `response` contains
-  the same serialized terminal chat response that a synchronous `200` would
-  have returned. The snapshot remains the source of truth when realtime events
+  the serialized `ChatTurnResponse`. The snapshot remains the source of truth when realtime events
   arrive out of order or a websocket reconnects.
 
-`POST /api/chat/turn` returns `503` when the selected provider credentials or
-local provider configuration cannot be used. Dynamic model catalog requests
-return `400` for an unsupported provider and `502` when the upstream catalog
+Dynamic model catalog requests return `400` for an unsupported provider and `502` when the upstream catalog
 cannot be loaded. Provider request failures are normalized into safe provider,
 stage, code, HTTP-status, and retryability metadata without exposing response
 bodies or credentials.
 
-`POST /api/chat/turn` first checks that the conversation exists and returns
-`404 Conversation not found.` without invoking the orchestrator when it does
-not. Native runs start at the configured initial deadline and promote once to
+Native runs start at the configured initial deadline and promote once to
 the simple or complex profile after route validation. Traces contain bounded
 stage observations, model/tool/transition counters, context usage, recovery,
 and terminal reasons; prompts, credentials, and provider payloads are

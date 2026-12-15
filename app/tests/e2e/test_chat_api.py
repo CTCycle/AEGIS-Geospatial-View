@@ -5,6 +5,8 @@ import os
 import pytest
 from playwright.sync_api import APIRequestContext
 
+from tests.e2e.helpers.realtime_turn import run_turn
+
 
 ###############################################################################
 def _post(api_context: APIRequestContext, path: str, payload: dict):
@@ -28,12 +30,6 @@ def _create_conversation(api_context: APIRequestContext, title: str) -> str:
     conversation_id = response.json().get("conversation_id")
     assert isinstance(conversation_id, str) and conversation_id
     return conversation_id
-
-
-###############################################################################
-def _require_provider_or_skip(response) -> None:  # noqa: ANN001
-    if response.status in {400, 502, 503}:
-        pytest.skip(f"Providers unavailable for this check ({response.status}).")
 
 
 ###############################################################################
@@ -114,14 +110,9 @@ def test_chat_turn_response_contract(
     api_context: APIRequestContext,
 ) -> None:
     conversation_id = _create_conversation(api_context, "chat API contract")
-    turn_payload = {
-        "conversation_id": conversation_id,
-        "message": "show map at 41.9028, 12.4964",
-    }
-    turn_response = _post(api_context, "/api/chat/turn", turn_payload)
-    _require_provider_or_skip(turn_response)
-    assert turn_response.ok
-    turn_body = turn_response.json()
+    turn_body = run_turn(
+        api_context, conversation_id, "What are the coordinates of the Colosseum?"
+    )
     assert "assistant_message" in turn_body
     assert turn_body["conversation_id"] == conversation_id
     assert "operation" in turn_body
@@ -134,17 +125,9 @@ def test_chat_turn_coordinate_lookup_and_follow_up(
     api_context: APIRequestContext,
 ) -> None:
     conversation_id = _create_conversation(api_context, "coordinate lookup")
-    geocode_response = _post(
-        api_context,
-        "/api/chat/turn",
-        {
-            "conversation_id": conversation_id,
-            "message": "Give me the coordinates of Rome, Italy",
-        },
+    geocode_body = run_turn(
+        api_context, conversation_id, "Give me the coordinates of Rome, Italy"
     )
-    _require_provider_or_skip(geocode_response)
-    assert geocode_response.ok
-    geocode_body = geocode_response.json()
     _require_agent_or_skip(geocode_body)
     assert geocode_body.get("map_session") is None
     assistant_text = str(geocode_body.get("assistant_message") or "").lower()
@@ -155,17 +138,9 @@ def test_chat_turn_coordinate_lookup_and_follow_up(
         or "ollama" in assistant_text
     )
 
-    unsupported = _post(
-        api_context,
-        "/api/chat/turn",
-        {
-            "conversation_id": conversation_id,
-            "message": "Find the absolute best weather area in Europe",
-        },
+    unsupported_body = run_turn(
+        api_context, conversation_id, "Find the absolute best weather area in Europe"
     )
-    _require_provider_or_skip(unsupported)
-    assert unsupported.ok
-    unsupported_body = unsupported.json()
     _require_agent_or_skip(unsupported_body)
     if unsupported_body.get("operation", {}).get("kind") == "clarification":
         return

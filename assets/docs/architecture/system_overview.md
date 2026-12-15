@@ -15,9 +15,9 @@ AEGIS Geospatial View is a two-tier application:
 
 The backend exposes `/api` routes for chat turns, conversation runs,
 geospatial capabilities, and map search. The frontend consumes those routes and
-renders the chat-and-map workspace. Chat turns use `POST /api/chat/turn`; an
-accepted run can be polled by run ID and observed through the versioned
-WebSocket at `/api/conversations/{conversation_id}/realtime`. Durable run events
+renders the chat-and-map workspace. Chat turns start and stream through the
+versioned WebSocket at `/api/conversations/{conversation_id}/realtime`; run
+state can also be read by run ID. Durable run events
 are replayed by sequence after reconnect.
 
 ## Runtime Composition

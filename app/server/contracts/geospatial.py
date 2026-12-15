@@ -183,47 +183,6 @@ class ProviderAuthPolicy(BaseModel):
 
 
 ###############################################################################
-class GeospatialLayersResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    basemaps: list[dict[str, Any]] = Field(
-        default_factory=lambda: list[dict[str, Any]]()
-    )
-    overlays: list[dict[str, Any]] = Field(
-        default_factory=lambda: list[dict[str, Any]]()
-    )
-    cameras: list[dict[str, Any]] = Field(
-        default_factory=lambda: list[dict[str, Any]]()
-    )
-    transit: list[dict[str, Any]] = Field(
-        default_factory=lambda: list[dict[str, Any]]()
-    )
-
-
-###############################################################################
-class GeospatialProviderPayloadResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    status: str
-    provider: str
-    message: str | None = None
-    payload: Any = None
-    attribution: list[str] = Field(default_factory=lambda: list[str]())
-    warnings: list[str] = Field(default_factory=lambda: list[str]())
-    stale: bool = False
-    result_status: str | None = None
-    result_type: str | None = None
-    fetched_at: str | None = None
-    observation_time: str | None = None
-    coverage: dict[str, Any] | None = None
-    spatial_resolution: str | None = None
-    units: dict[str, str] = Field(default_factory=lambda: dict[str, str]())
-    source_url: str | None = None
-    partial: bool = False
-    error_code: str | None = None
-
-
-###############################################################################
 class GeospatialRasterSampleValue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -310,15 +269,6 @@ class GeospatialProviderLayersResponse(BaseModel):
     provider: str
     layers: list[GeospatialProviderLayerDescriptor]
     warnings: list[str] = Field(default_factory=lambda: list[str]())
-
-
-###############################################################################
-class GeospatialCredentialStatusResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    provider: str
-    required: bool
-    configured: bool
 
 
 ###############################################################################

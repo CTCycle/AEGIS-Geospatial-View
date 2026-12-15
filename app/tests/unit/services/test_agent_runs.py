@@ -9,7 +9,11 @@ import sqlalchemy
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from server.contracts.runs import AgentRunCreateRequest, AgentRunState
+from server.contracts.runs import (
+    AgentRunCreateRequest,
+    AgentRunCreateResult,
+    AgentRunState,
+)
 from server.contracts.events import RunEventCreate, RunEventType, RunEventVisibility
 from server.domain.agent.capability_route import (
     AgentPhase,
@@ -321,12 +325,23 @@ def test_event_repository_rejects_run_and_conversation_mismatch(
 
 
 ###############################################################################
+async def _start_run(
+    lifecycle: RunLifecycleService,
+    conversation_id: str,
+    payload: AgentRunCreateRequest,
+) -> AgentRunCreateResult:
+    result, _ = await lifecycle.create_run_with_status(conversation_id, payload)
+    return result
+
+
+###############################################################################
 def test_create_run_rejects_second_active_run(run_repositories) -> None:
     lifecycle, _, _, _ = _services(run_repositories)
     conversation = lifecycle.create_conversation(title="Rome")
 
     first = run_async_in_thread(
-        lifecycle.create_run(
+        _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Map Rome"),
         )
@@ -334,7 +349,8 @@ def test_create_run_rejects_second_active_run(run_repositories) -> None:
 
     with pytest.raises(RunConflictError):
         run_async_in_thread(
-            lifecycle.create_run(
+            _start_run(
+                lifecycle,
                 conversation.conversation_id,
                 AgentRunCreateRequest(message="Map Milan"),
             )
@@ -349,7 +365,8 @@ def test_terminal_render_failure_and_cancellation_close_pending_presentation(
     lifecycle, _, _, _ = _services(run_repositories)
     conversation = lifecycle.create_conversation(title="Render terminal state")
     run = run_async_in_thread(
-        lifecycle.create_run(
+        _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Map Rome"),
         )
@@ -379,7 +396,8 @@ def test_terminal_render_failure_and_cancellation_close_pending_presentation(
     assert "pending_response" not in failed.presentation
 
     cancelled_run = run_async_in_thread(
-        lifecycle.create_run(
+        _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Map Milan"),
         )
@@ -610,7 +628,8 @@ def test_steering_updates_same_run_and_is_idempotent(run_repositories) -> None:
     lifecycle, steering, _, _ = _services(run_repositories)
     conversation = lifecycle.create_conversation(title="Rome")
     run = run_async_in_thread(
-        lifecycle.create_run(
+        _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Map Rome"),
         )
@@ -648,7 +667,8 @@ def test_safe_steering_persists_a_v2_state_delta(run_repositories) -> None:
     lifecycle, _, publisher, _ = _services(run_repositories)
     conversation = lifecycle.create_conversation(title="Zurich")
     run = run_async_in_thread(
-        lifecycle.create_run(
+        _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Find Zurich and show weather."),
         )
@@ -703,7 +723,8 @@ def test_cancellation_is_terminal_and_blocks_later_steering(run_repositories) ->
     lifecycle, steering, publisher, _ = _services(run_repositories)
     conversation = lifecycle.create_conversation(title="Rome")
     run = run_async_in_thread(
-        lifecycle.create_run(
+        _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Map Rome"),
         )
@@ -792,7 +813,8 @@ def test_cancel_run_cancels_the_matching_in_flight_task(run_repositories) -> Non
             run_orchestrator=orchestrator,  # type: ignore[arg-type]
         )
         conversation = lifecycle.create_conversation(title="Cancel in flight")
-        run = await lifecycle.create_run(
+        run = await _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Wait for provider"),
         )
@@ -818,7 +840,8 @@ def test_render_acknowledgment_promotes_candidate_once_and_is_idempotent(
     lifecycle, _, _, _ = _services(run_repositories)
     conversation = lifecycle.create_conversation(title="Render handshake")
     run = run_async_in_thread(
-        lifecycle.create_run(
+        _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Show earthquakes in Rome"),
         )
@@ -983,7 +1006,8 @@ def test_stale_render_ack_cannot_mutate_pending_candidate(run_repositories) -> N
     lifecycle, _, _, _ = _services(run_repositories)
     conversation = lifecycle.create_conversation(title="Stale render")
     run = run_async_in_thread(
-        lifecycle.create_run(
+        _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Show Rome"),
         )
@@ -1021,7 +1045,8 @@ def test_render_deadline_starts_when_candidate_enters_awaiting_render(
     lifecycle, _, _, _ = _services(run_repositories)
     conversation = lifecycle.create_conversation(title="Render deadline")
     run = run_async_in_thread(
-        lifecycle.create_run(
+        _start_run(
+            lifecycle,
             conversation.conversation_id,
             AgentRunCreateRequest(message="Show Rome"),
         )

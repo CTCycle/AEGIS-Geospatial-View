@@ -1,6 +1,6 @@
 # Webcams
 
-Last updated: 2026-10-21
+Last updated: 2026-12-15
 
 ## Scope
 
@@ -18,14 +18,7 @@ Rules:
 - Preview image URL tokens expire and must be refreshed when loading the page.
 - Do not embed live feeds unless the provider explicitly allows embedding.
 - When embedding is disallowed or unknown, render metadata, allowed preview images, stale state, and official links only.
-- Missing credentials must surface `missing-credential` state from `/api/geospatial/cameras`.
-
-## API Contracts
-
-- `GET /api/geospatial/cameras?bbox=&provider=&camera_type=`
-- `GET /api/geospatial/sources/windy_webcams/credential-status`
-
-The current camera route returns the metadata and preview fields used by the map; there is no separate camera-detail endpoint.
+- Missing credentials must surface as an unavailable capability with its reason.
 
 ## Public Camera Templates
 

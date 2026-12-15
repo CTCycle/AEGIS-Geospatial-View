@@ -298,11 +298,10 @@ evidence derived from another place never covers the current goal.
 ### Async
 
 - FastAPI handlers are predominantly async.
-- `POST /api/chat/turn` starts or executes a conversation run. Accepted runs
-  are observed through `GET /api/conversations/{conversation_id}/runs/{run_id}`.
-- The `/api/conversations/{conversation_id}/realtime` WebSocket supports
-  session resume, run commands, steering,
+- The `/api/conversations/{conversation_id}/realtime` WebSocket starts
+  conversation runs and supports session resume, run commands, steering,
   render acknowledgments, heartbeats, and ordered durable events.
+  `GET /api/conversations/{conversation_id}/runs/{run_id}` reads run state.
 - Render continuation publishes bounded `run_suspended`, `render_observed`,
   `run_resumed`, `completion_decision`, and (when needed)
   `render_retry_exhausted` trace events. These events expose operational state

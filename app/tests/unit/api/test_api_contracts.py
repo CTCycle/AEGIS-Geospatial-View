@@ -1,5 +1,4 @@
 from __future__ import annotations
-from datetime import datetime, timezone
 from types import SimpleNamespace
 import pytest
 import sqlalchemy
@@ -8,7 +7,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from server.api.chat import get_chat_runtime, router, get_models, pull_ollama_model
 from server.app import create_app
-from server.common.paths import CHAT_TURN_ROUTE, FASTAPI_API_PREFIX
+from server.common.paths import FASTAPI_API_PREFIX
 from server.contracts.chat import (
     ChatOperationResult,
     ContextUsageResponse,
@@ -16,8 +15,7 @@ from server.contracts.chat import (
     ChatTurnResponse,
     OllamaPullRequest,
 )
-from server.contracts.runs import AgentRunCreateResult, AgentRunSnapshot, AgentRunState
-from server.services.agent_runs.exceptions import RunConflictError
+from server.contracts.runs import AgentRunState
 from server.services.agent_runs.lifecycle import RunLifecycleService
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -56,28 +54,6 @@ def _app() -> FastAPI:
     application.include_router(router, prefix="/api")
     application.dependency_overrides[get_chat_runtime] = lambda: object()
     return application
-
-
-###############################################################################
-def test_chat_turn_requires_conversation_id_over_http() -> None:
-    response = TestClient(_app()).post(
-        f"/api/chat{CHAT_TURN_ROUTE}",
-        json={"message": "Show Rome"},
-    )
-
-    assert response.status_code == 422
-    assert any(
-        error["loc"][-1] == "conversation_id" for error in response.json()["detail"]
-    )
-
-
-###############################################################################
-def test_chat_response_openapi_marks_conversation_id_required() -> None:
-    schema = _app().openapi()
-    request_schema = schema["components"]["schemas"]["ChatTurnRequest"]
-
-    assert "conversation_id" in request_schema["required"]
-    assert "/api/chat/turn" in schema["paths"]
 
 
 ###############################################################################
@@ -121,23 +97,6 @@ def test_chat_turn_request_rejects_missing_conversation_id() -> None:
 
 
 ###############################################################################
-def test_chat_turn_does_not_expose_map_commit_switch_over_http() -> None:
-    response = TestClient(_app()).post(
-        f"/api/chat{CHAT_TURN_ROUTE}",
-        json={
-            "message": "Show Rome",
-            "conversation_id": "conv-1",
-            "defer_map_commit": True,
-        },
-    )
-
-    assert response.status_code == 422
-    assert any(
-        error["loc"][-1] == "defer_map_commit" for error in response.json()["detail"]
-    )
-
-
-###############################################################################
 def test_native_turn_response_does_not_require_legacy_parser_projections() -> None:
     response = ChatTurnResponse(
         request_id="native-1",
@@ -156,116 +115,6 @@ def test_native_turn_response_does_not_require_legacy_parser_projections() -> No
 
 
 ###############################################################################
-def test_chat_turn_preflights_conversation_before_orchestrator() -> None:
-    orchestrator_called = False
-
-    ###############################################################################
-    class _ConversationRepository:
-        # -------------------------------------------------------------------------
-        def get_conversation(self, conversation_id: str) -> None:  # noqa: ARG002
-            return None
-
-    async def _run_turn(_: object) -> None:
-        nonlocal orchestrator_called
-        orchestrator_called = True
-
-    runtime = SimpleNamespace(
-        conversation_repository=_ConversationRepository(),
-        agent_orchestrator=SimpleNamespace(run_turn=_run_turn),
-    )
-    application = _app()
-    application.dependency_overrides[get_chat_runtime] = lambda: runtime
-
-    response = TestClient(application).post(
-        f"/api/chat{CHAT_TURN_ROUTE}",
-        json={"message": "Show Rome", "conversation_id": "missing"},
-    )
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Conversation not found."
-    assert orchestrator_called is False
-
-
-###############################################################################
-@pytest.mark.parametrize("route", [CHAT_TURN_ROUTE])
-def test_chat_entry_points_reject_invalid_message_with_422_not_404(route: str) -> None:
-    runtime = SimpleNamespace(
-        conversation_repository=SimpleNamespace(
-            get_conversation=lambda _conversation_id: object()
-        )
-    )
-    application = _app()
-    application.dependency_overrides[get_chat_runtime] = lambda: runtime
-    # Validation happens before any run is created.
-
-    response = TestClient(application).post(
-        f"/api/chat{route}",
-        json={"message": "x" * 12001, "conversation_id": "conv-1"},
-    )
-
-    assert response.status_code == 422
-    assert "message is too long" in response.text
-    assert "xxxx" not in response.text
-
-
-###############################################################################
-class _ChatTurnLifecycleStub(RunLifecycleService):
-    # -------------------------------------------------------------------------
-    def __init__(
-        self,
-        *,
-        response: ChatTurnResponse | None,
-        result: AgentRunCreateResult,
-        snapshot: AgentRunSnapshot | None = None,
-        conflict: RunConflictError | None = None,
-    ) -> None:
-        self._response = response
-        self._result = result
-        self._snapshot = snapshot
-        self._conflict = conflict
-        self.run_repository = SimpleNamespace(get_run=lambda _run_id: self._snapshot)
-
-    # -------------------------------------------------------------------------
-    async def run_turn(self, *args, **kwargs):  # noqa: ANN002, ANN003
-        if self._conflict is not None:
-            raise self._conflict
-        return self._response, self._result, True
-
-
-###############################################################################
-def _chat_turn_runtime() -> SimpleNamespace:
-    return SimpleNamespace(
-        conversation_repository=SimpleNamespace(
-            get_conversation=lambda _conversation_id: object()
-        )
-    )
-
-
-###############################################################################
-def _chat_turn_result(state: AgentRunState) -> AgentRunCreateResult:
-    return AgentRunCreateResult(
-        conversation_id="conv-1",
-        run_id="run-1",
-        run_version=2,
-        state=state,
-    )
-
-
-###############################################################################
-def _accepted_snapshot() -> AgentRunSnapshot:
-    return AgentRunSnapshot(
-        conversation_id="conv-1",
-        run_id="run-1",
-        original_request="Show Rome",
-        aggregated_request="Show Rome",
-        active_run_version=2,
-        state=AgentRunState.PENDING,
-        created_at=datetime.now(timezone.utc),
-        presentation_status="pending",
-    )
-
-
-###############################################################################
 def _terminal_response() -> ChatTurnResponse:
     return ChatTurnResponse(
         request_id="request-1",
@@ -280,31 +129,7 @@ def _terminal_response() -> ChatTurnResponse:
 
 
 ###############################################################################
-def _post_with_lifecycle(lifecycle: _ChatTurnLifecycleStub):
-    application = _app()
-    application.state.run_lifecycle_service = lifecycle
-    application.dependency_overrides[get_chat_runtime] = _chat_turn_runtime
-    return TestClient(application).post(
-        f"/api/chat{CHAT_TURN_ROUTE}",
-        json={"message": "Show Rome", "conversation_id": "conv-1"},
-    )
-
-
-###############################################################################
-def test_chat_turn_returns_terminal_200_response() -> None:
-    response = _post_with_lifecycle(
-        _ChatTurnLifecycleStub(
-            response=_terminal_response(),
-            result=_chat_turn_result(AgentRunState.COMPLETED),
-        )
-    )
-
-    assert response.status_code == 200
-    assert response.json()["assistant_message"] == "Evidence is ready."
-
-
-###############################################################################
-def test_chat_turn_hydrates_completed_event_as_terminal_200() -> None:
+def test_completed_event_hydrates_the_terminal_response() -> None:
     terminal = _terminal_response().model_copy(
         update={
             "context_usage": ContextUsageResponse(
@@ -319,19 +144,9 @@ def test_chat_turn_hydrates_completed_event_as_terminal_200() -> None:
     event_payload["content"] = terminal.assistant_message
     event_payload["state"] = AgentRunState.COMPLETED.value
 
-    ###############################################################################
-    class _PersistedTerminalLifecycleStub(_ChatTurnLifecycleStub):
-        # -------------------------------------------------------------------------
-        async def run_turn(self, *args, **kwargs):  # noqa: ANN002, ANN003
-            response = self.read_completed_response("conv-1", "run-1")
-            return response, self._result, True
-
-    lifecycle = _PersistedTerminalLifecycleStub(
-        response=None,
-        result=_chat_turn_result(AgentRunState.COMPLETED),
-        snapshot=_accepted_snapshot().model_copy(
-            update={"state": AgentRunState.COMPLETED}
-        ),
+    lifecycle = object.__new__(RunLifecycleService)
+    lifecycle.run_repository = SimpleNamespace(
+        get_run=lambda _run_id: SimpleNamespace(conversation_id="conv-1")
     )
     lifecycle.event_publisher = SimpleNamespace(
         latest_event=lambda _run_id, *, types, before_sequence=None: (
@@ -341,67 +156,11 @@ def test_chat_turn_hydrates_completed_event_as_terminal_200() -> None:
         )
     )
 
-    response = _post_with_lifecycle(lifecycle)
+    response = lifecycle.read_completed_response("conv-1", "run-1")
 
-    assert response.status_code == 200
-    assert response.json()["assistant_message"] == "Evidence is ready."
-
-
-###############################################################################
-def test_chat_turn_returns_accepted_202_snapshot_contract() -> None:
-    response = _post_with_lifecycle(
-        _ChatTurnLifecycleStub(
-            response=None,
-            result=_chat_turn_result(AgentRunState.PENDING),
-            snapshot=_accepted_snapshot(),
-        )
-    )
-
-    assert response.status_code == 202
-    assert response.json() == {
-        "conversation_id": "conv-1",
-        "run_id": "run-1",
-        "run_version": 2,
-        "state": "pending",
-        "presentation_status": "pending",
-        "status_url": "/api/conversations/conv-1/runs/run-1",
-        "realtime_url": "/api/conversations/conv-1/realtime",
-        "terminal": False,
-    }
-
-
-###############################################################################
-def test_chat_turn_returns_409_only_for_real_run_conflict() -> None:
-    response = _post_with_lifecycle(
-        _ChatTurnLifecycleStub(
-            response=None,
-            result=_chat_turn_result(AgentRunState.PENDING),
-            conflict=RunConflictError("An active run already exists."),
-        )
-    )
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == "An active run already exists."
-
-
-###############################################################################
-def test_chat_turn_returns_503_for_unusable_provider() -> None:
-    snapshot = _accepted_snapshot().model_copy(
-        update={
-            "state": AgentRunState.FAILED,
-            "error_message": "The selected provider is unavailable.",
-        }
-    )
-    response = _post_with_lifecycle(
-        _ChatTurnLifecycleStub(
-            response=None,
-            result=_chat_turn_result(AgentRunState.FAILED),
-            snapshot=snapshot,
-        )
-    )
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "The selected provider is unavailable."
+    assert response is not None
+    assert response.assistant_message == "Evidence is ready."
+    assert response.context_usage == terminal.context_usage
 
 
 # --- test_chat_exception_safety.py ---

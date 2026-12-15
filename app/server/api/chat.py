@@ -4,8 +4,6 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
-from fastapi.responses import JSONResponse
-from pydantic import ValidationError
 
 from server.common.paths import (
     CHAT_ATTACHMENTS_ROUTE,
@@ -15,14 +13,10 @@ from server.common.paths import (
     CHAT_OLLAMA_REFRESH_ROUTE,
     CHAT_ROUTER_PREFIX,
     CHAT_SETTINGS_ROUTE,
-    CHAT_TURN_ROUTE,
 )
 from server.contracts.chat import (
-    AgentRunAcceptedResponse,
     ChatAttachmentCreateRequest,
     ChatAttachmentResponse,
-    ChatTurnRequest,
-    ChatTurnResponse,
     ModelLibraryResponse,
     ModelSettingsResponse,
     ModelSettingsUpdateRequest,
@@ -31,20 +25,10 @@ from server.contracts.chat import (
     OllamaPullResponse,
     OllamaRefreshResponse,
 )
-from server.contracts.runs import AgentRunCreateRequest
-from server.contracts.runs import AgentRunState
 from server.services.chat.composition import ChatRuntime
 from server.services.geospatial.render_capture import RenderCaptureStore
-from server.domain.agent.trace import public_protocol_projection
 from server.services.chat.model_library import DYNAMIC_CLOUD_PROVIDERS
 from server.services.chat.settings_service import ChatSettingsValidationError
-from server.services.agent_runs.lifecycle import RunLifecycleService
-from server.services.agent_runs.exceptions import (
-    RunAccessError,
-    RunAttachmentError,
-    RunConflictError,
-    RunNotFoundError,
-)
 from server.services.llm.errors import (
     LLMConfigurationError,
     LLMProviderRequestError,
@@ -58,137 +42,6 @@ LOGGER = logging.getLogger(__name__)
 ###############################################################################
 def get_chat_runtime(request: Request) -> ChatRuntime:
     return request.app.state.chat_runtime
-
-
-###############################################################################
-def _build_run_request(payload: ChatTurnRequest) -> AgentRunCreateRequest:
-    # Reject unusable input before any run is created; the
-    # error detail omits the submitted value so an oversize message is not echoed.
-    try:
-        return AgentRunCreateRequest(
-            message=payload.message,
-            client_request_id=payload.request_id,
-            timezone=payload.timezone,
-            attachment_id=payload.attachment_id,
-            map_view=payload.map_view,
-        )
-    except ValidationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=exc.errors(
-                include_url=False, include_context=False, include_input=False
-            ),
-        ) from exc
-
-
-###############################################################################
-@router.post(
-    CHAT_TURN_ROUTE,
-    response_model=ChatTurnResponse | AgentRunAcceptedResponse,
-    response_model_exclude_none=True,
-    status_code=status.HTTP_200_OK,
-    responses={
-        status.HTTP_202_ACCEPTED: {
-            "model": AgentRunAcceptedResponse,
-            "description": "The run was accepted and is still executing.",
-        },
-        status.HTTP_409_CONFLICT: {
-            "description": "The request conflicts with an active run.",
-        },
-    },
-)
-async def chat_turn(
-    payload: ChatTurnRequest,
-    request: Request,
-    runtime: ChatRuntime = Depends(get_chat_runtime),
-) -> ChatTurnResponse | AgentRunAcceptedResponse | JSONResponse:
-    run_request = _build_run_request(payload)
-    try:
-        if (
-            runtime.conversation_repository.get_conversation(payload.conversation_id)
-            is None
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Conversation not found.",
-            )
-        lifecycle_service = getattr(request.app.state, "run_lifecycle_service", None)
-        if not isinstance(lifecycle_service, RunLifecycleService):
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="The persisted agent-run lifecycle is unavailable.",
-            )
-        response, result, _created = await lifecycle_service.run_turn(
-            payload.conversation_id,
-            run_request,
-            owner_user_id=(
-                str(getattr(request.state, "user_id")).strip()
-                if getattr(request.state, "user_id", None) is not None
-                else None
-            ),
-        )
-        if response is not None:
-            return response.model_copy(
-                update={
-                    "execution_trace": public_protocol_projection(
-                        response.execution_trace
-                    )
-                }
-            )
-        snapshot = lifecycle_service.run_repository.get_run(result.run_id)
-        if snapshot is not None and snapshot.error_message:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=snapshot.error_message,
-            )
-        if snapshot is not None and snapshot.state in {
-            AgentRunState.PENDING,
-            AgentRunState.RUNNING,
-            AgentRunState.UPDATING,
-            AgentRunState.AWAITING_RENDER,
-        }:
-            accepted = AgentRunAcceptedResponse(
-                conversation_id=snapshot.conversation_id,
-                run_id=snapshot.run_id,
-                run_version=snapshot.active_run_version,
-                state=snapshot.state,
-                presentation_status=snapshot.presentation_status,
-                status_url=(
-                    f"/api/conversations/{snapshot.conversation_id}/runs/"
-                    f"{snapshot.run_id}"
-                ),
-                realtime_url=(
-                    f"/api/conversations/{snapshot.conversation_id}/realtime"
-                ),
-            )
-            return JSONResponse(
-                status_code=status.HTTP_202_ACCEPTED,
-                content=accepted.model_dump(mode="json"),
-            )
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The agent run ended without a terminal response.",
-        )
-    except (RunNotFoundError, ValueError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc) or "Conversation not found.",
-        ) from exc
-    except RunAccessError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=str(exc),
-        ) from exc
-    except RunConflictError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
-    except RunAttachmentError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
-        ) from exc
 
 
 ###############################################################################

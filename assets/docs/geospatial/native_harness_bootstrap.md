@@ -178,7 +178,7 @@ summaries, context usage, trace, conversation state, and optional map
 candidate. Removed parser/planner/task/migration projections are not accepted
 by the response models or client parsers.
 
-`POST /api/chat/turn`, run-status polling, and realtime WebSocket commands all
+Realtime WebSocket commands and the run-status endpoint
 create or observe the same persisted `AgentRun` lifecycle. Conversation listing/search,
 recent-run summaries, and the access-checked redacted run-trace endpoint reuse
 the existing conversation, run-event, and evidence tables.

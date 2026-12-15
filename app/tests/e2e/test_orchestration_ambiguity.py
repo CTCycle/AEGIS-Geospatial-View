@@ -3,6 +3,8 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import APIRequestContext
 
+from tests.e2e.helpers.realtime_turn import run_turn
+
 
 ###############################################################################
 def _turn(api_context: APIRequestContext, message: str):
@@ -11,14 +13,7 @@ def _turn(api_context: APIRequestContext, message: str):
     )
     assert conversation_response.status == 201, conversation_response.text()
     conversation_id = conversation_response.json()["conversation_id"]
-    payload = {"conversation_id": conversation_id, "message": message}
-    response = api_context.post("/api/chat/turn", data=payload)
-    if response.status in {400, 502, 503}:
-        pytest.skip(
-            f"Provider unavailable for orchestration check ({response.status})."
-        )
-    assert response.ok, f"Expected 200, got {response.status}"
-    body = response.json()
+    body = run_turn(api_context, conversation_id, message)
     assistant = str(body.get("assistant_message") or "").lower()
     if "configured agent model" in assistant and "native agent" in assistant:
         pytest.skip(
@@ -87,4 +82,8 @@ def test_missing_key_request_clarifies_or_falls_back_consistently(
             "key" in assistant or "configure" in assistant or "alternative" in assistant
         )
         return
-    assert "traffic" in assistant or "map search" in assistant
+    assert (
+        body.get("map_session") is not None
+        or "traffic" in assistant
+        or "map search" in assistant
+    )

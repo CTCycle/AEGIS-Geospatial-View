@@ -4,12 +4,10 @@ from server.common.typing import is_json_array, is_json_object, json_array, json
 
 from collections import OrderedDict
 from collections.abc import Iterator
-from datetime import datetime
 import asyncio
 import logging
-import math
 from time import monotonic
-from typing import Any, TypeGuard
+from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from server.contracts.geospatial import (
@@ -31,10 +29,6 @@ from server.services.geospatial.providers.base import (
     ProviderAuthError,
     ProviderCircuitOpenError,
     ProviderError,
-    ProviderInvalidQueryError,
-    ProviderMalformedPayloadError,
-    ProviderRateLimitError,
-    ProviderRequest,
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
@@ -110,11 +104,6 @@ class GeospatialCapabilityNotFoundError(GeospatialApiServiceError):
 
 
 ###############################################################################
-class GeospatialCapabilityDisabledError(GeospatialApiServiceError):
-    """Raised when a manifest capability is disabled for this deployment."""
-
-
-###############################################################################
 class GeospatialInvalidRequestError(GeospatialApiServiceError):
     """Raised when query parameters cannot be parsed safely."""
 
@@ -142,160 +131,6 @@ class GeospatialUnsupportedTileError(GeospatialApiServiceError):
 ###############################################################################
 class GeospatialSampleUnavailableError(GeospatialApiServiceError):
     """Raised when a raster capability has no legend to read values from."""
-
-
-###############################################################################
-class GeospatialProviderResponseError(GeospatialApiServiceError):
-    """Raised when a provider result cannot be exposed as GeoJSON."""
-
-    # -------------------------------------------------------------------------
-    def __init__(self, message: str, *, error_code: str, status_code: int) -> None:
-        super().__init__(message)
-        self.error_code = error_code
-        self.status_code = status_code
-
-
-###############################################################################
-def normalize_geojson_feature_collection(value: Any) -> dict[str, Any]:
-    if not is_json_object(value):
-        raise GeospatialProviderResponseError(
-            "Provider returned a non-object GeoJSON payload.",
-            error_code="malformed_response",
-            status_code=502,
-        )
-    if value.get("type") == "FeatureCollection":
-        features = value.get("features")
-    elif value.get("type") == "Feature":
-        features = [value]
-    else:
-        features = value.get("features")
-    if not is_json_array(features):
-        raise GeospatialProviderResponseError(
-            "Provider returned a GeoJSON payload without a features array.",
-            error_code="malformed_response",
-            status_code=502,
-        )
-    return {
-        "type": "FeatureCollection",
-        "features": [_normalize_geojson_feature(item) for item in json_array(features)],
-    }
-
-
-###############################################################################
-def _normalize_geojson_feature(value: Any) -> dict[str, Any]:
-    if not is_json_object(value):
-        raise GeospatialProviderResponseError(
-            "Provider returned a non-object feature.",
-            error_code="malformed_response",
-            status_code=502,
-        )
-    if value.get("type") == "Feature":
-        geometry = value.get("geometry")
-        if is_json_object(geometry) and _valid_geojson_geometry(geometry):
-            return dict(value)
-        raise GeospatialProviderResponseError(
-            "Provider returned a feature with invalid geometry.",
-            error_code="malformed_response",
-            status_code=502,
-        )
-    latitude = value.get("latitude")
-    longitude = value.get("longitude")
-    if not _valid_latitude(latitude) or not _valid_longitude(longitude):
-        raise GeospatialProviderResponseError(
-            "Provider feature is missing GeoJSON geometry or numeric coordinates.",
-            error_code="malformed_response",
-            status_code=502,
-        )
-    properties = dict(value)
-    properties.pop("id", None)
-    properties.pop("latitude", None)
-    properties.pop("longitude", None)
-    properties.pop("geometry", None)
-    properties.pop("type", None)
-    return {
-        "type": "Feature",
-        **({"id": value["id"]} if value.get("id") is not None else {}),
-        "geometry": {
-            "type": "Point",
-            "coordinates": [float(longitude), float(latitude)],
-        },
-        "properties": properties,
-    }
-
-
-###############################################################################
-def _valid_latitude(value: object) -> TypeGuard[int | float]:
-    return (
-        isinstance(value, int | float)
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
-        and -90.0 <= float(value) <= 90.0
-    )
-
-
-###############################################################################
-def _valid_longitude(value: object) -> TypeGuard[int | float]:
-    return (
-        isinstance(value, int | float)
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
-        and -180.0 <= float(value) <= 180.0
-    )
-
-
-###############################################################################
-def _valid_geojson_geometry(value: dict[str, Any]) -> bool:
-    geometry_type = value.get("type")
-    if geometry_type == "GeometryCollection":
-        geometries = value.get("geometries")
-        return is_json_array(geometries) and all(
-            is_json_object(item) and _valid_geojson_geometry(item)
-            for item in geometries
-        )
-    if geometry_type not in {
-        "Point",
-        "MultiPoint",
-        "LineString",
-        "MultiLineString",
-        "Polygon",
-        "MultiPolygon",
-    }:
-        return False
-    return _valid_coordinate_array(value.get("coordinates"))
-
-
-###############################################################################
-def _valid_coordinate_array(value: object) -> bool:
-    if not is_json_array(value) or not value:
-        return False
-    if all(
-        isinstance(item, int | float) and not isinstance(item, bool) for item in value
-    ):
-        return (
-            len(value) >= 2 and _valid_longitude(value[0]) and _valid_latitude(value[1])
-        )
-    return all(_valid_coordinate_array(item) for item in value)
-
-
-###############################################################################
-def _provider_response_error(
-    payload: dict[str, Any],
-) -> GeospatialProviderResponseError:
-    error_code = str(payload.get("error_code") or "provider_unavailable")
-    error_status = {
-        "auth_required": 401,
-        "rate_limited": 429,
-        "invalid_query": 400,
-        "malformed_response": 502,
-        "provider_unavailable": 502,
-    }
-    if error_code not in error_status:
-        error_code = "provider_unavailable"
-    return GeospatialProviderResponseError(
-        str(payload.get("message") or "Provider did not return a renderable response."),
-        error_code=error_code,
-        status_code=error_status[error_code],
-    )
 
 
 ###############################################################################
@@ -333,16 +168,6 @@ class GeospatialApiService:
         return self.catalog_service.list_catalog()
 
     # -------------------------------------------------------------------------
-    def list_layers(self) -> dict[str, list[dict[str, Any]]]:
-        catalog = self.catalog_service.list_catalog()
-        return {
-            "basemaps": catalog["basemaps"],
-            "overlays": catalog["overlays"],
-            "cameras": catalog.get("cameras", []),
-            "transit": catalog.get("transit", []),
-        }
-
-    # -------------------------------------------------------------------------
     async def list_provider_layers(
         self,
         provider_id: str,
@@ -368,64 +193,6 @@ class GeospatialApiService:
         ) as exc:
             raise GeospatialTileRequestError(str(exc)) from exc
         return GeospatialProviderLayersResponse(provider=provider_id, layers=layers)
-
-    # -------------------------------------------------------------------------
-    async def get_layer_features(
-        self,
-        layer_id: str,
-        *,
-        bbox: str | None,
-        zoom: int | None,
-        time: str | None,
-        live: bool,
-        incidents: bool,
-    ) -> dict[str, Any]:
-        manifest = self._manifest_by_id(layer_id)
-        if not self.runtime_registry.is_enabled(layer_id):
-            raise GeospatialCapabilityDisabledError(
-                self.runtime_registry.availability_reason(layer_id)
-                or "Capability is disabled."
-            )
-        provider_id = str(manifest.get("provider") or "")
-        params: dict[str, Any] = {}
-        metadata = json_object(manifest.get("metadata"))
-        if metadata:
-            params["metadata"] = metadata
-        if live:
-            params["live"] = True
-        if incidents:
-            params["incidents"] = True
-        request = ProviderRequest(
-            capability_id=layer_id,
-            bbox=self._parse_bbox(bbox),
-            zoom=zoom,
-            time=self._parse_time(time),
-            params=params,
-        )
-        return await self._fetch_provider_payload(provider_id, request)
-
-    # -------------------------------------------------------------------------
-    async def get_layer_geojson(
-        self,
-        layer_id: str,
-        *,
-        bbox: str | None,
-        zoom: int | None,
-        time: str | None,
-        live: bool,
-        incidents: bool,
-    ) -> dict[str, Any]:
-        payload = await self.get_layer_features(
-            layer_id,
-            bbox=bbox,
-            zoom=zoom,
-            time=time,
-            live=live,
-            incidents=incidents,
-        )
-        if payload.get("status") != "ok":
-            raise _provider_response_error(payload)
-        return normalize_geojson_feature_collection(payload.get("payload"))
 
     # -------------------------------------------------------------------------
     async def fetch_tomtom_tile(self, kind: str, z: int, x: int, y: int) -> bytes:
@@ -635,51 +402,6 @@ class GeospatialApiService:
         if isinstance(max_zoom, int | float) and not isinstance(max_zoom, bool):
             return max(0, min(int(max_zoom), MAX_TILE_ZOOM))
         return MAX_TILE_ZOOM
-
-    # -------------------------------------------------------------------------
-    async def list_cameras(
-        self,
-        *,
-        bbox: str | None,
-        provider: str | None,
-        camera_type: str | None,
-    ) -> dict[str, Any]:
-        provider_id = provider or "windy_webcams"
-        request = ProviderRequest(
-            capability_id=provider_id,
-            bbox=self._parse_bbox(bbox),
-            params={
-                "live": True,
-                **({"camera_type": camera_type} if camera_type else {}),
-            },
-        )
-        return await self._fetch_provider_payload(provider_id, request)
-
-    # -------------------------------------------------------------------------
-    async def list_cameras_geojson(
-        self,
-        *,
-        bbox: str | None,
-        provider: str | None,
-        camera_type: str | None,
-    ) -> dict[str, Any]:
-        payload = await self.list_cameras(
-            bbox=bbox,
-            provider=provider,
-            camera_type=camera_type,
-        )
-        if payload.get("status") != "ok":
-            raise _provider_response_error(payload)
-        return normalize_geojson_feature_collection(payload.get("payload"))
-
-    # -------------------------------------------------------------------------
-    def get_credential_status(self, provider_id: str) -> dict[str, Any]:
-        configured = self.credential_resolver.is_configured(provider_id)
-        return {
-            "provider": provider_id,
-            "required": self._provider_requires_credentials(provider_id),
-            "configured": configured,
-        }
 
     # -------------------------------------------------------------------------
     def list_provider_account_setup(self) -> dict[str, list[dict[str, Any]]]:
@@ -979,130 +701,6 @@ class GeospatialApiService:
                 "",
             )
         )
-
-    # -------------------------------------------------------------------------
-    async def _fetch_provider_payload(
-        self, provider_id: str, request: ProviderRequest
-    ) -> dict[str, Any]:
-        try:
-            response = await self.provider_registry.fetch(provider_id, request)
-        except ProviderAuthError as exc:
-            return {
-                "status": "missing-credential",
-                "provider": provider_id,
-                "message": str(exc),
-                "error_code": "auth_required",
-            }
-        except ProviderRateLimitError as exc:
-            return {
-                "status": "rate-limited",
-                "provider": provider_id,
-                "message": str(exc),
-                "error_code": "rate_limited",
-            }
-        except ProviderInvalidQueryError as exc:
-            return {
-                "status": "invalid-query",
-                "provider": provider_id,
-                "message": str(exc),
-                "error_code": "invalid_query",
-            }
-        except ProviderMalformedPayloadError as exc:
-            return {
-                "status": "malformed-response",
-                "provider": provider_id,
-                "message": str(exc),
-                "error_code": "malformed_response",
-            }
-        except (
-            ProviderNotRegisteredError,
-            ProviderUnavailableError,
-            ProviderTimeoutError,
-            ProviderCircuitOpenError,
-            ProviderError,
-        ) as exc:
-            return {
-                "status": "unavailable",
-                "provider": provider_id,
-                "message": str(exc),
-                "error_code": "provider_unavailable",
-            }
-        fetched_at = getattr(response, "fetched_at", None)
-        if not isinstance(fetched_at, datetime):
-            fetched_at = datetime.now().astimezone()
-        units_value = getattr(response, "units", {})
-        units = units_value if is_json_object(units_value) else {}
-        return {
-            "status": "ok",
-            "provider": provider_id,
-            "payload": getattr(response, "payload", None),
-            "attribution": list(getattr(response, "attribution", [])),
-            "warnings": list(getattr(response, "warnings", [])),
-            "stale": bool(getattr(response, "stale", False)),
-            "result_status": getattr(response, "result_status", "ok"),
-            "result_type": getattr(response, "result_type", "unknown"),
-            "fetched_at": fetched_at.isoformat(),
-            "observation_time": getattr(response, "observation_time", None),
-            "coverage": getattr(response, "coverage", None),
-            "spatial_resolution": getattr(response, "spatial_resolution", None),
-            "units": dict(units),
-            "source_url": getattr(response, "source_url", None),
-            "partial": bool(getattr(response, "partial", False)),
-        }
-
-    # -------------------------------------------------------------------------
-    def _parse_bbox(
-        self, value: str | None
-    ) -> tuple[float, float, float, float] | None:
-        if not value:
-            return None
-        try:
-            parts = [float(part.strip()) for part in value.split(",")]
-        except ValueError as exc:
-            raise GeospatialInvalidRequestError(
-                "bbox must be four comma-separated numbers."
-            ) from exc
-        if len(parts) != 4:
-            raise GeospatialInvalidRequestError(
-                "bbox must be four comma-separated numbers."
-            )
-        min_lon, min_lat, max_lon, max_lat = parts
-        if not all(math.isfinite(value) for value in parts):
-            raise GeospatialInvalidRequestError("bbox must contain finite numbers.")
-        if (
-            not _valid_longitude(min_lon)
-            or not _valid_longitude(max_lon)
-            or not _valid_latitude(min_lat)
-            or not _valid_latitude(max_lat)
-        ):
-            raise GeospatialInvalidRequestError(
-                "bbox coordinates are outside supported geographic ranges."
-            )
-        if min_lon > max_lon or min_lat > max_lat:
-            raise GeospatialInvalidRequestError(
-                "bbox must be ordered west,south,east,north."
-            )
-        return min_lon, min_lat, max_lon, max_lat
-
-    # -------------------------------------------------------------------------
-    def _parse_time(self, value: str | None) -> datetime | None:
-        if not value:
-            return None
-        try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise GeospatialInvalidRequestError("time must be ISO-8601.") from exc
-
-    # -------------------------------------------------------------------------
-    def _provider_requires_credentials(self, provider_id: str) -> bool:
-        for item in self._iter_manifest_payloads_for_account_setup():
-            auth = json_object(item.get("auth"))
-            manifest_provider = str(item.get("provider") or item.get("id") or "")
-            access_id = str(auth.get("accessPageProviderId") or "")
-            provider_key = str(auth.get("providerKey") or "")
-            if provider_id in {manifest_provider, access_id, provider_key}:
-                return bool(auth.get("required"))
-        return False
 
     # -------------------------------------------------------------------------
     def _iter_manifest_payloads_for_account_setup(self) -> Iterator[dict[str, Any]]:
