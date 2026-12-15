@@ -1740,6 +1740,9 @@ def _normalize_text_only_coordinate_route(
         return route, None
 
     message_terms = _affirmative_terms(user_message)
+    # Coordinates can be the inputs to a measurement, not its requested output.
+    if message_terms.intersection({"distance", "bearing", "extent", "area"}):
+        return route, None
     query_terms = {
         term
         for query in route.capability_queries

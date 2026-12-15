@@ -1677,6 +1677,7 @@ async def test_measurement_tool_computes_geodesic_distance_and_country() -> None
     assert 875 < pair["distance_km"] < 881
     assert pair["bearing_compass"] == "NE"
     assert "Paris, France to Berlin, Germany" in distance.summary
+    assert "initial bearing 58.2° (NE)" in distance.summary
 
     countries = await handler.measure(
         MeasureGeospatialInput(

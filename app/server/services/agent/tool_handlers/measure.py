@@ -62,7 +62,8 @@ class MeasureToolHandler:
             first = measurements[0]
             summary = (
                 f"Geodesic distance from {first['from_label']} to {first['to_label']}: "
-                f"{first['distance_km']} km ({first['distance_mi']} mi)."
+                f"{first['distance_km']} km ({first['distance_mi']} mi), "
+                f"initial bearing {first['initial_bearing_deg']}° ({first['bearing_compass']})."
                 if len(measurements) == 1
                 else f"Computed {len(measurements)} pairwise geodesic distances."
             )

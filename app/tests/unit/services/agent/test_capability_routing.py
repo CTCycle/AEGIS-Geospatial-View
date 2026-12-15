@@ -1944,6 +1944,23 @@ def test_router_keeps_text_only_coordinate_lookup_free_of_provider_data() -> Non
 
 
 ###############################################################################
+def test_coordinate_inputs_preserve_geodesic_measurement_route() -> None:
+    decision = _router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.SPATIAL_ANALYSIS,
+            secondary_domains=[],
+            presentation="text",
+            operation="distance",
+            capability_queries=[],
+        ),
+        user_message="Measure distance and bearing between coordinates 48.86, 2.35 and 52.52, 13.4.",
+        active_state=_state(),
+    )
+    assert decision.route.primary_domain is CapabilityDomain.SPATIAL_ANALYSIS
+    assert decision.route.operation == "distance"
+
+
+###############################################################################
 def test_router_normalizes_saved_evidence_inspection_without_provider_lookup() -> None:
     state = _state()
     state.evidence_refs = ["evidence-previous"]
