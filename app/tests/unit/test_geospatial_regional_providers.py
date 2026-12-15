@@ -1058,81 +1058,64 @@ def test_eurostat_provider_describes_nuts_ingestion_payload() -> None:
 
 
 ###############################################################################
-def test_soilgrids_provider_builds_default_wcs_descriptors() -> None:
+@pytest.mark.parametrize(
+    ("params", "prop", "depth", "quantile", "raw", "unit"),
+    [
+        ({}, "phh2o", "0-5cm", "mean", 71, "pH"),
+        ({"property": "ocs"}, "ocs", "0-30cm", "mean", 150, "kg/m2"),
+        (
+            {"property": "clay", "depth": "30-60cm", "quantile": "Q0.95"},
+            "clay",
+            "30-60cm",
+            "Q0.95",
+            320,
+            "%",
+        ),
+    ],
+)
+def test_soilgrids_samples_bbox_center(
+    params: dict[str, str], prop: str, depth: str, quantile: str, raw: int, unit: str
+) -> None:
+    async def fetcher(url: str, _headers: dict[str, str] | None = None) -> object:
+        assert parse_qs(urlsplit(url).query) == {
+            "lat": ["47.400000"],
+            "lon": ["8.550000"],
+            "property": [prop],
+            "depth": [depth],
+            "value": [quantile],
+        }
+        return {
+            "properties": {
+                "layers": [
+                    {
+                        "name": prop,
+                        "unit_measure": {"d_factor": 10, "target_units": unit},
+                        "depths": [{"label": depth, "values": {quantile: raw}}],
+                    }
+                ]
+            }
+        }
+
     response = asyncio.run(
-        SoilGridsProvider().fetch(
-            ProviderRequest(capability_id="soilgrids_soil_properties")
+        SoilGridsProvider(fetcher=fetcher).fetch(
+            ProviderRequest(
+                capability_id="soilgrids_soil_properties",
+                bbox=(8.50, 47.35, 8.60, 47.45),
+                params=params,
+            )
         )
     )
-
-    assert response.provider_id == "soilgrids"
-    assert response.payload["property"] == "phh2o"
-    assert response.payload["depth"] == "0-5cm"
-    assert response.payload["quantile"] == "mean"
-    assert response.payload["coverageId"] == "phh2o_0-5cm_mean"
-    assert response.payload["renderingMode"] == "metadata-only"
-    assert "SERVICE=WCS" in response.payload["wcsCapabilitiesUrl"]
-    assert "REQUEST=DescribeCoverage" in response.payload["describeCoverageUrl"]
-    assert response.payload["coverageDownloadUrl"] is None
+    assert response.payload["value"] == raw / 10
+    assert response.payload["unit"] == unit
     assert response.payload["spatialResolution"] == "250 m"
 
 
 ###############################################################################
-def test_soilgrids_provider_builds_bounded_geotiff_coverage_url() -> None:
-    response = asyncio.run(
-        SoilGridsProvider().fetch(
-            ProviderRequest(
-                capability_id="soilgrids_soil_properties",
-                bbox=(8.50, 47.35, 8.60, 47.45),
-                params={
-                    "property": "clay",
-                    "depth": "30-60cm",
-                    "quantile": "Q0.95",
-                },
-            )
-        )
-    )
-
-    assert response.payload["coverageId"] == "clay_30-60cm_Q0.95"
-    assert response.payload["propertyLabel"] == "Clay"
-    assert response.payload["mappedUnit"] == "g/kg"
-    assert response.payload["conversionFactor"] == 10
-    coverage_url = response.payload["coverageDownloadUrl"]
-    assert coverage_url is not None
-    assert "REQUEST=GetCoverage" in coverage_url
-    assert "COVERAGEID=clay_30-60cm_Q0.95" in coverage_url
-    assert "FORMAT=GEOTIFF_INT16" in coverage_url
-    assert "SUBSETTINGCRS=" in coverage_url
-    assert coverage_url.count("SUBSET=") == 2
-
-
-###############################################################################
-def test_soilgrids_provider_handles_organic_carbon_stock_depth_constraints() -> None:
-    response = asyncio.run(
-        SoilGridsProvider().fetch(
-            ProviderRequest(
-                capability_id="soilgrids_soil_properties",
-                params={"property": "ocs", "depth": "0-30cm", "quantile": "mean"},
-            )
-        )
-    )
-
-    assert response.payload["coverageId"] == "ocs_0-30cm_mean"
-    assert response.payload["availableDepths"] == ["0-30cm"]
-    assert response.payload["availableQuantiles"] == ["mean"]
-
-
-###############################################################################
-def test_soilgrids_provider_rejects_unknown_property() -> None:
-    with pytest.raises(
-        ProviderUnavailableError, match="Unsupported SoilGrids property"
-    ):
+def test_soilgrids_requires_a_sampling_location() -> None:
+    with pytest.raises(ProviderInvalidQueryError, match="latitude/longitude or bbox"):
         asyncio.run(
             SoilGridsProvider().fetch(
-                ProviderRequest(
-                    capability_id="soilgrids_soil_properties",
-                    params={"property": "not-a-soil-property"},
-                )
+                ProviderRequest(capability_id="soilgrids_soil_properties")
             )
         )
 
