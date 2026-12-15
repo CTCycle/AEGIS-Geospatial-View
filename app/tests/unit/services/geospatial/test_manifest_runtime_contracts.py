@@ -1429,7 +1429,7 @@ def test_airport_and_attraction_requests_reach_a_live_source_not_an_ingestion_da
     assert "overpass_poi_amenities" in attractions
     assert {
         "capability_id": "ourairports_airports",
-        "reason": "Available only through dataset ingestion; it cannot be queried live.",
+        "reason": "Available only as a bulk download; it cannot be queried live.",
     } in registry.unavailable_matches({**constraints, "queries": ["airports"]}, runtime)
 
 

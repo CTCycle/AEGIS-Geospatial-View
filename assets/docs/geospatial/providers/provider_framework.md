@@ -95,4 +95,4 @@ These methods return normalized provider layer descriptors. NASA GIBS parses WMS
 
 ## Dataset Processing Boundary
 
-Downloaded datasets are processed by `app/server/services/geospatial/ingestion.py`. The default runtime handles CSV point data and GeoJSON feature collections. Heavy GIS formats remain optional.
+The app does not download or normalize bulk datasets. See [dataset sources](../ingestion/dataset_ingestion.md).

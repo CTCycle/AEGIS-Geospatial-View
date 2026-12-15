@@ -12,8 +12,6 @@ Provider health is evaluated independently of catalog declaration. A timeout,
 rate limit, malformed payload, or unavailable upstream is reported as a warning
 or unavailable source; it is never promoted to a successful empty POI layer.
 
-Run `python -m server.services.geospatial.poi_benchmark --baseline <provider-payload.json> --candidate <overture-or-overpass-payload.json> --output assets/QA/poi_parity_report.json` against captured representative-location payloads. The command returns success only when all configured parity thresholds pass.
-
 ## Public Sources
 
 ### OpenStreetMap And Overpass

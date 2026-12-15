@@ -120,7 +120,7 @@ conversation-scoped `agent_evidence` store rather than model messages.
 #### Ingestion And Validation
 
 - `geospatial/ingestion/dataset_ingestion.md`
-  Dataset-ingestion manifest contract and execution pipeline.
+  Bulk-download dataset manifests and how they reach the app.
 - `geospatial/ingestion/validation.md`
   Manifest audit, backend, frontend, browser, CI, and live-provider validation workflow.
 

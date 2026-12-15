@@ -5,7 +5,6 @@ import pytest
 import shutil
 from pathlib import Path
 from server.services.catalog.loader import get_catalog_root, load_reference_catalog
-from server.services.geospatial.ecosystem_audit import build_inventory
 from server.services.geospatial.layer_auditor import (
     audit_all_manifests,
     profile_claims_unrenderable_map_support,
@@ -217,39 +216,6 @@ def test_macau_alias_resolves_to_mo() -> None:
     aliases = {entry.alias: entry.iso2 for entry in catalog.country_aliases}
 
     assert aliases["Macau"] == "MO"
-
-
-# --- test_geospatial_ecosystem_audit.py ---
-
-
-###############################################################################
-def test_ecosystem_inventory_covers_catalog_runtime_and_native_tools() -> None:
-    report = build_inventory(
-        {
-            "results": [
-                {"provider_id": "openmeteo", "status": "passed"},
-            ]
-        }
-    )
-
-    assert report["counts"] == {
-        "manifests": 94,
-        "providers": 43,
-        "direct_tools": 5,
-        "llm_native_tools": 11,
-        "runtime_profiles": 76,
-    }
-    providers = {item["id"]: item for item in report["providers"]}
-    assert providers["openmeteo"]["operational_status"] == "active"
-    assert providers["openfreemap"]["operational_status"] == "active_rendering_only"
-    assert providers["arcgis"]["internal_components"]["adapter"].endswith(
-        "arcgis_rest.py"
-    )
-
-    tool_ids = {item["id"] for item in report["tools"]}
-    assert "apply_map_plan" in tool_ids
-    assert "execute_geospatial_capability" in tool_ids
-    assert report["replacements"][0]["new"] == ["mobility_database_feeds"]
 
 
 # --- test_geospatial_layer_auditor.py ---

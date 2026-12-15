@@ -9,7 +9,7 @@ Last updated: 2026-08-02
 Use for airport, heliport, and seaplane base reference data through downloadable CSV datasets.
 
 - No API key is required.
-- Ingest the CSV through the dataset-ingestion pipeline before exposing it as a searchable layer.
+- Prepare the CSV outside the app before exposing it as a searchable layer.
 - Preserve attribution and source-vintage metadata.
 
 ### ArcGIS REST Services

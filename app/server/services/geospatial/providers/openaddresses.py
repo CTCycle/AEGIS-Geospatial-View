@@ -16,7 +16,7 @@ class OpenAddressesProvider:
                 "type": "dataset-ingestion",
                 "status": "source-ready",
                 "downloadUrl": "https://batch.openaddresses.io/data",
-                "message": "OpenAddresses points are available through configured dataset ingestion and indexing.",
+                "message": "OpenAddresses points are a bulk download; prepare them outside the app before mapping them.",
             },
             attribution=["OpenAddresses"],
         )

@@ -158,9 +158,7 @@ class RuntimeRegistry:
         if mode in {"configured_source", "configuration-dependent"}:
             return "Configure the required local or trusted source before use."
         if mode == "ingestion_only":
-            return (
-                "Available only through dataset ingestion; it cannot be queried live."
-            )
+            return "Available only as a bulk download; it cannot be queried live."
         if self._auth_required(capability_id):
             return "Configure provider credentials in Settings under Geospatial Access."
         return "Capability access is not configured."

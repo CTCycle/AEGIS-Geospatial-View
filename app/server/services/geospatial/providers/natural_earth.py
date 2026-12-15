@@ -16,7 +16,7 @@ class NaturalEarthProvider:
                 "type": "dataset-ingestion",
                 "status": "source-ready",
                 "downloadUrl": "https://www.naturalearthdata.com/downloads/",
-                "message": "Natural Earth data is exposed through the configured dataset ingestion pipeline.",
+                "message": "Natural Earth data is a bulk download; prepare it outside the app before mapping it.",
             },
             attribution=["Natural Earth"],
         )

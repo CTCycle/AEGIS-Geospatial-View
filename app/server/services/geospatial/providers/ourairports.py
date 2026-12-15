@@ -15,11 +15,11 @@ class OurAirportsProvider(GeospatialProvider):
     # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         if request.params.get("live"):
-            # The source is a CSV for the ingestion pipeline; at query time it
+            # The source is a bulk CSV download; at query time it
             # has no airport records, and a descriptor is not evidence.
             raise ProviderUnsupportedError(
-                "OurAirports provides no live airport records; its CSV is only "
-                "available through dataset ingestion."
+                "OurAirports provides no live airport records; the source is "
+                "only a bulk CSV download."
             )
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -29,7 +29,7 @@ class OurAirportsProvider(GeospatialProvider):
                 "renderingMode": "clustered-points",
                 "downloadUrl": "https://davidmegginson.github.io/ourairports-data/airports.csv",
                 "status": "source-ready",
-                "message": "OurAirports CSV data is normalized by the dataset ingestion pipeline.",
+                "message": "OurAirports is a bulk CSV download; prepare it outside the app before mapping it.",
             },
             attribution=["OurAirports"],
         )

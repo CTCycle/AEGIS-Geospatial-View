@@ -30,7 +30,6 @@ Focused coverage includes:
 - geospatial API contracts
 - camera detail and missing-key behavior
 - agentic selection and policy gates
-- dataset-ingestion execution and validation
 - hazard legends, freshness labels, and safe failure states
 
 ## Frontend Validation
