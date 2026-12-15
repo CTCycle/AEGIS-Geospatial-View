@@ -1,5 +1,6 @@
 from __future__ import annotations
 from server.services.llm.ollama_capability_cache import OllamaToolCapabilityCache
+from server.services.llm.base import function_tool_schema
 from server.services.llm.ollama import OllamaProvider
 from server.domain.llm.types import LLMToolDefinition, LLMRequest
 from time import monotonic
@@ -227,7 +228,7 @@ def test_ollama_sizes_context_for_estimated_input_and_configured_output(
 
 ###############################################################################
 def test_ollama_emits_native_tool_result_message_format() -> None:
-    schema = OllamaProvider.tool_to_ollama_schema(_tool())
+    schema = function_tool_schema(_tool())
     assert schema["type"] == "function"
     assert schema["function"]["name"] == "execute_geospatial_capability"
 

@@ -54,6 +54,42 @@ def normalize_native_tool_name(
 
 
 ###############################################################################
+def function_tool_schema(tool: LLMToolDefinition) -> dict[str, Any]:
+    """The function-tool shape shared by the OpenAI-compatible APIs and Ollama."""
+
+    return {
+        "type": "function",
+        "function": {
+            "name": tool.name,
+            "description": tool.description,
+            "parameters": tool.parameters_json_schema,
+        },
+    }
+
+
+###############################################################################
+def _positive_int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)  # type: ignore[arg-type]
+    except TypeError, ValueError:
+        return None
+    return parsed if parsed > 0 else None
+
+
+###############################################################################
+def capped_output_tokens(configured: object, maximum: object) -> int | None:
+    """The configured output limit, held to the maximum the model accepts."""
+
+    requested = _positive_int(configured)
+    ceiling = _positive_int(maximum)
+    if requested is None or ceiling is None:
+        return requested
+    return min(requested, ceiling)
+
+
+###############################################################################
 class LLMProvider(ABC):
     provider_name: str
 

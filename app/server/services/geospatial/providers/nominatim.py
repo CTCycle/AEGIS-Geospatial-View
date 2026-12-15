@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 from server.configurations.settings import NominatimSettings
 from server.services.geospatial.cache import CacheLookupStatus, GeospatialCache
+from server.services.geospatial.normalizers import float_or_none
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderError,
@@ -121,8 +122,8 @@ class NominatimProvider(GeospatialProvider):
             item = json_object(item)
             if not item:
                 continue
-            lat = self._float_or_none(item.get("lat"))
-            lon = self._float_or_none(item.get("lon"))
+            lat = float_or_none(item.get("lat"))
+            lon = float_or_none(item.get("lon"))
             if lat is None or lon is None:
                 continue
             results.append(
@@ -143,10 +144,3 @@ class NominatimProvider(GeospatialProvider):
             "results": results,
             "resultCount": len(results),
         }
-
-    # -------------------------------------------------------------------------
-    def _float_or_none(self, value: object) -> float | None:
-        try:
-            return float(str(value))
-        except TypeError, ValueError:
-            return None

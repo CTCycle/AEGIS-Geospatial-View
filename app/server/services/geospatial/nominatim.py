@@ -26,6 +26,16 @@ from server.common.logger import logger
 from server.configurations.settings import NominatimSettings
 
 
+_CITY_RESULT_TYPES = {"city", "town", "village", "municipality", "hamlet"}
+_LOCALITY_KEYS = ("city", "town", "village", "municipality")
+_PARENT_KEYS = ("county", "state_district", "state", "region", "province")
+
+
+###############################################################################
+def _leading_importance(items: list[dict[str, Any]]) -> float:
+    return float(items[0].get("geocoder_importance") or 0.0) if items else 0.0
+
+
 ###############################################################################
 class NominatimService:
     GENERIC_QUERY_FILLERS = frozenset({"the", "central", "main", "centre", "center"})
@@ -270,10 +280,10 @@ class NominatimService:
         if not candidates:
             return None
 
-        def importance(items: list[dict[str, Any]]) -> float:
-            return float(items[0].get("geocoder_importance") or 0.0) if items else 0.0
-
-        if importance(candidates) < importance(ranked) + self.ARTICLE_PROMINENCE_MARGIN:
+        if (
+            _leading_importance(candidates)
+            < _leading_importance(ranked) + self.ARTICLE_PROMINENCE_MARGIN
+        ):
             return None
         return candidates, query
 
@@ -370,6 +380,35 @@ class NominatimService:
         return variants
 
     # -------------------------------------------------------------------------
+    def _is_city_level(self, candidate: dict[str, Any], query: str) -> bool:
+        candidate_type = str(candidate.get("selected_result_type") or "").lower()
+        if candidate_type in _CITY_RESULT_TYPES:
+            candidate_text = self._candidate_text(candidate)
+            return (
+                self.compute_token_overlap(
+                    self.tokenize(query), self.tokenize(candidate_text)
+                )
+                >= 0.6
+            )
+        if candidate_type not in {"administrative", "boundary"}:
+            return False
+        address_type = str(candidate.get("selected_address_type") or "").lower()
+        if address_type and address_type not in _CITY_RESULT_TYPES:
+            return False
+        address: dict[str, Any] = json_object(candidate.get("address"))
+        locality = next(
+            (str(address.get(key) or "") for key in _LOCALITY_KEYS if address.get(key)),
+            "",
+        )
+        return (
+            bool(locality)
+            and self.compute_token_overlap(
+                self.tokenize(locality), self.tokenize(query)
+            )
+            >= 0.8
+        )
+
+    # -------------------------------------------------------------------------
     def _find_ambiguous_candidates(
         self,
         ranked: list[dict[str, Any]],
@@ -393,7 +432,6 @@ class NominatimService:
                 for token in query_tokens
             )
         )
-        city_types = {"city", "town", "village", "municipality", "hamlet"}
         administrative_types = {
             "country",
             "state",
@@ -403,41 +441,11 @@ class NominatimService:
             "administrative",
         }
 
-        def city_level(candidate: dict[str, Any]) -> bool:
-            candidate_type = str(candidate.get("selected_result_type") or "").lower()
-            if candidate_type in city_types:
-                candidate_text = self._candidate_text(candidate)
-                return (
-                    self.compute_token_overlap(
-                        self.tokenize(query), self.tokenize(candidate_text)
-                    )
-                    >= 0.6
-                )
-            if candidate_type not in {"administrative", "boundary"}:
-                return False
-            address_type = str(candidate.get("selected_address_type") or "").lower()
-            if address_type and address_type not in city_types:
-                return False
-            address: dict[str, Any] = json_object(candidate.get("address"))
-            locality = next(
-                (
-                    str(address.get(key) or "")
-                    for key in ("city", "town", "village", "municipality")
-                    if address.get(key)
-                ),
-                "",
-            )
-            return (
-                bool(locality)
-                and self.compute_token_overlap(
-                    self.tokenize(locality), self.tokenize(query)
-                )
-                >= 0.8
-            )
-
         if expected in {"city", "municipality"}:
             same_level_candidates = [
-                candidate for candidate in ranked if city_level(candidate)
+                candidate
+                for candidate in ranked
+                if self._is_city_level(candidate, query)
             ]
             qualified_candidates = [
                 candidate
@@ -575,7 +583,7 @@ class NominatimService:
         locality = next(
             (
                 str(address.get(key) or "").strip()
-                for key in ("city", "town", "village", "municipality")
+                for key in _LOCALITY_KEYS
                 if address.get(key)
             ),
             "",
@@ -678,6 +686,24 @@ class NominatimService:
         return distinct
 
     # -------------------------------------------------------------------------
+    def _locality_identity(self, candidate: dict[str, Any]) -> tuple[str, str, str]:
+        address = json_object(candidate.get("address"))
+        locality = next(
+            (str(address.get(key) or "") for key in _LOCALITY_KEYS if address.get(key)),
+            "",
+        )
+        country = str(address.get("country") or "")
+        parent = next(
+            (str(address.get(key) or "") for key in _PARENT_KEYS if address.get(key)),
+            "",
+        )
+        return (
+            self.normalize_component(locality),
+            self.normalize_component(country),
+            self.normalize_component(parent),
+        )
+
+    # -------------------------------------------------------------------------
     def _same_named_entity(self, left: dict[str, Any], right: dict[str, Any]) -> bool:
         """Recognize alternate geocoder representations of one locality.
 
@@ -688,42 +714,8 @@ class NominatimService:
         typed boundary/centroid pairing when the provider omits parents.
         """
 
-        locality_keys = ("city", "town", "village", "municipality")
-        parent_keys = (
-            "county",
-            "state_district",
-            "state",
-            "region",
-            "province",
-        )
-
-        def components(candidate: dict[str, Any]) -> tuple[str, str, str]:
-            address = json_object(candidate.get("address"))
-            locality = next(
-                (
-                    str(address.get(key) or "")
-                    for key in locality_keys
-                    if address.get(key)
-                ),
-                "",
-            )
-            country = str(address.get("country") or "")
-            parent = next(
-                (
-                    str(address.get(key) or "")
-                    for key in parent_keys
-                    if address.get(key)
-                ),
-                "",
-            )
-            return (
-                self.normalize_component(locality),
-                self.normalize_component(country),
-                self.normalize_component(parent),
-            )
-
-        left_locality, left_country, left_parent = components(left)
-        right_locality, right_country, right_parent = components(right)
+        left_locality, left_country, left_parent = self._locality_identity(left)
+        right_locality, right_country, right_parent = self._locality_identity(right)
         if not (
             left_locality
             and left_locality == right_locality

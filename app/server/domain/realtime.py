@@ -122,6 +122,13 @@ class RealtimeVisibilityPayload(BaseModel):
 
 
 ###############################################################################
+def _wrap_longitude(longitude: float) -> float:
+    if -180 <= longitude <= 180:
+        return longitude
+    return (longitude + 180) % 360 - 180
+
+
+###############################################################################
 class RealtimeRenderAckPayload(BaseModel):
     """Bounded browser evidence for one prepared map revision."""
 
@@ -170,12 +177,7 @@ class RealtimeRenderAckPayload(BaseModel):
         if west <= east and east - west >= 360:
             return [-180.0, south, 180.0, north]
 
-        def wrap(longitude: float) -> float:
-            if -180 <= longitude <= 180:
-                return longitude
-            return (longitude + 180) % 360 - 180
-
-        return [wrap(west), south, wrap(east), north]
+        return [_wrap_longitude(west), south, _wrap_longitude(east), north]
 
     # -------------------------------------------------------------------------
     @field_validator("checks")

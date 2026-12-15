@@ -1931,10 +1931,13 @@ def test_ranking_named_places_needs_each_places_value_not_derived_records() -> N
         ]
     )
     assert not analysis_complete(state)
-    assert _capability_semantic_validator(
-        ExecuteCapabilityInput(capability_id="pvgis_solar", location_ref="turin"),
-        state,
-    ) == []
+    assert (
+        _capability_semantic_validator(
+            ExecuteCapabilityInput(capability_id="pvgis_solar", location_ref="turin"),
+            state,
+        )
+        == []
+    )
     assert _capability_semantic_validator(
         ExecuteCapabilityInput(capability_id="pvgis_solar", location_ref="milan"),
         state,

@@ -10,6 +10,7 @@ from uuid import uuid4
 from sqlalchemy import and_, exists, func, or_, select, update
 
 from server.domain.agent.conversation import ConversationState
+from server.repositories.database.sqlite import contains_pattern
 from server.repositories.database.sqlite import SQLiteRepository
 from server.repositories.schemas.models import ChatMessageRecord, ConversationRecord
 
@@ -253,7 +254,7 @@ class ConversationRepository:
             else ConversationRecord.owner_user_id.is_(None)
         ]
         if normalized_query:
-            pattern = _sqlite_contains_pattern(normalized_query)
+            pattern = contains_pattern(normalized_query)
             message_match = exists(
                 select(1).where(
                     ChatMessageRecord.conversation_id == ConversationRecord.id,
@@ -285,13 +286,6 @@ class ConversationRepository:
         if record is None:
             raise ValueError("Conversation not found.")
         return record
-
-
-###############################################################################
-def _sqlite_contains_pattern(value: str) -> str:
-    escaped = value.casefold().replace("\\", "\\\\")
-    escaped = escaped.replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
 
 
 ###############################################################################

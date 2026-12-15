@@ -16,7 +16,7 @@ from server.services.geospatial.providers.fema import FEMA_NFHL_EXPORT_URL, FEMA
 from server.services.geospatial.providers.nasa_firms import NASAFIRMSProvider
 from server.services.geospatial.providers.noaa import NOAAProvider
 from server.services.geospatial.providers.usgs import USGSProvider
-from server.services.geospatial.providers import emsc as emsc_module
+from server.services.geospatial.providers import http as provider_http
 from server.services.geospatial.providers.emsc import EMSC_FDSN_URL, EMSCProvider
 from server.services.geospatial.providers.gdacs import GDACS_EVENTS_URL, GDACSProvider
 from server.services.geospatial.providers.geoboundaries import (
@@ -636,7 +636,7 @@ async def test_emsc_empty_204_body_is_valid_empty(monkeypatch):
     async def empty_body(url, headers=None):
         return b""
 
-    monkeypatch.setattr(emsc_module, "fetch_bytes_url", empty_body)
+    monkeypatch.setattr(provider_http, "fetch_bytes_url", empty_body)
     response = await EMSCProvider().fetch(
         ProviderRequest(
             capability_id="emsc_earthquakes",

@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from typing import Any
 import math
 
 from shapely.geometry import Point
 
 from server.services.geospatial.land_mask import LandMask
+from server.services.geospatial.normalizers import first_number
 from server.services.geospatial.providers.base import ProviderRequest
 
 
 ###############################################################################
 def request_center(request: ProviderRequest) -> tuple[float, float]:
-    latitude = _number_param(request.params, "latitude", "lat")
-    longitude = _number_param(request.params, "longitude", "lon", "lng")
+    latitude = first_number(request.params, "latitude", "lat")
+    longitude = first_number(request.params, "longitude", "lon", "lng")
     if latitude is not None and longitude is not None:
         return latitude, longitude
     if request.bbox is not None:
@@ -23,24 +23,10 @@ def request_center(request: ProviderRequest) -> tuple[float, float]:
 
 ###############################################################################
 def request_radius_m(request: ProviderRequest, default_radius_m: float) -> float:
-    value = _number_param(request.params, "radius_m", "radius")
+    value = first_number(request.params, "radius_m", "radius")
     if value is not None and value > 0:
         return value
     return default_radius_m
-
-
-###############################################################################
-def _number_param(params: dict[str, Any], *keys: str) -> float | None:
-    for key in keys:
-        value = params.get(key)
-        if isinstance(value, (int, float)):
-            return float(value)
-        if isinstance(value, str):
-            try:
-                return float(value)
-            except ValueError:
-                continue
-    return None
 
 
 ###############################################################################

@@ -13,6 +13,7 @@ from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 from server.services.llm.base import (
     LLMProvider,
+    function_tool_schema,
     normalize_native_tool_name,
     parse_native_tool_arguments,
 )
@@ -492,18 +493,6 @@ class OllamaProvider(LLMProvider):
 
     # -------------------------------------------------------------------------
     @staticmethod
-    def tool_to_ollama_schema(tool: LLMToolDefinition) -> dict[str, Any]:
-        return {
-            "type": "function",
-            "function": {
-                "name": tool.name,
-                "description": tool.description,
-                "parameters": tool.parameters_json_schema,
-            },
-        }
-
-    # -------------------------------------------------------------------------
-    @staticmethod
     def _parse_tool_calls(message: dict[str, Any]) -> list[LLMToolCall]:
         calls: list[LLMToolCall] = []
         for item in json_array(message.get("tool_calls")):
@@ -569,9 +558,7 @@ class OllamaProvider(LLMProvider):
                 payload["think"] = thinking_option
         else:
             if native_tools:
-                payload["tools"] = [
-                    self.tool_to_ollama_schema(tool) for tool in native_tools
-                ]
+                payload["tools"] = [function_tool_schema(tool) for tool in native_tools]
         try:
             response = self._post_json_for_request(
                 "/api/chat",

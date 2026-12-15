@@ -865,7 +865,7 @@ def _enclosing_area_buffer_error(
                 continue
             try:
                 west, south, east, north = shape(geometry).bounds
-            except (ValueError, TypeError, AttributeError):
+            except ValueError, TypeError, AttributeError:
                 continue
             area = (east - west) * (north - south)
             for key, location in state.location_refs.items():

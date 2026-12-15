@@ -898,7 +898,9 @@ def test_rainviewer_provider_reports_unavailable_without_cache() -> None:
 
     with pytest.raises(ProviderUnavailableError):
         run_async_in_thread(
-            provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
+            provider.fetch(
+                ProviderRequest(capability_id="rainviewer_precipitation_radar")
+            )
         )
 
 
@@ -910,7 +912,9 @@ def test_rainviewer_provider_rejects_malformed_payload() -> None:
 
     with pytest.raises(ProviderMalformedPayloadError, match="usable radar tile frame"):
         run_async_in_thread(
-            provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
+            provider.fetch(
+                ProviderRequest(capability_id="rainviewer_precipitation_radar")
+            )
         )
 
 
@@ -969,7 +973,9 @@ def test_rainviewer_provider_handles_timeout_like_service_failure() -> None:
 
     with pytest.raises(ProviderUnavailableError, match="timed out"):
         run_async_in_thread(
-            provider.fetch(ProviderRequest(capability_id="rainviewer_precipitation_radar"))
+            provider.fetch(
+                ProviderRequest(capability_id="rainviewer_precipitation_radar")
+            )
         )
 
 

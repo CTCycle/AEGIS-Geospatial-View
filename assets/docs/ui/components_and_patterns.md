@@ -13,7 +13,6 @@ Last updated: 2026-11-10
 - `clarification-popover.component.*` (quick-answer rows (compact vertical list) above the composer for an active clarification; arrow keys move between rows, Escape returns focus to the composer, free-text input stays available)
 - `execution-status.component.*`
 - `capability-status-list.component.*`
-- `source-health-badge.component.*`
 - `overlay-controls.component.*`
 
 ## Interaction States

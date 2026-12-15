@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from server.services.geospatial.normalizers import float_or_none
 from server.common.typing import json_object
 
 import csv
@@ -114,22 +115,22 @@ class MobilityDatabaseProvider(GeospatialProvider):
         if not source_id and not provider:
             return None
         bbox = {
-            "minimumLatitude": _float(
+            "minimumLatitude": float_or_none(
                 _first(
                     row, "location.bounding_box.minimum_latitude", "minimum_latitude"
                 )
             ),
-            "maximumLatitude": _float(
+            "maximumLatitude": float_or_none(
                 _first(
                     row, "location.bounding_box.maximum_latitude", "maximum_latitude"
                 )
             ),
-            "minimumLongitude": _float(
+            "minimumLongitude": float_or_none(
                 _first(
                     row, "location.bounding_box.minimum_longitude", "minimum_longitude"
                 )
             ),
-            "maximumLongitude": _float(
+            "maximumLongitude": float_or_none(
                 _first(
                     row, "location.bounding_box.maximum_longitude", "maximum_longitude"
                 )
@@ -218,14 +219,6 @@ def _first(row: dict[str, str], *names: str) -> str | None:
         if value is not None and str(value).strip():
             return str(value).strip()
     return None
-
-
-###############################################################################
-def _float(value: str | None) -> float | None:
-    try:
-        return float(value) if value is not None else None
-    except TypeError, ValueError:
-        return None
 
 
 ###############################################################################

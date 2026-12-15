@@ -14,6 +14,8 @@ from openai import AsyncOpenAI
 
 from server.services.llm.base import (
     LLMProvider,
+    capped_output_tokens,
+    function_tool_schema,
     normalize_native_tool_name,
     parse_native_tool_arguments,
 )
@@ -90,25 +92,13 @@ class DeepSeekProvider(LLMProvider):
     # -------------------------------------------------------------------------
     @staticmethod
     def _request_max_tokens(request: LLMRequest) -> int | None:
-        def positive_int(value: object) -> int | None:
-            if isinstance(value, bool):
-                return None
-            try:
-                parsed = int(value)  # type: ignore[arg-type]
-            except TypeError, ValueError:
-                return None
-            return parsed if parsed > 0 else None
-
         metadata = request.metadata
-        configured = positive_int(
+        return capped_output_tokens(
             metadata.get("max_tokens")
             or metadata.get("max_output_tokens")
-            or metadata.get("max_completion_tokens")
+            or metadata.get("max_completion_tokens"),
+            metadata.get("maximum_output_tokens"),
         )
-        maximum = positive_int(metadata.get("maximum_output_tokens"))
-        if configured is None:
-            return None
-        return min(configured, maximum) if maximum is not None else configured
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -193,18 +183,6 @@ class DeepSeekProvider(LLMProvider):
         return {"chat", "stream"}
 
     # -------------------------------------------------------------------------
-    @staticmethod
-    def tool_to_openai_schema(tool: LLMToolDefinition) -> dict[str, Any]:
-        return {
-            "type": "function",
-            "function": {
-                "name": tool.name,
-                "description": tool.description,
-                "parameters": tool.parameters_json_schema,
-            },
-        }
-
-    # -------------------------------------------------------------------------
     async def achat(
         self,
         request: LLMRequest,
@@ -229,9 +207,7 @@ class DeepSeekProvider(LLMProvider):
             kwargs["max_tokens"] = max_tokens
         kwargs.update(self._request_thinking_options(effective_request))
         if native_tools:
-            kwargs["tools"] = [
-                self.tool_to_openai_schema(tool) for tool in native_tools
-            ]
+            kwargs["tools"] = [function_tool_schema(tool) for tool in native_tools]
             effective_choice = self._effective_tool_choice(
                 tool_choice or request.tool_choice or "auto", native_tools
             )

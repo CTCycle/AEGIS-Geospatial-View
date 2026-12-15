@@ -476,6 +476,18 @@ def compute_context_usage(request: LLMRequest, *, provider: str) -> ContextUsage
 
 
 ###############################################################################
+def _non_negative_int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) and value >= 0:
+        return value
+    if isinstance(value, str) and re.fullmatch(r"\+?[0-9]+", value.strip()):
+        parsed = int(value.strip())
+        return parsed if parsed >= 0 else None
+    return None
+
+
+###############################################################################
 def merge_provider_context_usage(
     usage: ContextUsage,
     provider_usage: dict[str, Any] | None,
@@ -490,18 +502,8 @@ def merge_provider_context_usage(
 
     payload = provider_usage if isinstance(provider_usage, dict) else {}
 
-    def non_negative_int(value: object) -> int | None:
-        if isinstance(value, bool):
-            return None
-        if isinstance(value, int) and value >= 0:
-            return value
-        if isinstance(value, str) and re.fullmatch(r"\+?[0-9]+", value.strip()):
-            parsed = int(value.strip())
-            return parsed if parsed >= 0 else None
-        return None
-
-    reported_input = non_negative_int(payload.get("reported_input_tokens"))
-    reported_output = non_negative_int(payload.get("reported_output_tokens"))
+    reported_input = _non_negative_int(payload.get("reported_input_tokens"))
+    reported_output = _non_negative_int(payload.get("reported_output_tokens"))
     reported_limit = _positive_int(
         payload.get("model_context_limit")
         if payload.get("model_context_limit") is not None
@@ -579,6 +581,18 @@ def merge_provider_context_usage(
 
 
 ###############################################################################
+def _first_non_negative(*values: object) -> int | None:
+    for value in values:
+        try:
+            parsed = int(value)  # type: ignore[arg-type]
+        except TypeError, ValueError:
+            continue
+        if parsed >= 0:
+            return parsed
+    return None
+
+
+###############################################################################
 def apply_reported_usage(
     usage: ContextUsage,
     raw_response: dict[str, Any] | None,
@@ -594,17 +608,7 @@ def apply_reported_usage(
     if not usage_metadata:
         usage_metadata = json_object(nested_response.get("usage_metadata"))
 
-    def first_non_negative(*values: object) -> int | None:
-        for value in values:
-            try:
-                parsed = int(value)  # type: ignore[arg-type]
-            except TypeError, ValueError:
-                continue
-            if parsed >= 0:
-                return parsed
-        return None
-
-    input_tokens = first_non_negative(
+    input_tokens = _first_non_negative(
         usage_payload.get("prompt_tokens"),
         usage_payload.get("input_tokens"),
         usage_metadata.get("prompt_token_count"),
@@ -613,7 +617,7 @@ def apply_reported_usage(
         nested_response.get("prompt_eval_count"),
         nested_response.get("input_tokens"),
     )
-    output_tokens = first_non_negative(
+    output_tokens = _first_non_negative(
         usage_payload.get("completion_tokens"),
         usage_payload.get("output_tokens"),
         usage_metadata.get("candidates_token_count"),

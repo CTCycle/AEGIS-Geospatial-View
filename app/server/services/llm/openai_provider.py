@@ -13,6 +13,7 @@ from openai import OpenAI
 
 from server.services.llm.base import (
     LLMProvider,
+    capped_output_tokens,
     normalize_native_tool_name,
     parse_native_tool_arguments,
 )
@@ -157,29 +158,15 @@ class OpenAIProvider(LLMProvider):
 
     # -------------------------------------------------------------------------
     def _request_max_output_tokens(self, request: LLMRequest) -> int | None:
-        def positive_int(value: object) -> int | None:
-            if isinstance(value, bool):
-                return None
-            try:
-                parsed = int(value)  # type: ignore[arg-type]
-            except TypeError, ValueError:
-                return None
-            return parsed if parsed > 0 else None
-
         metadata = request.metadata
-        configured = positive_int(
+        catalog_metadata = self._catalog_metadata_for_model(request.model)
+        return capped_output_tokens(
             metadata.get("max_output_tokens")
             or metadata.get("max_tokens")
-            or metadata.get("max_completion_tokens")
-        )
-        catalog_metadata = self._catalog_metadata_for_model(request.model)
-        maximum = positive_int(
+            or metadata.get("max_completion_tokens"),
             metadata.get("maximum_output_tokens")
-            or catalog_metadata.get("maximum_output_tokens")
+            or catalog_metadata.get("maximum_output_tokens"),
         )
-        if configured is None:
-            return None
-        return min(configured, maximum) if maximum is not None else configured
 
     # -------------------------------------------------------------------------
     @staticmethod

@@ -56,6 +56,11 @@ def find_macro_region(text: str) -> ResolvedLocation | None:
 
 
 ###############################################################################
+def _alphanumeric_tokens(value: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", value.casefold())
+
+
+###############################################################################
 class LocationResolver:
     SPECIFICITY_BY_SIGNAL_TYPE = {
         "coordinates": 6,
@@ -1829,15 +1834,12 @@ class LocationResolver:
 
     # -------------------------------------------------------------------------
     def _contains_location_text(self, haystack: str, needle: str) -> bool:
-        def tokenize(value: str) -> list[str]:
-            return re.findall(r"[a-z0-9]+", value.casefold())
-
-        needle_tokens = tokenize(needle)
+        needle_tokens = _alphanumeric_tokens(needle)
         if len(needle_tokens) > 1 and needle_tokens[0] == "the":
             # "The Louvre" is indexed as "Musée du Louvre": the article is
             # wording, not part of the name to verify.
             needle_tokens = needle_tokens[1:]
-        haystack_tokens = tokenize(haystack)
+        haystack_tokens = _alphanumeric_tokens(haystack)
         if not needle_tokens or not haystack_tokens:
             return False
         width = len(needle_tokens)

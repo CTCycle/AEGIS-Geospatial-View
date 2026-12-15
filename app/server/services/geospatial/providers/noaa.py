@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 from urllib.parse import urlencode, urlsplit
 
+from server.services.geospatial.normalizers import float_or_none
 from server.common.typing import is_json_array, is_json_object, json_array, json_object
 
 from server.services.geospatial.cache import CacheLookupStatus, GeospatialCache
@@ -126,6 +127,38 @@ class NOAAProvider(GeospatialProvider):
         )
 
     # -------------------------------------------------------------------------
+    async def _load_alert_zone(
+        self, zone_url: str
+    ) -> tuple[str, dict[str, object] | None, bool]:
+        cache_key = f"noaa:alert-zone:v1:{zone_url}"
+        cached = self.cache.get(cache_key)
+        if cached.status in {CacheLookupStatus.HIT, CacheLookupStatus.STALE}:
+            cached_geometry = cached.value
+            return (
+                zone_url,
+                cached_geometry if _valid_noaa_geometry(cached_geometry) else None,
+                False,
+            )
+        try:
+            zone_payload = await call_json_fetcher(
+                self.fetcher,
+                zone_url,
+                {"User-Agent": "AEGIS-Geospatial-View/1.0"},
+            )
+            geometry = _normalize_noaa_zone_geometry(zone_payload)
+        except Exception:
+            return zone_url, None, True
+        if geometry is None:
+            return zone_url, None, True
+        self.cache.set(
+            cache_key,
+            geometry,
+            ttl_seconds=self.ALERT_ZONE_CACHE_TTL_SECONDS,
+            stale_while_revalidate_seconds=self.ALERT_ZONE_CACHE_STALE_SECONDS,
+        )
+        return zone_url, geometry, False
+
+    # -------------------------------------------------------------------------
     async def _load_alert_zone_geometries(
         self, payload: object
     ) -> tuple[dict[str, dict[str, object]], list[str]]:
@@ -161,38 +194,9 @@ class NOAAProvider(GeospatialProvider):
             )
             ordered_urls = ordered_urls[: self.MAX_ALERT_ZONE_LOOKUPS]
 
-        async def load_zone(
-            zone_url: str,
-        ) -> tuple[str, dict[str, object] | None, bool]:
-            cache_key = f"noaa:alert-zone:v1:{zone_url}"
-            cached = self.cache.get(cache_key)
-            if cached.status in {CacheLookupStatus.HIT, CacheLookupStatus.STALE}:
-                cached_geometry = cached.value
-                return (
-                    zone_url,
-                    cached_geometry if _valid_noaa_geometry(cached_geometry) else None,
-                    False,
-                )
-            try:
-                zone_payload = await call_json_fetcher(
-                    self.fetcher,
-                    zone_url,
-                    {"User-Agent": "AEGIS-Geospatial-View/1.0"},
-                )
-                geometry = _normalize_noaa_zone_geometry(zone_payload)
-            except Exception:
-                return zone_url, None, True
-            if geometry is None:
-                return zone_url, None, True
-            self.cache.set(
-                cache_key,
-                geometry,
-                ttl_seconds=self.ALERT_ZONE_CACHE_TTL_SECONDS,
-                stale_while_revalidate_seconds=self.ALERT_ZONE_CACHE_STALE_SECONDS,
-            )
-            return zone_url, geometry, False
-
-        results = await asyncio.gather(*(load_zone(url) for url in ordered_urls))
+        results = await asyncio.gather(
+            *(self._load_alert_zone(url) for url in ordered_urls)
+        )
         geometries: dict[str, dict[str, object]] = {}
         failures = 0
         for zone_url, geometry, failed in results:
@@ -346,12 +350,12 @@ def _normalize_coops_stations(payload: object) -> list[dict[str, object]]:
     for raw_station in json_array(payload.get("stations")):
         station = json_object(raw_station)
         station_id = str(station.get("id") or "").strip()
-        latitude = _float_or_none(
+        latitude = float_or_none(
             station.get("lat")
             if station.get("lat") is not None
             else station.get("latitude")
         )
-        longitude = _float_or_none(
+        longitude = float_or_none(
             station.get("lng")
             if station.get("lng") is not None
             else station.get("lon")
@@ -416,7 +420,7 @@ def _normalize_coops_observation(
         )
     for raw_item in reversed(json_array(raw_data)):
         item = json_object(raw_item)
-        value = _float_or_none(
+        value = float_or_none(
             item.get("v") if item.get("v") is not None else item.get("value")
         )
         timestamp = item.get("t") or item.get("time")
@@ -438,16 +442,6 @@ def _normalize_coops_observation(
             },
         }
     return None
-
-
-###############################################################################
-def _float_or_none(value: object) -> float | None:
-    if not isinstance(value, int | float | str):
-        return None
-    try:
-        return float(value)
-    except TypeError, ValueError:
-        return None
 
 
 ###############################################################################

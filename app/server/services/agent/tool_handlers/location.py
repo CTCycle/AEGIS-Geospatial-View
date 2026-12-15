@@ -368,6 +368,11 @@ def _target_key(request: ResolveLocationInput) -> str:
 
 
 ###############################################################################
+def _normalized_phrase(value: str) -> str:
+    return " ".join(re.findall(r"[^\W_]+", value.casefold(), flags=re.UNICODE))
+
+
+###############################################################################
 def _retain_user_stated_location_components(query: str, user_message: str) -> str:
     """Drop model-added parent qualifiers that could conceal place ambiguity."""
 
@@ -375,17 +380,14 @@ def _retain_user_stated_location_components(query: str, user_message: str) -> st
     if len(components) < 2:
         return query
 
-    def normalized_phrase(value: str) -> str:
-        return " ".join(re.findall(r"[^\W_]+", value.casefold(), flags=re.UNICODE))
-
-    message = f" {normalized_phrase(user_message)} "
-    target = normalized_phrase(components[0])
+    message = f" {_normalized_phrase(user_message)} "
+    target = _normalized_phrase(components[0])
     if not target or f" {target} " not in message:
         return query
 
     retained = [components[0]]
     for component in components[1:]:
-        qualifier = normalized_phrase(component)
+        qualifier = _normalized_phrase(component)
         if qualifier and f" {qualifier} " in message:
             retained.append(component)
     return ", ".join(retained)

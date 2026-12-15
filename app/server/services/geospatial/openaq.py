@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from server.services.geospatial.normalizers import float_or_none
 from server.common.constants import OPENAQ_API_BASE_URL
 from server.common.logger import logger
 from server.common.typing import is_json_array, is_json_object, json_array, json_object
@@ -191,8 +192,8 @@ class OpenAQService:
         return {
             "id": location_id,
             "name": location.get("name") or f"Station {location_id}",
-            "latitude": self._float_or_none(coordinates.get("latitude")),
-            "longitude": self._float_or_none(coordinates.get("longitude")),
+            "latitude": float_or_none(coordinates.get("latitude")),
+            "longitude": float_or_none(coordinates.get("longitude")),
             "country": country.get("name") or location.get("country"),
             "city": location.get("locality"),
             "measurements": {},
@@ -236,17 +237,15 @@ class OpenAQService:
                 or (raw_parameter if isinstance(raw_parameter, str) else None)
             )
             normalized_name = self._normalize_parameter(parameter_name)
-            value = self._float_or_none(measurement.get("value"))
+            value = float_or_none(measurement.get("value"))
             if not normalized_name or value is None:
                 continue
             timestamp = json_object(measurement.get("datetime"))
             coordinates = json_object(measurement.get("coordinates"))
             if location.get("latitude") is None:
-                location["latitude"] = self._float_or_none(coordinates.get("latitude"))
+                location["latitude"] = float_or_none(coordinates.get("latitude"))
             if location.get("longitude") is None:
-                location["longitude"] = self._float_or_none(
-                    coordinates.get("longitude")
-                )
+                location["longitude"] = float_or_none(coordinates.get("longitude"))
             measurements[normalized_name] = {
                 "value": value,
                 "unit": metadata.get("units") or parameter.get("units") or "µg/m³",
@@ -277,16 +276,6 @@ class OpenAQService:
             .replace("-", "")
             .replace(" ", "")
         )
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _float_or_none(value: object) -> float | None:
-        if not isinstance(value, int | float | str):
-            return None
-        try:
-            return float(value)
-        except TypeError, ValueError:
-            return None
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -340,7 +329,7 @@ class OpenAQService:
         for location in locations:
             measurements = json_object(location.get("measurements"))
             for param, data in measurements.items():
-                value = self._float_or_none(json_object(data).get("value"))
+                value = float_or_none(json_object(data).get("value"))
                 if value is not None:
                     aggregates.setdefault(param, []).append(value)
         summary: dict[str, dict[str, Any]] = {}

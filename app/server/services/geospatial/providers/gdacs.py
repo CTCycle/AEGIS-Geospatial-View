@@ -8,7 +8,6 @@ inundation or impact footprint.
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
@@ -22,7 +21,7 @@ from server.services.geospatial.providers.base import (
 from server.services.geospatial.providers.http import (
     JsonFetcher,
     call_json_fetcher,
-    fetch_bytes_url,
+    fetch_feature_json_url,
 )
 
 GDACS_EVENTS_URL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH"
@@ -61,26 +60,12 @@ ALERT_LEVELS = {"green": "Green", "orange": "Orange", "red": "Red"}
 
 
 ###############################################################################
-async def fetch_gdacs_json(url: str, headers: dict[str, str] | None = None) -> object:
-    # An empty selection may come back without a body.
-    body = await fetch_bytes_url(url, headers)
-    if not body.strip():
-        return {"type": "FeatureCollection", "features": []}
-    try:
-        return json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ProviderMalformedPayloadError(
-            "Provider returned malformed JSON."
-        ) from exc
-
-
-###############################################################################
 class GDACSProvider:
     provider_id = "gdacs"
 
     # -------------------------------------------------------------------------
     def __init__(self, *, fetcher: JsonFetcher | None = None) -> None:
-        self.fetcher: JsonFetcher = fetcher or fetch_gdacs_json
+        self.fetcher: JsonFetcher = fetcher or fetch_feature_json_url
 
     # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:

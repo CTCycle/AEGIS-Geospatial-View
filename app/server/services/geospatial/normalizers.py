@@ -17,8 +17,8 @@ def normalize_poi_feature(
     source: str,
     category: str,
 ) -> PoiFeature:
-    latitude = _first_number(payload, "latitude", "lat")
-    longitude = _first_number(payload, "longitude", "lon", "lng")
+    latitude = first_number(payload, "latitude", "lat")
+    longitude = first_number(payload, "longitude", "lon", "lng")
     if latitude is None or longitude is None:
         raise NormalizationError("POI payload must include latitude and longitude.")
     return PoiFeature(
@@ -76,8 +76,8 @@ def normalize_camera_feature(
     provider: str,
     camera_type: str,
 ) -> CameraFeature:
-    latitude = _first_number(payload, "latitude", "lat")
-    longitude = _first_number(payload, "longitude", "lon", "lng")
+    latitude = first_number(payload, "latitude", "lat")
+    longitude = first_number(payload, "longitude", "lon", "lng")
     official_url = _optional_string(payload.get("official_url") or payload.get("url"))
     if latitude is None or longitude is None:
         raise NormalizationError("Camera payload must include latitude and longitude.")
@@ -103,7 +103,7 @@ def normalize_camera_feature(
 
 
 ###############################################################################
-def _first_number(payload: dict[str, Any], *keys: str) -> float | None:
+def first_number(payload: dict[str, Any], *keys: str) -> float | None:
     for key in keys:
         value = payload.get(key)
         if isinstance(value, (int, float)):
@@ -114,6 +114,16 @@ def _first_number(payload: dict[str, Any], *keys: str) -> float | None:
             except ValueError:
                 continue
     return None
+
+
+###############################################################################
+def float_or_none(value: object) -> float | None:
+    if not isinstance(value, int | float | str):
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
 
 
 ###############################################################################

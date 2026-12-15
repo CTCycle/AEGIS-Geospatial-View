@@ -553,6 +553,23 @@ async def fetch_text_url(url: str, headers: dict[str, str] | None = None) -> str
 
 
 ###############################################################################
+async def fetch_feature_json_url(
+    url: str, headers: dict[str, str] | None = None
+) -> object:
+    """Fetch event GeoJSON from a service that answers "no events" without a body."""
+
+    body = await fetch_bytes_url(url, headers)
+    if not body.strip():
+        return {"type": "FeatureCollection", "features": []}
+    try:
+        return json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ProviderMalformedPayloadError(
+            "Provider returned malformed JSON."
+        ) from exc
+
+
+###############################################################################
 async def call_json_fetcher(
     fetcher: JsonFetcher, url: str, headers: dict[str, str] | None = None
 ) -> Any:

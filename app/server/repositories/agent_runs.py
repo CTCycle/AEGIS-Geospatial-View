@@ -20,6 +20,7 @@ from server.contracts.runs import AgentRunSnapshot, AgentRunState
 from server.contracts.geospatial import MapSession
 from server.domain.agent.capability_route import AgentAnalysisIntent, AgentTaskState
 from server.domain.agent.conversation import ConversationState
+from server.repositories.database.sqlite import contains_pattern
 from server.repositories.agent_run_events import AgentRunEventRepository
 from server.repositories.database.sqlite import SQLiteRepository
 from sqlalchemy import and_, case, func, or_, select, text, update
@@ -96,6 +97,15 @@ class AgentRunControl:
     active_run_version: int
     state: AgentRunState
     cancel_requested_at: datetime | None
+
+
+###############################################################################
+def _longitude_intervals(west: float, east: float) -> list[tuple[float, float]]:
+    if west <= east:
+        return [(west, east)]
+    # An explicit antimeridian crossing is the union of the two
+    # ordinary EPSG:4326 intervals at the world edge.
+    return [(-180.0, east), (west, 180.0)]
 
 
 ###############################################################################
@@ -421,7 +431,7 @@ class AgentRunRepository:
                     )
                 )
             if normalized_query:
-                pattern = _sqlite_contains_pattern(normalized_query)
+                pattern = contains_pattern(normalized_query)
                 filters.append(
                     or_(
                         func.lower(AgentRunRecord.original_request).like(
@@ -1671,17 +1681,10 @@ class AgentRunRepository:
         if l_north < r_south or r_north < l_south:
             return False
 
-        def longitude_intervals(west: float, east: float) -> list[tuple[float, float]]:
-            if west <= east:
-                return [(west, east)]
-            # An explicit antimeridian crossing is the union of the two
-            # ordinary EPSG:4326 intervals at the world edge.
-            return [(-180.0, east), (west, 180.0)]
-
         return any(
             left_west <= right_east and right_west <= left_east
-            for left_west, left_east in longitude_intervals(l_west, l_east)
-            for right_west, right_east in longitude_intervals(r_west, r_east)
+            for left_west, left_east in _longitude_intervals(l_west, l_east)
+            for right_west, right_east in _longitude_intervals(r_west, r_east)
         )
 
     # -------------------------------------------------------------------------
@@ -2109,13 +2112,6 @@ def _aware_datetime(value: datetime | None) -> datetime | None:
     if value is None:
         return None
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value
-
-
-###############################################################################
-def _sqlite_contains_pattern(value: str) -> str:
-    escaped = value.casefold().replace("\\", "\\\\")
-    escaped = escaped.replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
 
 
 ###############################################################################

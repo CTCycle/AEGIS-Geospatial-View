@@ -1548,21 +1548,23 @@ _TEXT_ANSWERED_MAP_STATE_WORDS = frozenset(
 )
 
 
+###############################################################################
+def _words(text: str | None) -> set[str]:
+    return set(re.findall(r"[a-z]+", (text or "").casefold()))
+
+
 def _answer_unsupported_map_state_route(
     route: CapabilityRoute,
 ) -> tuple[CapabilityRoute, str | None]:
     """Answer in text a map-state operation that no map action can perform."""
 
-    def words(text: str | None) -> set[str]:
-        return set(re.findall(r"[a-z]+", (text or "").casefold()))
-
     unsupported_operation = (
         route.primary_domain is CapabilityDomain.MAP_STATE
-        and _TEXT_ANSWERED_MAP_STATE_WORDS & words(route.operation)
+        and _TEXT_ANSWERED_MAP_STATE_WORDS & _words(route.operation)
     )
     # No provider returns a legend, so a search for one can only find nothing.
     legend_search = bool(route.capability_queries) and all(
-        "legend" in words(query) for query in route.capability_queries
+        "legend" in _words(query) for query in route.capability_queries
     )
     if route.task_mode != "execute" or not (unsupported_operation or legend_search):
         return route, None

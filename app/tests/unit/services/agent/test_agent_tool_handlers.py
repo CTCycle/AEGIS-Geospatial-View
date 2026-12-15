@@ -924,7 +924,9 @@ def test_inspect_page_never_skips_records_the_observation_drops() -> None:
     from server.services.agent.tool_handlers.evidence import _inspect_payload
 
     with pytest.raises(ValidationError):
-        InspectEvidenceInput(evidence_ref="e1", view="page", limit=INSPECT_PAGE_LIMIT + 1)
+        InspectEvidenceInput(
+            evidence_ref="e1", view="page", limit=INSPECT_PAGE_LIMIT + 1
+        )
     records = [
         {"type": "Feature", "properties": {"n": index}, "geometry": None}
         for index in range(60)

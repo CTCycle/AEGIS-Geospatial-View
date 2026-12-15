@@ -1222,6 +1222,14 @@ def _unmet_requested_attributes(
 
 
 ###############################################################################
+def _date_or_none(value: object) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+###############################################################################
 def _single_frame_scope_warning(
     request: ExecuteCapabilityInput, coverage: dict[str, Any]
 ) -> str | None:
@@ -1232,19 +1240,13 @@ def _single_frame_scope_warning(
         # one frame of a time series: it answers the window it covers.
         return None
 
-    def day(value: object) -> date | None:
-        try:
-            return date.fromisoformat(str(value)[:10])
-        except ValueError:
-            return None
-
-    start = day(request.start_time_iso)
-    end = day(request.end_time_iso)
+    start = _date_or_none(request.start_time_iso)
+    end = _date_or_none(request.end_time_iso)
     aggregation = str(request.arguments.get("aggregation") or "").strip()
     multi_day = start is not None and end is not None and end > start
     if not multi_day and not aggregation:
         return None
-    frame = day(coverage.get("time")) or start
+    frame = _date_or_none(coverage.get("time")) or start
     shown = frame.isoformat() if frame else "a single date"
     return (
         f"Only one frame, dated {shown}, is shown; "

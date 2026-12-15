@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -10,25 +9,14 @@ from server.services.geospatial.providers.base import (
     ProviderRequest,
     ProviderResponse,
 )
-from server.services.geospatial.providers.http import JsonFetcher, fetch_bytes_url
+from server.services.geospatial.providers.http import (
+    JsonFetcher,
+    fetch_feature_json_url,
+)
 from server.services.geospatial.providers.usgs import USGSProvider
 
 EMSC_FDSN_URL = "https://www.seismicportal.eu/fdsnws/event/1/query"
 EMSC_EVENT_URL = "https://www.seismicportal.eu/eventdetails.html?unid="
-
-
-###############################################################################
-async def fetch_emsc_json(url: str, headers: dict[str, str] | None = None) -> object:
-    # The FDSN service answers an empty selection with HTTP 204 and no body.
-    body = await fetch_bytes_url(url, headers)
-    if not body.strip():
-        return {"type": "FeatureCollection", "features": []}
-    try:
-        return json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ProviderMalformedPayloadError(
-            "Provider returned malformed JSON."
-        ) from exc
 
 
 ###############################################################################
@@ -47,7 +35,7 @@ class EMSCProvider(USGSProvider):
 
     # -------------------------------------------------------------------------
     def __init__(self, *, fetcher: JsonFetcher | None = None) -> None:
-        super().__init__(fetcher=fetcher or fetch_emsc_json)
+        super().__init__(fetcher=fetcher or fetch_feature_json_url)
 
     # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:

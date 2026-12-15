@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 
 from server.domain.agent.conversation import ConversationState
+from server.repositories.database.sqlite import contains_pattern
 from server.repositories.database.sqlite import SQLiteRepository
 from server.repositories.schemas.models import ChatMessageRecord, ConversationRecord
 
@@ -330,7 +331,7 @@ class ChatHistoryRepository:
         bounded_limit = max(1, min(int(limit), self.MAX_SEARCH_LIMIT))
         bounded_excerpt = max(80, min(int(excerpt_chars), 2_000))
         offset = _parse_offset_cursor(cursor)
-        pattern = _sqlite_contains_pattern(normalized_query)
+        pattern = contains_pattern(normalized_query)
 
         with self._session_factory() as session:
             if session.get(ConversationRecord, normalized_conversation_id) is None:
@@ -403,15 +404,6 @@ class ChatHistoryRepository:
             "messages": [],
             "pagination": pagination,
         }
-
-
-###############################################################################
-def _sqlite_contains_pattern(value: str) -> str:
-    """Build a case-insensitive SQLite LIKE pattern with escaped wildcards."""
-
-    escaped = value.casefold().replace("\\", "\\\\")
-    escaped = escaped.replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
 
 
 ###############################################################################

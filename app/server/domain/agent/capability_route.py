@@ -667,6 +667,14 @@ def places_named_in(
 
 
 ###############################################################################
+def _subject_tokens(value: str) -> set[str]:
+    return {
+        word[:-1] if len(word) > 3 and word.endswith("s") else word
+        for word in normalize_target_key(value).split()
+    }
+
+
+###############################################################################
 def names_data_subject(query: str, route: CapabilityRoute) -> bool:
     """True when a place query only repeats what the request asks about.
 
@@ -675,13 +683,7 @@ def names_data_subject(query: str, route: CapabilityRoute) -> bool:
     adds anything to such a term (for example a place name) is not the subject.
     """
 
-    def tokens(value: str) -> set[str]:
-        return {
-            word[:-1] if len(word) > 3 and word.endswith("s") else word
-            for word in normalize_target_key(value).split()
-        }
-
-    asked = tokens(query)
+    asked = _subject_tokens(query)
     terms = [
         *(
             item.variable
@@ -691,7 +693,7 @@ def names_data_subject(query: str, route: CapabilityRoute) -> bool:
         route.analysis.metric if route.analysis else None,
         *route.capability_queries,
     ]
-    return bool(asked) and any(asked == tokens(term) for term in terms if term)
+    return bool(asked) and any(asked == _subject_tokens(term) for term in terms if term)
 
 
 ###############################################################################

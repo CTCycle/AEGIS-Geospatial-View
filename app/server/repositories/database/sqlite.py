@@ -10,7 +10,13 @@ from server.repositories.database.engine import build_engine, build_session_fact
 from server.repositories.schemas import Base
 
 
-# [SQLITE DATABASE]
+###############################################################################
+def contains_pattern(value: str) -> str:
+    """Build a case-insensitive SQLite LIKE pattern with escaped wildcards."""
+
+    escaped = value.casefold().replace("\\", "\\\\")
+    escaped = escaped.replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 ###############################################################################

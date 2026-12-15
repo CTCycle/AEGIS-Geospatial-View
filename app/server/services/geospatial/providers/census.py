@@ -205,7 +205,7 @@ class CensusProvider(GeospatialProvider):
         candidates: list[tuple[int, int, str, str]] = []
         visited_groups: set[str] = set()
 
-        async def collect(items: object, context: str, rank: int) -> None:
+        async def collect(items: object, context: str) -> None:
             if not is_json_array(items):
                 return
             for raw_item in json_array(items):
@@ -238,7 +238,7 @@ class CensusProvider(GeospatialProvider):
                         (exact_vintage, year_match, str(layer_id), item_context)
                     )
                 child_layers = item.get("layers")
-                await collect(child_layers, item_context, rank + 1)
+                await collect(child_layers, item_context)
                 child_ids = json_array(item.get("subLayerIds"))
                 if child_ids and str(layer_id) not in visited_groups:
                     visited_groups.add(str(layer_id))
@@ -248,13 +248,11 @@ class CensusProvider(GeospatialProvider):
                         if is_json_object(child_payload)
                         else None,
                         item_context,
-                        rank + 1,
                     )
 
         await collect(
             root_payload.get("layers") if is_json_object(root_payload) else None,
             "",
-            0,
         )
         if not candidates:
             raise ProviderUnavailableError(

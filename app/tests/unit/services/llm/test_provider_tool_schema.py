@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from server.services.llm.google_provider import GoogleProvider
+from server.services.llm.base import function_tool_schema
 from server.services.llm.ollama import OllamaProvider
 from server.services.llm.openai_provider import OpenAIProvider
 from server.domain.llm.types import LLMToolDefinition
@@ -26,10 +27,7 @@ def test_provider_tool_schema_conversion() -> None:
     assert openai_schema["name"] == "resolve_location"
     assert openai_schema["strict"] is True
     assert GoogleProvider.tool_to_google_schema(tool)["name"] == "resolve_location"
-    assert (
-        OllamaProvider.tool_to_ollama_schema(tool)["function"]["name"]
-        == "resolve_location"
-    )
+    assert function_tool_schema(tool)["function"]["name"] == "resolve_location"
 
 
 ###############################################################################

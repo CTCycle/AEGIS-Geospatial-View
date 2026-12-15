@@ -376,6 +376,12 @@ class AgentLoopOutcome:
 
 
 ###############################################################################
+def _queried_location_ref(result: ToolResult) -> str:
+    query = json_object(json_object(result.data).get("query"))
+    return str(query.get("location_ref") or "")
+
+
+###############################################################################
 class AgentLoop:
     """Own routing, progressive tool exposure, execution, and stopping."""
 
@@ -4092,6 +4098,93 @@ class AgentLoop:
         )
 
     # -------------------------------------------------------------------------
+    async def _execute_call(
+        self,
+        call: LLMToolCall,
+        request: AgentLoopRequest,
+        state: AgentRunState,
+        semaphore: asyncio.Semaphore,
+        exposed_tool_names: Collection[str] | None,
+    ) -> ToolResult:
+        self._ensure_run_control(request)
+        fingerprint = self._fingerprint(call)
+        cached = state.successful_fingerprints.get(fingerprint)
+        if cached is not None and self._result_cacheable(call.name):
+            if len(state.tool_trace) < 128:
+                state.tool_trace.append(
+                    {
+                        "call_id": call.id or cached.call_id,
+                        "tool": call.name,
+                        "status": cached.status,
+                        "replayed": True,
+                        "boundary": "loop_deduplication",
+                    }
+                )
+            return cached.model_copy(
+                update={
+                    "call_id": call.id or cached.call_id,
+                    "summary": (
+                        f"Already returned; take a different action. {cached.summary}"
+                    ),
+                },
+                deep=True,
+            )
+        failed_count = state.failed_fingerprints.get(fingerprint, 0)
+        if (
+            call.name == "apply_map_plan"
+            # A failed browser render is already proof that this exact
+            # semantic map action made no progress, so its repeat is
+            # rejected.  A watchdog timeout is the exception: the browser
+            # did not answer in time, which says nothing about the plan,
+            # so one identical retry is allowed.
+            and self._render_retry_blocked(state, fingerprint)
+        ):
+            return self._failure_result(
+                call,
+                "repeated_failed_render",
+                "The same map plan already failed browser rendering and was not repeated.",
+                recovery="replan",
+            )
+        if failed_count >= request.max_same_failed_fingerprint:
+            if len(state.tool_trace) < 128:
+                state.tool_trace.append(
+                    {
+                        "call_id": call.id or "repeated-call",
+                        "tool": call.name,
+                        "status": "failed",
+                        "error_code": "repeated_failed_fingerprint",
+                        "recovery": "replan",
+                        "boundary": "loop_deduplication",
+                    }
+                )
+            return self._failure_result(
+                call,
+                "repeated_failed_fingerprint",
+                f"The identical failing call to '{call.name}' was repeated "
+                f"{failed_count} times and was not executed again.",
+                recovery="replan",
+                data=build_rejection_feedback(
+                    "repeated_failed_fingerprint",
+                    call.name,
+                    state,
+                    exposed_tool_names,
+                    repeated=True,
+                ),
+            )
+        async with semaphore:
+            result = await self.tool_executor.execute_tool(
+                call,
+                state,
+                request.budget,
+                trace_callback=request.trace_callback,
+                iteration=state.current_iteration,
+                task_id=self._active_task_id(state),
+                exposed_tool_names=exposed_tool_names,
+            )
+            self._ensure_run_control(request)
+            return result
+
+    # -------------------------------------------------------------------------
     async def _execute_calls(
         self,
         request: AgentLoopRequest,
@@ -4129,91 +4222,23 @@ class AgentLoop:
             )
         self._transition(state, AgentPhase.VALIDATE_ACTION, request.budget)
 
-        async def execute(call: LLMToolCall) -> ToolResult:
-            self._ensure_run_control(request)
-            fingerprint = self._fingerprint(call)
-            cached = state.successful_fingerprints.get(fingerprint)
-            if cached is not None and self._result_cacheable(call.name):
-                if len(state.tool_trace) < 128:
-                    state.tool_trace.append(
-                        {
-                            "call_id": call.id or cached.call_id,
-                            "tool": call.name,
-                            "status": cached.status,
-                            "replayed": True,
-                            "boundary": "loop_deduplication",
-                        }
-                    )
-                return cached.model_copy(
-                    update={
-                        "call_id": call.id or cached.call_id,
-                        "summary": (
-                            f"Already returned; take a different action. {cached.summary}"
-                        ),
-                    },
-                    deep=True,
-                )
-            failed_count = state.failed_fingerprints.get(fingerprint, 0)
-            if (
-                call.name == "apply_map_plan"
-                # A failed browser render is already proof that this exact
-                # semantic map action made no progress, so its repeat is
-                # rejected.  A watchdog timeout is the exception: the browser
-                # did not answer in time, which says nothing about the plan,
-                # so one identical retry is allowed.
-                and self._render_retry_blocked(state, fingerprint)
-            ):
-                return self._failure_result(
-                    call,
-                    "repeated_failed_render",
-                    "The same map plan already failed browser rendering and was not repeated.",
-                    recovery="replan",
-                )
-            if failed_count >= request.max_same_failed_fingerprint:
-                if len(state.tool_trace) < 128:
-                    state.tool_trace.append(
-                        {
-                            "call_id": call.id or "repeated-call",
-                            "tool": call.name,
-                            "status": "failed",
-                            "error_code": "repeated_failed_fingerprint",
-                            "recovery": "replan",
-                            "boundary": "loop_deduplication",
-                        }
-                    )
-                return self._failure_result(
-                    call,
-                    "repeated_failed_fingerprint",
-                    f"The identical failing call to '{call.name}' was repeated "
-                    f"{failed_count} times and was not executed again.",
-                    recovery="replan",
-                    data=build_rejection_feedback(
-                        "repeated_failed_fingerprint",
-                        call.name,
-                        state,
-                        exposed_tool_names,
-                        repeated=True,
-                    ),
-                )
-            async with semaphore:
-                result = await self.tool_executor.execute_tool(
-                    call,
-                    state,
-                    request.budget,
-                    trace_callback=request.trace_callback,
-                    iteration=state.current_iteration,
-                    task_id=self._active_task_id(state),
-                    exposed_tool_names=exposed_tool_names,
-                )
-                self._ensure_run_control(request)
-                return result
-
         if any(call.name == "apply_map_plan" for call in bounded_calls):
             results: list[ToolResult] = []
             for call in bounded_calls:
-                results.append(await execute(call))
+                results.append(
+                    await self._execute_call(
+                        call, request, state, semaphore, exposed_tool_names
+                    )
+                )
         else:
-            tasks = [asyncio.create_task(execute(call)) for call in bounded_calls]
+            tasks = [
+                asyncio.create_task(
+                    self._execute_call(
+                        call, request, state, semaphore, exposed_tool_names
+                    )
+                )
+                for call in bounded_calls
+            ]
             try:
                 results = list(await asyncio.gather(*tasks))
             except BaseException:
@@ -5001,12 +5026,8 @@ class AgentLoop:
         ):
             return []
 
-        def query_location(result: ToolResult) -> str:
-            query = json_object(json_object(result.data).get("query"))
-            return str(query.get("location_ref") or "")
-
         executed = {
-            (result.metadata.capability_id, query_location(result).casefold())
+            (result.metadata.capability_id, _queried_location_ref(result).casefold())
             for result in [*state.tool_results, *step_results]
             if result.tool_name == name
         }
@@ -5019,7 +5040,7 @@ class AgentLoop:
                 or not capability_id
             ):
                 continue
-            location_ref = query_location(result)
+            location_ref = _queried_location_ref(result)
             location = next(
                 (
                     item

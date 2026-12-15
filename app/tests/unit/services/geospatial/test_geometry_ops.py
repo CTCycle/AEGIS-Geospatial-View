@@ -133,7 +133,13 @@ def test_buffering_a_parent_area_of_the_place_is_refused() -> None:
     )
 
     def square(name: str, west: float, south: float, east: float, north: float):
-        ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
+        ring = [
+            [west, south],
+            [east, south],
+            [east, north],
+            [west, north],
+            [west, south],
+        ]
         return {
             "type": "Feature",
             "geometry": {"type": "Polygon", "coordinates": [ring]},
@@ -162,14 +168,23 @@ def test_buffering_a_parent_area_of_the_place_is_refused() -> None:
     assert error is not None and "location_ref='lausanne'" in error
 
     # The place's own boundary, or areas elsewhere, are buffered as asked.
-    assert _enclosing_area_buffer_error(
-        [square("Lausanne", 6.58, 46.50, 6.72, 46.61)], buffer, state
-    ) is None
-    assert _enclosing_area_buffer_error(
-        [square("Geneva", 5.95, 46.13, 6.31, 46.37)], buffer, state
-    ) is None
-    assert _enclosing_area_buffer_error(
-        [square("Vaud", 6.06, 46.19, 7.25, 46.99)],
-        [{"op": "buffer", "distance_km": 5, "location_ref": "lausanne"}],
-        state,
-    ) is None
+    assert (
+        _enclosing_area_buffer_error(
+            [square("Lausanne", 6.58, 46.50, 6.72, 46.61)], buffer, state
+        )
+        is None
+    )
+    assert (
+        _enclosing_area_buffer_error(
+            [square("Geneva", 5.95, 46.13, 6.31, 46.37)], buffer, state
+        )
+        is None
+    )
+    assert (
+        _enclosing_area_buffer_error(
+            [square("Vaud", 6.06, 46.19, 7.25, 46.99)],
+            [{"op": "buffer", "distance_km": 5, "location_ref": "lausanne"}],
+            state,
+        )
+        is None
+    )

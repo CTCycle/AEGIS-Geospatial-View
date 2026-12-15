@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from server.services.geospatial.normalizers import float_or_none
 from server.common.typing import is_json_object
 
 import csv
@@ -141,8 +142,8 @@ class GTFSStaticProvider(GeospatialProvider):
         return {
             "id": row.get("stop_id") or row.get("stop_code") or row.get("stop_name"),
             "name": row.get("stop_name"),
-            "latitude": self._float_or_none(row.get("stop_lat")),
-            "longitude": self._float_or_none(row.get("stop_lon")),
+            "latitude": float_or_none(row.get("stop_lat")),
+            "longitude": float_or_none(row.get("stop_lon")),
             "metadata": {
                 "code": row.get("stop_code"),
                 "zone": row.get("zone_id"),
@@ -206,8 +207,8 @@ class GTFSStaticProvider(GeospatialProvider):
             coordinates = [
                 [lon, lat]
                 for row in ordered
-                if (lat := self._float_or_none(row.get("shape_pt_lat"))) is not None
-                and (lon := self._float_or_none(row.get("shape_pt_lon"))) is not None
+                if (lat := float_or_none(row.get("shape_pt_lat"))) is not None
+                and (lon := float_or_none(row.get("shape_pt_lon"))) is not None
             ]
             if len(coordinates) < 2:
                 continue
@@ -231,12 +232,3 @@ class GTFSStaticProvider(GeospatialProvider):
             return int(value or "0")
         except ValueError:
             return 0
-
-    # -------------------------------------------------------------------------
-    def _float_or_none(self, value: str | None) -> float | None:
-        if value is None or not str(value).strip():
-            return None
-        try:
-            return float(value)
-        except ValueError:
-            return None

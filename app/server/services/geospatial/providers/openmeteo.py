@@ -835,15 +835,8 @@ def _grid_feature(
     rain = [precipitation[i] if i < len(precipitation) else None for i in selected]
     heat = [temperatures[i] if i < len(temperatures) else None for i in selected]
 
-    def numeric(value: Any) -> bool:
-        return (
-            isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(value)
-        )
-
     if not selected or not all(
-        numeric(value) for value in [*rain, *heat, current.get("temperature_2m")]
+        _numeric(value) for value in [*rain, *heat, current.get("temperature_2m")]
     ):
         return None
     latitude, longitude = point
@@ -853,7 +846,9 @@ def _grid_feature(
     for name in extra:
         series = json_array(hourly.get(name))
         values = [
-            float(series[i]) for i in selected if i < len(series) and numeric(series[i])
+            float(series[i])
+            for i in selected
+            if i < len(series) and _numeric(series[i])
         ]
         if values:
             extras[f"{name}_mean"] = round(sum(values) / len(values), 2)

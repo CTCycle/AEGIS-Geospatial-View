@@ -6,6 +6,7 @@ import io
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from server.services.geospatial.normalizers import float_or_none
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderAuthError,
@@ -93,8 +94,8 @@ def _normalize_firms_csv(csv_text: str) -> list[dict[str, Any]]:
         raise ProviderUnavailableError("NASA FIRMS returned malformed CSV.") from exc
     features: list[dict[str, Any]] = []
     for row in rows:
-        latitude = _float_or_none(row.get("latitude"))
-        longitude = _float_or_none(row.get("longitude"))
+        latitude = float_or_none(row.get("latitude"))
+        longitude = float_or_none(row.get("longitude"))
         if latitude is None or longitude is None:
             continue
         features.append(
@@ -105,7 +106,7 @@ def _normalize_firms_csv(csv_text: str) -> list[dict[str, Any]]:
                 "category": "active_fire",
                 "latitude": latitude,
                 "longitude": longitude,
-                "brightness": _float_or_none(
+                "brightness": float_or_none(
                     row.get("bright_ti4") or row.get("brightness")
                 ),
                 "confidence": row.get("confidence"),
@@ -113,7 +114,7 @@ def _normalize_firms_csv(csv_text: str) -> list[dict[str, Any]]:
                 "metadata": {
                     "satellite": row.get("satellite"),
                     "instrument": row.get("instrument"),
-                    "frp": _float_or_none(row.get("frp")),
+                    "frp": float_or_none(row.get("frp")),
                     "daynight": row.get("daynight"),
                 },
             }
@@ -133,23 +134,13 @@ def _firms_timestamp(row: dict[str, str]) -> str | None:
 
 
 ###############################################################################
-def _float_or_none(value: str | None) -> float | None:
-    if value is None or not str(value).strip():
-        return None
-    try:
-        return float(value)
-    except ValueError:
-        return None
-
-
-###############################################################################
 def _filter_features_to_radius(
     features: list[dict[str, Any]],
     params: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    latitude = _float_or_none(str(params.get("latitude")))
-    longitude = _float_or_none(str(params.get("longitude")))
-    radius_m = _float_or_none(str(params.get("radius_m")))
+    latitude = float_or_none(str(params.get("latitude")))
+    longitude = float_or_none(str(params.get("longitude")))
+    radius_m = float_or_none(str(params.get("radius_m")))
     if latitude is None or longitude is None or radius_m is None or radius_m <= 0:
         return features
     return [

@@ -339,14 +339,11 @@ class AgentExecutionBudget:
     def restore_from_snapshot(self, snapshot: dict[str, Any]) -> None:
         """Restore bounded counters and deadline after a process restart."""
 
-        def _nonnegative_int(name: str) -> int:
+        for name in ("model_calls", "tool_calls", "state_transitions", "retry_count"):
             value = snapshot.get(name, 0)
-            return max(0, int(value)) if isinstance(value, (int, float)) else 0
-
-        self.model_calls = _nonnegative_int("model_calls")
-        self.tool_calls = _nonnegative_int("tool_calls")
-        self.state_transitions = _nonnegative_int("state_transitions")
-        self.retry_count = _nonnegative_int("retry_count")
+            setattr(
+                self, name, max(0, int(value)) if isinstance(value, (int, float)) else 0
+            )
         for name in ("max_model_calls", "max_tool_calls", "max_state_transitions"):
             value = snapshot.get(name)
             if isinstance(value, int) and value > 0:
