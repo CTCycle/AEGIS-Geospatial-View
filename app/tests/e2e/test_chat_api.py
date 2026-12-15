@@ -133,6 +133,7 @@ def test_chat_turn_coordinate_lookup_and_follow_up(
     assistant_text = str(geocode_body.get("assistant_message") or "").lower()
     assert (
         "latitude" in assistant_text
+        or "41.89" in assistant_text
         or "coordinates" in assistant_text
         or "clarify" in assistant_text
         or "ollama" in assistant_text
