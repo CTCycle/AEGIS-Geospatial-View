@@ -2,11 +2,17 @@ from __future__ import annotations
 
 from server.common.typing import is_json_array, is_json_object, json_array, json_object
 
+import math
 from typing import Any
+from urllib.parse import urlencode
 
 from server.services.geospatial.cache import CacheLookupStatus, GeospatialCache
+from server.services.geospatial.land_mask import country_at
+from server.services.geospatial.providers._request import request_center
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
+    ProviderInvalidQueryError,
+    ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
     ProviderUnavailableError,
@@ -16,6 +22,22 @@ from server.services.geospatial.providers.http import (
     call_json_fetcher,
     fetch_json_url,
 )
+
+EUROSTAT_DATA_URL = (
+    "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data"
+)
+# Indicator capabilities with a live value: dataset, fixed dimension filters
+# and the metric label.
+EUROSTAT_INDICATORS: dict[str, tuple[str, dict[str, str], str]] = {
+    "eurostat_regional_demographics": ("demo_r_d3dens", {}, "Population density"),
+    "eurostat_housing_market": (
+        "prc_hpi_q",
+        {"purchase": "TOTAL", "unit": "I15_Q"},
+        "House price index (all dwellings, 2015=100)",
+    ),
+}
+# Eurostat codes differ from ISO 3166 alpha-2 for two members.
+EUROSTAT_COUNTRY_CODES = {"GR": "EL", "GB": "UK"}
 
 
 ###############################################################################
@@ -51,6 +73,8 @@ class EurostatProvider(GeospatialProvider):
             }
         elif request.params.get("joined_features"):
             payload = _build_choropleth_payload(request, metadata)
+        elif request.capability_id in EUROSTAT_INDICATORS and _has_point(request):
+            return await self._latest_value(request, metadata)
         else:
             payload = {
                 "renderingMode": "metadata-only",
@@ -68,6 +92,62 @@ class EurostatProvider(GeospatialProvider):
         if request.params.get("live_validate") and payload.get("datasetUrl"):
             return await self._validated_response(request, metadata, payload)
         return _response(request, metadata, payload)
+
+    # -------------------------------------------------------------------------
+    async def _latest_value(
+        self, request: ProviderRequest, metadata: dict[str, Any]
+    ) -> ProviderResponse:
+        """Latest national value of the indicator for the place's country."""
+
+        dataset, dimensions, metric = EUROSTAT_INDICATORS[request.capability_id]
+        latitude, longitude = request_center(request)
+        iso_code = country_at(longitude, latitude)
+        if iso_code is None:
+            raise ProviderInvalidQueryError(
+                "The location is not inside a country covered by Eurostat."
+            )
+        geo = EUROSTAT_COUNTRY_CODES.get(iso_code, iso_code)
+        url = f"{EUROSTAT_DATA_URL}/{dataset}?" + urlencode(
+            {
+                "format": "JSON",
+                "lang": "EN",
+                "geo": geo,
+                "lastTimePeriod": 1,
+                **dimensions,
+            }
+        )
+        payload = await call_json_fetcher(self.fetcher, url, None)
+        reading = _latest_reading(payload)
+        if reading is None:
+            raise ProviderInvalidQueryError(
+                f"Eurostat publishes no {metric.lower()} for country '{geo}' "
+                "(it covers EU and EEA members and candidates)."
+            )
+        value, period, unit, geo_label = reading
+        return _response(
+            request,
+            metadata,
+            {
+                "renderingMode": "metadata-only",
+                "source": "Eurostat",
+                "dataset": dataset.upper(),
+                "metric": metric,
+                "value": value,
+                "unit": unit,
+                "period": period,
+                "geo": geo,
+                "geoLabel": geo_label,
+                "geoLevel": "country (NUTS 0)",
+                "latitude": latitude,
+                "longitude": longitude,
+                "datasetUrl": url,
+            },
+            warnings=[
+                f"Value is for {geo_label} as a whole; Eurostat's regional "
+                "(NUTS 2/3) breakdown is not queried."
+            ],
+            source_url=url,
+        )
 
     # -------------------------------------------------------------------------
     async def _validated_response(
@@ -128,6 +208,46 @@ class EurostatProvider(GeospatialProvider):
 
 
 ###############################################################################
+def _has_point(request: ProviderRequest) -> bool:
+    try:
+        request_center(request)
+    except ValueError:
+        return False
+    return True
+
+
+###############################################################################
+def _latest_reading(payload: Any) -> tuple[float, str, str, str] | None:
+    """Value, period, unit and geo label of a one-observation JSON-stat reply."""
+
+    data = json_object(payload)
+    if not is_json_object(data.get("dimension")):
+        raise ProviderMalformedPayloadError("Eurostat JSON-stat reply is malformed.")
+    raw = json_object(data.get("value")).get("0")
+    if raw is None:
+        return None
+    if (
+        isinstance(raw, bool)
+        or not isinstance(raw, int | float)
+        or not math.isfinite(raw)
+    ):
+        raise ProviderMalformedPayloadError("Eurostat value is not a finite number.")
+
+    def first_label(dimension: str) -> str:
+        category = json_object(json_object(data["dimension"]).get(dimension)).get(
+            "category"
+        )
+        labels = json_object(json_object(category).get("label"))
+        return str(next(iter(labels.values()), "")) if labels else ""
+
+    index = json_object(
+        json_object(json_object(data["dimension"]).get("time")).get("category")
+    ).get("index")
+    period = str(next(iter(json_object(index)), ""))
+    return float(raw), period, first_label("unit"), first_label("geo")
+
+
+###############################################################################
 def _metadata(request: ProviderRequest) -> dict[str, Any]:
     value = request.params.get("metadata")
     return dict(value) if is_json_object(value) else {}
@@ -141,6 +261,7 @@ def _response(
     *,
     stale: bool = False,
     warnings: list[str] | None = None,
+    source_url: str | None = None,
 ) -> ProviderResponse:
     return ProviderResponse(
         capability_id=request.capability_id,
@@ -150,6 +271,7 @@ def _response(
         attribution=[str(metadata.get("attribution") or "Eurostat")],
         warnings=warnings or [],
         stale=stale,
+        source_url=source_url,
     )
 
 

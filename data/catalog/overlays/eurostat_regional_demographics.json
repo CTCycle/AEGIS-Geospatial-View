@@ -80,7 +80,9 @@
   "agenticUse": {
     "defaultEnabled": false,
     "manualToggle": false,
-    "domains": ["provider_discovery"],
+    "domains": [
+      "provider_discovery"
+    ],
     "plannerHints": [
       "demographics",
       "population density",
@@ -135,7 +137,9 @@
     "output_geometry_type": "Point",
     "render_support": "metadata_only",
     "coverage": "eu-eea",
-    "limitations": [],
+    "limitations": [
+      "Population density is returned for the country of the resolved place (NUTS 0), not its NUTS 2/3 region."
+    ],
     "fallback_ids": []
   }
 }

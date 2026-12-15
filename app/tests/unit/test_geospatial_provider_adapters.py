@@ -170,7 +170,9 @@ class _OpenAQService:
 ###############################################################################
 class _PVGISService:
     # -------------------------------------------------------------------------
-    async def get_point_estimate(self, latitude: float, longitude: float):
+    async def get_point_estimate(
+        self, latitude: float, longitude: float, *_angles: object
+    ):
         return {
             "latitude": latitude,
             "longitude": longitude,
@@ -786,7 +788,7 @@ def test_nasa_gibs_provider_reports_whether_the_dated_layer_covers_the_day(
 
 
 ###############################################################################
-def test_nasa_gibs_provider_gives_no_temporal_verdict_without_a_time_extent() -> None:
+def test_nasa_gibs_provider_says_a_date_cannot_apply_to_a_layer_without_dates() -> None:
     async def fetcher(url: str, headers: dict[str, str] | None = None):
         del headers
         xml = GIBS_WMTS_XML if "wmts" in url else GIBS_WMS_XML
@@ -806,9 +808,9 @@ def test_nasa_gibs_provider_gives_no_temporal_verdict_without_a_time_extent() ->
         )
     )
 
-    assert response.coverage is None
+    assert response.coverage == {"temporal_scope_satisfied": False}
     assert response.result_status == "ok"
-    assert not response.warnings
+    assert "without dates" in " ".join(response.warnings)
 
 
 ###############################################################################
@@ -886,7 +888,7 @@ def test_census_provider_selects_demographic_choropleth() -> None:
     response = run_async_in_thread(
         CensusProvider().fetch(
             ProviderRequest(
-                capability_id="census_tigerweb_demographics",
+                capability_id="census_acs_demographic_joins",
                 bbox=(-78.0, 38.0, -77.0, 39.0),
             )
         )
@@ -1756,9 +1758,9 @@ def test_census_demographics_discovers_boundary_layer_and_joins_acs() -> None:
     response = run_async_in_thread(
         CensusProvider(fetcher=fetcher, api_key="test-key").fetch(
             ProviderRequest(
-                capability_id="census_tigerweb_demographics",
+                capability_id="census_acs_demographic_joins",
                 bbox=(-123.0, 37.0, -122.0, 38.0),
-                params={"live": True, "vintage": "2024"},
+                params={"live": True, "vintage": "2024", "geography": "tract"},
             )
         )
     )

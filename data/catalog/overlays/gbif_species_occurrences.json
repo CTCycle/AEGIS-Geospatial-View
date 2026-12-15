@@ -65,6 +65,167 @@
     "auth_mode": "none",
     "rate_limit_notes": "GBIF may rate-limit intensive search traffic; use bounded queries and at most 300 records per interactive page.",
     "retrieval_mode": "direct",
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1
+        },
+        "location_text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1
+        },
+        "country": {
+          "type": "string",
+          "minLength": 1
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "location_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "location_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 16
+        },
+        "bbox": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "radius_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "radius_km": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "requested_attributes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 32
+        },
+        "poi_categories": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 64
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 64
+        },
+        "temporal_mode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "time": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reference_time_iso": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start_time_iso": {
+          "type": "string",
+          "minLength": 1
+        },
+        "end_time_iso": {
+          "type": "string",
+          "minLength": 1
+        },
+        "temporal_granularity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aggregation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "viewport": {
+          "type": "object"
+        },
+        "basemap": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "show_marker": {
+          "type": "boolean"
+        },
+        "show_label": {
+          "type": "boolean"
+        },
+        "taxon": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Taxon to keep: a scientific name (Aves, Merops apiaster), an exact common name (bee-eater) or a GBIF taxonKey. It is resolved through the GBIF species API; an unmatched name fails instead of returning unfiltered records."
+        },
+        "year": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Observation year or range, e.g. 2020 or 2015,2020."
+        },
+        "basisOfRecord": {
+          "type": "string",
+          "minLength": 1,
+          "description": "GBIF basis of record, e.g. HUMAN_OBSERVATION or PRESERVED_SPECIMEN."
+        }
+      }
+    },
     "last_validated": "2026-09-04"
   },
   "version": 2,

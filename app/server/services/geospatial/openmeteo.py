@@ -99,9 +99,11 @@ def clip_window_to_forecast_range(
     earliest = datetime.combine(
         today - timedelta(days=OPENMETEO_MAX_PAST_DAYS), datetime.min.time(), UTC
     )
+    # ``max_forecast_days`` counts today, so the last servable date is one
+    # day earlier and the window ends with that date's last hour.
     latest = datetime.combine(
-        today + timedelta(days=max_forecast_days), datetime.min.time(), UTC
-    )
+        today + timedelta(days=max_forecast_days - 1), datetime.min.time(), UTC
+    ) + timedelta(hours=23)
     start, end = max(window[0], earliest), min(window[1], latest)
     return (start, end) if end > start else None
 
@@ -398,6 +400,7 @@ class OpenMeteoService:
             "latitude": latitude,
             "longitude": longitude,
             "timezone": payload.get("timezone"),
+            "elevation": payload.get("elevation"),
             "current": current,
             "hourly_preview": preview,
             "hourly_forecast": hourly_forecast,
@@ -474,6 +477,7 @@ class OpenMeteoService:
             "latitude": latitude,
             "longitude": longitude,
             "timezone": payload.get("timezone"),
+            "elevation": payload.get("elevation"),
             "current": preview[0] if window is None and preview else {},
             "hourly_preview": preview,
             "hourly_forecast": hourly_forecast,

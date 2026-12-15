@@ -1,18 +1,24 @@
 from __future__ import annotations
 
+import math
 from urllib.parse import urlencode
 
-from pyproj import Transformer
-
+from server.common.typing import json_array, json_object
+from server.services.geospatial.providers._request import request_center
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
+    ProviderInvalidQueryError,
+    ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
-    ProviderUnavailableError,
+)
+from server.services.geospatial.providers.http import (
+    JsonFetcher,
+    call_json_fetcher,
+    fetch_json_url,
 )
 
-SOILGRIDS_BASE_URL = "https://maps.isric.org/mapserv"
-SOILGRIDS_HOMOLOSINE_CRS = "+proj=igh +datum=WGS84 +units=m +no_defs"
+SOILGRIDS_QUERY_URL = "https://rest.isric.org/soilgrids/v2.0/properties/query"
 SOILGRIDS_PROPERTIES: dict[str, dict[str, object]] = {
     "bdod": {"label": "Bulk density", "unit": "cg/cm3", "conversion_factor": 100},
     "cec": {
@@ -65,116 +71,135 @@ class SoilGridsProvider(GeospatialProvider):
     provider_id = "soilgrids"
 
     # -------------------------------------------------------------------------
+    def __init__(self, *, fetcher: JsonFetcher | None = None) -> None:
+        self.fetcher = fetcher or fetch_json_url
+
+    # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         property_id = str(request.params.get("property") or "phh2o").strip().lower()
-        depth = str(request.params.get("depth") or "0-5cm").strip()
+        depth = str(request.params.get("depth") or "").strip()
         quantile = str(request.params.get("quantile") or "mean").strip()
         if quantile == "Q0.50":
             quantile = "Q0.5"
 
         if property_id not in SOILGRIDS_PROPERTIES:
-            raise ProviderUnavailableError(
-                f"Unsupported SoilGrids property '{property_id}'."
+            raise ProviderInvalidQueryError(
+                f"Unsupported SoilGrids property '{property_id}'; choose one of "
+                f"{', '.join(sorted(SOILGRIDS_PROPERTIES))}."
             )
         allowed_depths = (
             {"0-30cm"} if property_id == "ocs" else SOILGRIDS_STANDARD_DEPTHS
         )
         allowed_quantiles = {"mean"} if property_id == "ocs" else SOILGRIDS_QUANTILES
+        depth = depth or ("0-30cm" if property_id == "ocs" else "0-5cm")
         if depth not in allowed_depths:
-            raise ProviderUnavailableError(
-                f"Unsupported SoilGrids depth '{depth}' for property '{property_id}'."
+            raise ProviderInvalidQueryError(
+                f"Unsupported SoilGrids depth '{depth}' for property "
+                f"'{property_id}'; choose one of {', '.join(sorted(allowed_depths))}."
             )
         if quantile not in allowed_quantiles:
-            raise ProviderUnavailableError(
-                f"Unsupported SoilGrids quantile '{quantile}' for property '{property_id}'."
+            raise ProviderInvalidQueryError(
+                f"Unsupported SoilGrids quantile '{quantile}' for property "
+                f"'{property_id}'; choose one of {', '.join(sorted(allowed_quantiles))}."
             )
 
-        coverage_id = f"{property_id}_{depth}_{quantile}"
-        service_url = f"{SOILGRIDS_BASE_URL}?map=/map/{property_id}.map"
-        wcs_capabilities_url = (
-            f"{service_url}&SERVICE=WCS&VERSION=2.0.0&REQUEST=GetCapabilities"
+        try:
+            latitude, longitude = request_center(request)
+        except ValueError as exc:
+            raise ProviderInvalidQueryError(str(exc)) from exc
+        source_url = f"{SOILGRIDS_QUERY_URL}?" + urlencode(
+            {
+                "lon": f"{longitude:.6f}",
+                "lat": f"{latitude:.6f}",
+                "property": property_id,
+                "depth": depth,
+                "value": quantile,
+            }
         )
-        describe_coverage_url = (
-            f"{service_url}&SERVICE=WCS&VERSION=2.0.0&REQUEST=DescribeCoverage"
-            f"&COVERAGEID={coverage_id}"
-        )
-        coverage_download_url = _coverage_download_url(
-            service_url=service_url,
-            coverage_id=coverage_id,
-            bbox=request.bbox,
+        payload = await call_json_fetcher(self.fetcher, source_url)
+        raw_value, d_factor, target_unit = _extract_value(
+            payload, property_id, depth, quantile
         )
         property_metadata = SOILGRIDS_PROPERTIES[property_id]
+        value = raw_value / d_factor if raw_value is not None else None
+        unit = "pH" if property_id == "phh2o" else target_unit
+        warnings = [
+            "SoilGrids values are model predictions at 250 m resolution and "
+            "should not be treated as parcel-scale soil measurements."
+        ]
+        if value is None:
+            warnings.append(
+                "SoilGrids has no value at this point (water, ice or masked land)."
+            )
 
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
             payload={
                 "renderingMode": "metadata-only",
-                "serviceUrl": service_url,
-                "coverageId": coverage_id,
+                "latitude": latitude,
+                "longitude": longitude,
                 "property": property_id,
                 "propertyLabel": property_metadata["label"],
                 "depth": depth,
                 "quantile": quantile,
+                "value": value,
+                "unit": unit,
+                "rawValue": raw_value,
                 "mappedUnit": property_metadata["unit"],
-                "conversionFactor": property_metadata["conversion_factor"],
-                "wcsCapabilitiesUrl": wcs_capabilities_url,
-                "describeCoverageUrl": describe_coverage_url,
-                "coverageDownloadUrl": coverage_download_url,
-                "wmsServiceUrl": service_url,
+                "conversionFactor": d_factor,
                 "availableProperties": sorted(SOILGRIDS_PROPERTIES),
                 "availableDepths": sorted(allowed_depths),
                 "availableQuantiles": sorted(allowed_quantiles),
                 "freshnessLabel": "ISRIC SoilGrids rolling global release",
                 "spatialResolution": "250 m",
-                "warning": (
-                    "SoilGrids values are model predictions at 250 m resolution and "
-                    "should not be treated as parcel-scale soil measurements."
-                ),
+                "sourceUrl": source_url,
             },
             attribution=["ISRIC - World Soil Information, SoilGrids"],
+            warnings=warnings,
+            result_status="ok" if value is not None else "valid_empty",
             result_type="metadata",
+            source_url=source_url,
+            spatial_resolution="250 m",
+            units={property_id: unit} if unit else {},
         )
 
 
 ###############################################################################
-def _coverage_download_url(
-    *,
-    service_url: str,
-    coverage_id: str,
-    bbox: tuple[float, float, float, float] | None,
-) -> str | None:
-    if bbox is None:
-        return None
-    west, south, east, north = bbox
-    transformer = Transformer.from_crs(
-        "EPSG:4326", SOILGRIDS_HOMOLOSINE_CRS, always_xy=True
+def _extract_value(
+    payload: object, property_id: str, depth: str, quantile: str
+) -> tuple[float | None, float, str]:
+    """The raw quantile value, its ``d_factor`` divisor and converted unit."""
+
+    properties = json_object(json_object(payload).get("properties"))
+    for raw_layer in json_array(properties.get("layers")):
+        layer = json_object(raw_layer)
+        if layer.get("name") != property_id:
+            continue
+        measure = json_object(layer.get("unit_measure"))
+        d_factor = measure.get("d_factor")
+        if (
+            isinstance(d_factor, bool)
+            or not isinstance(d_factor, (int, float))
+            or d_factor <= 0
+        ):
+            break
+        for raw_depth in json_array(layer.get("depths")):
+            entry = json_object(raw_depth)
+            if entry.get("label") != depth:
+                continue
+            raw = json_object(entry.get("values")).get(quantile)
+            if raw is not None and (
+                isinstance(raw, bool)
+                or not isinstance(raw, (int, float))
+                or not math.isfinite(raw)
+            ):
+                break
+            return (
+                float(raw) if raw is not None else None,
+                float(d_factor),
+                str(measure.get("target_units") or ""),
+            )
+    raise ProviderMalformedPayloadError(
+        "SoilGrids response does not contain the requested property and depth."
     )
-    projected = [
-        transformer.transform(lon, lat)
-        for lon, lat in (
-            (west, south),
-            (west, north),
-            (east, south),
-            (east, north),
-        )
-    ]
-    xs = [point[0] for point in projected]
-    ys = [point[1] for point in projected]
-    query = urlencode(
-        [
-            ("SERVICE", "WCS"),
-            ("VERSION", "2.0.1"),
-            ("REQUEST", "GetCoverage"),
-            ("COVERAGEID", coverage_id),
-            ("FORMAT", "GEOTIFF_INT16"),
-            ("SUBSET", f"X({min(xs):.3f},{max(xs):.3f})"),
-            ("SUBSET", f"Y({min(ys):.3f},{max(ys):.3f})"),
-            (
-                "SUBSETTINGCRS",
-                "http://www.opengis.net/def/crs/EPSG/0/152160",
-            ),
-            ("OUTPUTCRS", "http://www.opengis.net/def/crs/EPSG/0/152160"),
-        ]
-    )
-    return f"{service_url}&{query}"

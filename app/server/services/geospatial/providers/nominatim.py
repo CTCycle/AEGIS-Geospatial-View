@@ -10,6 +10,7 @@ from server.services.geospatial.normalizers import float_or_none
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderError,
+    ProviderInvalidQueryError,
     ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
@@ -45,16 +46,8 @@ class NominatimProvider(GeospatialProvider):
             request.params.get("query") or request.params.get("q") or ""
         ).strip()
         if not query:
-            return ProviderResponse(
-                capability_id=request.capability_id,
-                provider_id=self.provider_id,
-                result_type="metadata",
-                payload={
-                    "renderingMode": "metadata-only",
-                    "status": "location-query-needed",
-                    "message": "Provide a location query before geocoding.",
-                },
-                attribution=["OpenStreetMap contributors", "Nominatim"],
+            raise ProviderInvalidQueryError(
+                "Provide a location query before geocoding."
             )
         url = self._url(query)
         cache_key = f"{self.provider_id}:{url}"
@@ -139,7 +132,7 @@ class NominatimProvider(GeospatialProvider):
                     "name": item.get("display_name") or item.get("name"),
                     "latitude": lat,
                     "longitude": lon,
-                    "bbox": item.get("boundingbox"),
+                    "bbox": _bbox_west_south_east_north(item.get("boundingbox")),
                     "category": item.get("category"),
                     "type": item.get("type"),
                     "importance": item.get("importance"),
@@ -151,3 +144,16 @@ class NominatimProvider(GeospatialProvider):
             "results": results,
             "resultCount": len(results),
         }
+
+
+###############################################################################
+def _bbox_west_south_east_north(value: object) -> list[float] | None:
+    """Nominatim lists [south, north, west, east] as strings; AEGIS uses numeric
+    [west, south, east, north]."""
+
+    if not is_json_array(value) or len(value) != 4:
+        return None
+    south, north, west, east = (float_or_none(item) for item in value)
+    if None in (south, north, west, east):
+        return None
+    return [west, south, east, north]  # pyright: ignore[reportReturnType]

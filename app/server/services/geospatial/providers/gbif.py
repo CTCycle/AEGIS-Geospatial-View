@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import math
+import re
+from typing import Any, cast
 from urllib.parse import quote, urlencode
 
-from server.common.typing import is_json_array, is_json_object, json_object
+from server.common.typing import is_json_array, is_json_object, json_array, json_object
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
-    ProviderUnavailableError,
+    ProviderInvalidQueryError,
 )
 from server.services.geospatial.providers.http import (
     JsonFetcher,
@@ -22,6 +24,9 @@ from server.services.geospatial.providers.http import (
 class GBIFProvider(GeospatialProvider):
     provider_id = "gbif"
     OCCURRENCE_SEARCH_URL = "https://api.gbif.org/v1/occurrence/search"
+    SPECIES_MATCH_URL = "https://api.gbif.org/v1/species/match"
+    SPECIES_SEARCH_URL = "https://api.gbif.org/v1/species/search"
+    BACKBONE_DATASET_KEY = "d7dddbf4-2cf0-4f39-9b2a-bb099caae36c"
     DEFAULT_INTERACTIVE_LIMIT = 300
     MAX_INTERACTIVE_LIMIT = 300
 
@@ -32,13 +37,18 @@ class GBIFProvider(GeospatialProvider):
     # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         if request.bbox is None:
-            raise ProviderUnavailableError(
-                "GBIF occurrence search requires a bounded geographic extent."
+            raise ProviderInvalidQueryError(
+                "GBIF occurrence search requires a bounded geographic extent "
+                "(bbox or a radius around a place)."
             )
         west, south, east, north = request.bbox
         if east < west:
-            raise ProviderUnavailableError(
+            raise ProviderInvalidQueryError(
                 "GBIF occurrence search does not support antimeridian-crossing extents."
+            )
+        if north < south:
+            raise ProviderInvalidQueryError(
+                "The requested extent is reversed: north is below south."
             )
 
         limit = _bounded_int(
@@ -51,15 +61,20 @@ class GBIFProvider(GeospatialProvider):
             "hasCoordinate": "true",
             "limit": limit,
         }
-        taxon_key = _optional_positive_int(request.params.get("taxonKey"))
-        if taxon_key is not None:
-            params["taxonKey"] = taxon_key
-        year = _optional_text(request.params.get("year"))
-        if year is not None:
-            params["year"] = year
-        basis_of_record = _optional_text(request.params.get("basisOfRecord"))
-        if basis_of_record is not None:
-            params["basisOfRecord"] = basis_of_record
+        applied_filters: list[str] = []
+        taxon: dict[str, object] | None = None
+        taxon_term, taxon_filter = _taxon_term(request.params)
+        if taxon_term is not None:
+            taxon = await self._resolve_taxon(taxon_term)
+            params["taxonKey"] = cast(int, taxon["taxonKey"])
+            if taxon_filter is not None:
+                applied_filters.append(taxon_filter)
+        for name in ("year", "basisOfRecord"):
+            value, from_filter = _option(request.params, name)
+            if value is not None:
+                params[name] = value
+                if from_filter:
+                    applied_filters.append(name)
 
         source_url = f"{self.OCCURRENCE_SEARCH_URL}?{urlencode(params)}"
         payload = await call_json_fetcher(self.fetcher, source_url)
@@ -74,7 +89,8 @@ class GBIFProvider(GeospatialProvider):
         )
         if sampled:
             warnings.append(
-                f"GBIF matched {total_matched} records; this interactive result is limited to {limit}."
+                f"GBIF matched {total_matched} records; this interactive result is "
+                f"limited to {limit}, the first in GBIF order and not a representative sample."
             )
 
         return ProviderResponse(
@@ -87,6 +103,8 @@ class GBIFProvider(GeospatialProvider):
                 "totalMatched": total_matched,
                 "sampleLimit": limit,
                 "sampled": sampled,
+                "truncated": sampled,
+                "appliedTaxon": taxon,
                 "endOfRecords": end_of_records,
                 "sourceUrl": source_url,
                 "provenance": {
@@ -108,7 +126,68 @@ class GBIFProvider(GeospatialProvider):
             coverage={
                 "type": "bbox",
                 "bbox": [west, south, east, north],
+                "truncated": sampled,
             },
+            applied_filters=applied_filters,
+        )
+
+    # -------------------------------------------------------------------------
+    async def _resolve_taxon(self, term: str) -> dict[str, object]:
+        """Resolve a taxon key, scientific name or common name to a backbone key."""
+
+        if term.isdigit() and int(term) > 0:
+            return {"query": term, "taxonKey": int(term)}
+        match = json_object(
+            await call_json_fetcher(
+                self.fetcher, f"{self.SPECIES_MATCH_URL}?{urlencode({'name': term})}"
+            )
+        )
+        usage_key = _optional_positive_int(match.get("usageKey"))
+        if usage_key is not None and match.get("matchType") in {"EXACT", "FUZZY"}:
+            return {
+                "query": term,
+                "taxonKey": usage_key,
+                "scientificName": match.get("scientificName"),
+                "rank": match.get("rank"),
+                "matchType": match.get("matchType"),
+            }
+        # Not a scientific name: accept only a vernacular name that matches
+        # exactly, because the search ranks loose relatives first.
+        search = json_object(
+            await call_json_fetcher(
+                self.fetcher,
+                f"{self.SPECIES_SEARCH_URL}?"
+                + urlencode(
+                    {
+                        "q": term,
+                        "qField": "VERNACULAR",
+                        "datasetKey": self.BACKBONE_DATASET_KEY,
+                        "status": "ACCEPTED",
+                        "limit": 50,
+                    }
+                ),
+            )
+        )
+        wanted = _name_key(term)
+        for raw in json_array(search.get("results")):
+            usage = json_object(raw)
+            names = [
+                _name_key(str(json_object(item).get("vernacularName") or ""))
+                for item in json_array(usage.get("vernacularNames"))
+            ]
+            key = _optional_positive_int(usage.get("nubKey") or usage.get("key"))
+            if key is not None and wanted in names:
+                return {
+                    "query": term,
+                    "taxonKey": key,
+                    "scientificName": usage.get("scientificName"),
+                    "rank": usage.get("rank"),
+                    "matchType": "VERNACULAR",
+                }
+        raise ProviderInvalidQueryError(
+            f"GBIF could not match the taxon '{term}'. Give a scientific name "
+            "(for example 'Aves' or 'Merops apiaster'), an exact common name, "
+            "or a GBIF taxonKey; results are not returned unfiltered."
         )
 
 
@@ -169,6 +248,34 @@ def _normalize_occurrences(payload: object) -> list[dict[str, object]]:
             }
         )
     return features
+
+
+###############################################################################
+def _option(params: dict[str, Any], name: str) -> tuple[str | None, bool]:
+    """A text option from the arguments or the filters, and whether it came
+    from the filters."""
+
+    value = _optional_text(params.get(name))
+    if value is not None:
+        return value, False
+    return _optional_text(json_object(params.get("filters")).get(name)), True
+
+
+###############################################################################
+def _taxon_term(params: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The requested taxon (key, scientific or common name) and the filter key
+    that carried it, if any."""
+
+    for name in ("taxonKey", "taxon", "scientificName", "commonName"):
+        value, from_filter = _option(params, name)
+        if value is not None:
+            return value, name if from_filter else None
+    return None, None
+
+
+###############################################################################
+def _name_key(name: str) -> str:
+    return " ".join(re.sub(r"[-_]", " ", name).casefold().split())
 
 
 ###############################################################################

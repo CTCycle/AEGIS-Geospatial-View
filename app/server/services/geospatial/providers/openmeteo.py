@@ -41,6 +41,9 @@ ResultStatus = Literal["ok", "valid_empty", "partial", "stale"]
 # metric re-sampled at a third of the grid spacing.
 WEATHER_GRID_POINT_BUDGET = 300
 GRID_REFINEMENT_SEEDS_PER_METRIC = 5
+# A point forecast stands for an area up to about the model resolution; a wider
+# bbox (a place's own extent is far smaller) is not covered by one point.
+POINT_FORECAST_MAX_BBOX_SPAN_DEGREES = 0.5
 
 
 ###############################################################################
@@ -115,6 +118,32 @@ class OpenMeteoProvider(GeospatialProvider):
         rendering_mode = "clustered-points"
         normalized = self._payload(payload, rendering_mode=rendering_mode)
         partial = bool(payload.get("partial"))
+        coverage = json_object(payload.get("coverage")) or None
+        warnings: list[str] = []
+        if (
+            requested is not None
+            and json_object(payload.get("coverage")).get("temporal_scope_satisfied")
+            is False
+        ):
+            warnings.append(
+                "Open-Meteo serves only part of the requested window; the "
+                "returned hours are listed in coverage.window_start_utc / "
+                "window_end_utc."
+            )
+        if (
+            request.bbox is not None
+            and coverage is not None
+            and max(
+                request.bbox[2] - request.bbox[0], request.bbox[3] - request.bbox[1]
+            )
+            > POINT_FORECAST_MAX_BBOX_SPAN_DEGREES
+        ):
+            # Without area sampling a bbox is answered with its centre point.
+            coverage = {**coverage, "spatial_scope_satisfied": False}
+            warnings.append(
+                "The requested area was answered with a single point forecast "
+                "at its centre; set arguments.sampling='area' for a grid."
+            )
         raw_result_status = str(payload.get("result_status") or "").strip()
         if raw_result_status in {"ok", "valid_empty", "partial", "stale"}:
             result_status = cast(ResultStatus, raw_result_status)
@@ -132,7 +161,8 @@ class OpenMeteoProvider(GeospatialProvider):
                 if payload.get("observation_time") is not None
                 else None
             ),
-            coverage=json_object(payload.get("coverage")) or None,
+            coverage=coverage,
+            warnings=warnings,
             spatial_resolution=(
                 str(payload.get("spatial_resolution"))
                 if payload.get("spatial_resolution")
@@ -575,7 +605,12 @@ def _requested_window(
         if start <= now + timedelta(minutes=1):
             return None
         end = start + timedelta(days=1)
-    return (start, end) if end > start else None
+    elif end <= start:
+        raise ProviderInvalidQueryError(
+            f"The requested window ends ({end.isoformat()}) before it starts "
+            f"({start.isoformat()})."
+        )
+    return start, end
 
 
 ###############################################################################

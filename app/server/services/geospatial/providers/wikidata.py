@@ -204,15 +204,20 @@ def _point_in_time(statement: dict[str, Any]) -> str | None:
         json_object(json_object(qualifiers[0]).get("datavalue")).get("value")
     )
     time = str(value.get("time") or "")
-    # Wikidata times look like "+2023-01-01T00:00:00Z".
+    # Wikidata times look like "+2023-01-01T00:00:00Z"; an unknown month or day
+    # is written as 00 and dropped here ("2022-00-00" is the year 2022).
     match = re.match(r"^\+?(\d{4}-\d{2}-\d{2})", time)
-    return match.group(1) if match else None
+    return re.sub(r"(-00)+$", "", match.group(1)) if match else None
 
 
 ###############################################################################
 def _english(values: Any) -> str | None:
-    value = json_object(json_object(values).get("en")).get("value")
-    return value[:300] if isinstance(value, str) else None
+    # "mul" is the language-neutral label used by entities such as people.
+    for language in ("en", "mul"):
+        value = json_object(json_object(values).get(language)).get("value")
+        if isinstance(value, str):
+            return value[:300]
+    return None
 
 
 __all__ = ["WikidataProvider", "place_facts"]
