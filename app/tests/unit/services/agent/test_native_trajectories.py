@@ -4755,6 +4755,8 @@ def test_attribute_filter_gt_lt_and_center_point_and_grid_value_field() -> None:
 
 ###############################################################################
 def test_a_route_filter_the_source_ignored_stays_unmet_until_a_transform() -> None:
+    from types import SimpleNamespace
+
     # Live 2026-12-06: "only the ones shallower than 30 km" re-queried USGS,
     # which ignores max_depth_km, and the run completed with the map unfiltered.
     value = AgentRunState(
@@ -4790,6 +4792,20 @@ def test_a_route_filter_the_source_ignored_stays_unmet_until_a_transform() -> No
         capability_queries=["earthquakes"],
     )
     assert not _evidence_analysis_required(value)
+    # A radar overlay alone cannot satisfy a depth filter on visible quakes.
+    layer = SimpleNamespace(
+        visible=True, descriptor={"evidence_ref": "quakes", "result_type": "features"}
+    )
+    value.active_map_session = SimpleNamespace(  # type: ignore[assignment]
+        overlay_collection=SimpleNamespace(instances=[layer])
+    )
+    value.evidence_refs = ["quakes"]
+    value.tool_results.append(
+        result("execute_geospatial_capability", {"result_type": "raster"})
+    )
+    assert _evidence_analysis_required(value)
+    value.tool_results.append(result("transform_evidence", {"record_count": 3}))
+    assert not requested_transform_unmet(value)
     value.tool_results.append(
         result("execute_geospatial_capability", {"unapplied_filters": ["max_depth_km"]})
     )

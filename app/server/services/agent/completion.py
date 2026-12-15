@@ -801,19 +801,32 @@ def requested_transform_unmet(state: AgentRunState) -> bool:
     route_filters: set[str] = (
         set(state.goal.filters) if state.goal is not None else set[str]()
     )
+    retrieved_types: set[str] = set()
     for result in reversed(state.tool_results):
         if result.tool_name == "transform_evidence":
             return result.status == "failed"
         if (
             result.tool_name == "execute_geospatial_capability"
             and result.status != "failed"
-            and route_filters.intersection(
+        ):
+            if route_filters.intersection(
                 str(key)
                 for key in json_array(json_object(result.data).get("unapplied_filters"))
-            )
-        ):
-            return True
-    return False
+            ):
+                return True
+            retrieved_types.add(str(json_object(result.data).get("result_type")))
+    # Adding imagery cannot filter records already shown on the map.
+    return bool(
+        retrieved_types == {"raster"}
+        and route_filters
+        and state.active_map_session
+        and any(
+            layer.visible
+            and layer.descriptor.get("evidence_ref") in state.evidence_refs
+            and layer.descriptor.get("result_type") == "features"
+            for layer in state.active_map_session.overlay_collection.instances
+        )
+    )
 
 
 ###############################################################################
