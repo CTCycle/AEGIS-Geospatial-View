@@ -548,7 +548,7 @@ class EvidenceToolHandler:
         evidence = await create_evidence_async(
             self.repository,
             conversation_id=state.conversation_id,
-            run_id=state.request_id,
+            run_id=state.run_id,
             kind="derived",
             media_type="application/json",
             status="available" if transformed else "valid_empty",

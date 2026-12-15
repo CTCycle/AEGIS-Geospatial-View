@@ -347,9 +347,11 @@ class MemoryEvidence:
     # -------------------------------------------------------------------------
     def __init__(self) -> None:
         self.records: dict[str, tuple[AgentEvidenceSummary, bytes]] = {}
+        self.last_run_id: str | None = None
 
     # -------------------------------------------------------------------------
     def create(self, **kwargs: Any) -> AgentEvidenceSummary:
+        self.last_run_id = kwargs.get("run_id")
         ref = f"evidence-{len(self.records) + 1}"
         raw = json.dumps(kwargs["payload"]).encode()
         summary = AgentEvidenceSummary(
@@ -4593,6 +4595,7 @@ async def test_clip_without_the_requested_buffer_does_not_meet_the_request() -> 
 @pytest.mark.asyncio
 async def test_buffer_around_a_resolved_place_joins_retrieved_records() -> None:
     value, repo, _regions, quakes = _geometry_fixture(["buffer", "spatial_join"])
+    value.run_id = "persisted-run"
     value.location_refs["colosseum"] = ResolvedLocation(
         label="Colosseum, Rome",
         latitude=41.4900,
@@ -4629,6 +4632,7 @@ async def test_buffer_around_a_resolved_place_joins_retrieved_records() -> None:
     assert joined.status == "success"
     assert joined.data["preview"][0]["properties"]["joined_count"] == 1
     assert place_only.status == "success" and place_only.data["record_count"] == 1
+    assert repo.last_run_id == value.run_id
     zone = place_only.data["preview"][0]["properties"]
     assert zone["area_km2"] == pytest.approx(78.54, rel=0.001)
     assert zone["perimeter_km"] == pytest.approx(31.416, rel=0.001)
