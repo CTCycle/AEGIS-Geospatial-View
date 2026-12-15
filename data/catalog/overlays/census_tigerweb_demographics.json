@@ -14,7 +14,7 @@
   "metadata": {
     "label": "Census TIGERweb Demographic Boundaries",
     "default_opacity": 0.35,
-    "requires_key": true,
+    "requires_key": false,
     "attribution": "U.S. Census Bureau TIGERweb",
     "keywords": [
       "census",
@@ -50,7 +50,7 @@
     "queryable": true,
     "vectorizable": true,
     "endpoint_health": "partial",
-    "auth_mode": "api_key",
+    "auth_mode": "none",
     "rate_limit_notes": "Respect provider usage policies and retry after transient failures.",
     "retrieval_mode": "bounded",
     "last_validated": "2026-04-27",
@@ -72,10 +72,8 @@
     "embeddingAllowed": "unknown"
   },
   "auth": {
-    "type": "api-key",
-    "required": true,
-    "providerKey": "census",
-    "accessPageProviderId": "census"
+    "type": "none",
+    "required": false
   },
   "agenticUse": {
     "defaultEnabled": false,
@@ -103,7 +101,7 @@
     "status": "partial",
     "lastAudited": "2026-08-27",
     "knownLimitations": [
-      "Boundary layer and vintage selection are discovered from live TIGERweb metadata.",
+      "Returns tract boundaries by default (geography county, tract or block_group via filters), capped at 2000 records.",
       "This capability supplies geometry only; ACS values require the demographic-join capability."
     ]
   },
@@ -144,7 +142,7 @@
     "render_support": "vector",
     "coverage": "us",
     "limitations": [
-      "Boundary layer and vintage selection are discovered from live TIGERweb metadata.",
+      "Returns tract boundaries by default (geography county, tract or block_group via filters), capped at 2000 records.",
       "This capability supplies geometry only; ACS values require the demographic-join capability."
     ],
     "fallback_ids": []

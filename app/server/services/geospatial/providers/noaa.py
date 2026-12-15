@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+import math
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 
 from server.services.geospatial.normalizers import float_or_none
@@ -11,6 +12,7 @@ from server.services.geospatial.cache import CacheLookupStatus, GeospatialCache
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderError,
+    ProviderInvalidQueryError,
     ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
@@ -21,6 +23,22 @@ from server.services.geospatial.providers.http import (
     call_json_fetcher,
     fetch_json_url,
 )
+from server.services.geospatial.spatial_constraints import geodesic_distance_m
+
+# NWS answers alerts per point or per state, never per box, so an area is sampled
+# on a grid of points (corners included) with this spacing, at most this many
+# points per axis.
+ALERT_GRID_SPACING_DEGREES = 0.5
+ALERT_GRID_MAX_AXIS_POINTS = 6
+ALERT_REQUEST_CONCURRENCY = 8
+# Extent of the CONUS reflectivity mosaic (west, south, east, north).
+RADAR_COVERAGE_BBOX = (-130.0, 20.0, -60.0, 55.0)
+COOPS_REQUEST_CONCURRENCY = 8
+COOPS_DEFAULT_STATION_LIMIT = 25
+COOPS_MAX_RANGE_DAYS = 31
+# Tidal stations use MLLW; Great Lakes stations only offer IGLD, and a few have
+# no datum but their own station datum.
+COOPS_DATUM_FALLBACKS = ("MLLW", "IGLD", "STND")
 
 
 ###############################################################################
@@ -63,17 +81,14 @@ class NOAAProvider(GeospatialProvider):
 
     # -------------------------------------------------------------------------
     async def _weather_alerts(self, request: ProviderRequest) -> ProviderResponse:
-        params: dict[str, str] = {"status": "actual", "message_type": "alert"}
-        if request.bbox is not None:
-            west, south, east, north = request.bbox
-            params["point"] = f"{(south + north) / 2},{(west + east) / 2}"
-        features_url = f"https://api.weather.gov/alerts/active?{urlencode(params)}"
+        # Update messages are still-active alerts; message_type=alert would drop them.
+        features_url = (
+            f"https://api.weather.gov/alerts/active?{urlencode({'status': 'actual'})}"
+        )
+        points = _alert_sample_points(request.bbox)
         if request.params.get("live"):
-            payload = await call_json_fetcher(
-                self.fetcher,
-                features_url,
-                {"User-Agent": "AEGIS-Geospatial-View/1.0"},
-            )
+            payload = await self._load_alerts(features_url, points)
+            sampled = _alert_grid_is_coarse(request.bbox)
             zone_geometries, zone_warnings = await self._load_alert_zone_geometries(
                 payload
             )
@@ -87,6 +102,12 @@ class NOAAProvider(GeospatialProvider):
                 if not _valid_noaa_geometry(feature.get("geometry"))
             )
             warnings = list(zone_warnings)
+            if sampled:
+                warnings.append(
+                    f"The large area was sampled at {len(points)} points because NWS "
+                    "cannot filter alerts by box; alerts covering only unsampled parts "
+                    "may be missing."
+                )
             if unresolved_geometry_count:
                 warnings.append(
                     f"{unresolved_geometry_count} NOAA alert(s) did not include a "
@@ -111,6 +132,7 @@ class NOAAProvider(GeospatialProvider):
                 ),
                 result_type="features",
                 partial=partial,
+                coverage={"truncated": sampled},
             )
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -125,6 +147,49 @@ class NOAAProvider(GeospatialProvider):
             attribution=["NOAA National Weather Service"],
             result_type="metadata",
         )
+
+    # -------------------------------------------------------------------------
+    async def _load_alerts(
+        self, features_url: str, points: list[tuple[float, float]]
+    ) -> dict[str, object]:
+        """Fetch active alerts nationwide, or merged over the sampled points."""
+
+        if not points:
+            return json_object(
+                await call_json_fetcher(
+                    self.fetcher,
+                    features_url,
+                    {"User-Agent": "AEGIS-Geospatial-View/1.0"},
+                )
+            )
+        gate = asyncio.Semaphore(ALERT_REQUEST_CONCURRENCY)
+
+        async def one(latitude: float, longitude: float) -> object | None:
+            async with gate:
+                try:
+                    return await call_json_fetcher(
+                        self.fetcher,
+                        f"{features_url}&point={latitude:.4f},{longitude:.4f}",
+                        {"User-Agent": "AEGIS-Geospatial-View/1.0"},
+                    )
+                except ProviderInvalidQueryError:
+                    # NWS rejects points outside its US and marine coverage.
+                    return None
+
+        collections = await asyncio.gather(*(one(lat, lon) for lat, lon in points))
+        answered = [item for item in collections if item is not None]
+        if not answered:
+            raise ProviderInvalidQueryError(
+                "NWS alerts cover the United States and its marine areas only; "
+                "the requested area is outside that coverage."
+            )
+        merged: dict[str, object] = {}
+        for collection in answered:
+            raw_features = json_object(collection).get("features")
+            for item in json_array(raw_features) if is_json_array(raw_features) else []:
+                alert = json_object(item)
+                merged.setdefault(str(alert.get("id")), alert)
+        return {"type": "FeatureCollection", "features": list(merged.values())}
 
     # -------------------------------------------------------------------------
     async def _load_alert_zone(
@@ -213,6 +278,13 @@ class NOAAProvider(GeospatialProvider):
 
     # -------------------------------------------------------------------------
     def _radar_tiles(self, request: ProviderRequest) -> ProviderResponse:
+        if request.bbox is not None and not _bbox_intersects(
+            request.bbox, RADAR_COVERAGE_BBOX
+        ):
+            raise ProviderInvalidQueryError(
+                "NOAA radar covers the contiguous United States only; the requested "
+                "area is outside it."
+            )
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
@@ -246,27 +318,43 @@ class NOAAProvider(GeospatialProvider):
             )
 
         stations, station_stale, station_warnings = await self._load_coops_stations()
-        selected = _filter_stations(stations, request)
+        selected, station_truncated = _select_coops_stations(stations, request)
         query = _coops_query(request)
+        explicit_datum = request.params.get("datum")
+        gate = asyncio.Semaphore(COOPS_REQUEST_CONCURRENCY)
+
+        async def observe(station: dict[str, object]) -> dict[str, object] | None:
+            async with gate:
+                return await self._coops_observation(
+                    station, query, [str(explicit_datum)] if explicit_datum else None
+                )
+
+        outcomes = await asyncio.gather(
+            *(observe(station) for station in selected), return_exceptions=True
+        )
         features: list[dict[str, object]] = []
         warnings = list(station_warnings)
-        for station in selected:
-            station_id = str(station["id"])
-            observation_url = (
-                f"{self.COOPS_DATA_URL}?{urlencode({**query, 'station': station_id})}"
-            )
-            payload = await call_json_fetcher(
-                self.fetcher,
-                observation_url,
-                {"User-Agent": "AEGIS-Geospatial-View/1.0"},
-            )
-            feature = _normalize_coops_observation(payload, station, query)
-            if feature is None:
+        errors: list[ProviderError] = []
+        for station, outcome in zip(selected, outcomes, strict=True):
+            if isinstance(outcome, ProviderError):
+                # One station that rejects the query must not discard the others.
+                errors.append(outcome)
+                warnings.append(f"NOAA station '{station['id']}' failed: {outcome}")
+            elif isinstance(outcome, BaseException):
+                raise outcome
+            elif outcome is None:
                 warnings.append(
-                    f"NOAA station '{station_id}' returned no current water level."
+                    f"NOAA station '{station['id']}' returned no water level."
                 )
             else:
-                features.append(feature)
+                features.append(outcome)
+        if errors and not features and len(errors) == len(selected):
+            raise errors[0]
+        if station_truncated:
+            warnings.append(
+                f"Only the {len(selected)} nearest stations of the area were read; "
+                "narrow the area for the others."
+            )
 
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -289,7 +377,31 @@ class NOAAProvider(GeospatialProvider):
             if not features
             else "ok",
             result_type="features",
+            coverage={"truncated": station_truncated},
         )
+
+    # -------------------------------------------------------------------------
+    async def _coops_observation(
+        self,
+        station: dict[str, object],
+        query: dict[str, str],
+        datums: list[str] | None,
+    ) -> dict[str, object] | None:
+        """Latest observation of one station, trying fallback datums if unset."""
+
+        candidates = datums or list(COOPS_DATUM_FALLBACKS)
+        for index, datum in enumerate(candidates):
+            station_query = {**query, "datum": datum}
+            url = f"{self.COOPS_DATA_URL}?{urlencode({**station_query, 'station': str(station['id'])})}"
+            try:
+                payload = await call_json_fetcher(
+                    self.fetcher, url, {"User-Agent": "AEGIS-Geospatial-View/1.0"}
+                )
+                return _normalize_coops_observation(payload, station, station_query)
+            except ProviderInvalidQueryError:
+                if index == len(candidates) - 1:
+                    raise
+        return None
 
     # -------------------------------------------------------------------------
     async def _load_coops_stations(
@@ -327,16 +439,38 @@ class NOAAProvider(GeospatialProvider):
 
 ###############################################################################
 def _coops_query(request: ProviderRequest) -> dict[str, str]:
-    today = datetime.now(UTC).strftime("%Y%m%d")
-    return {
+    query = {
         "product": "water_level",
-        "begin_date": str(request.params.get("begin_date") or today),
-        "end_date": str(request.params.get("end_date") or today),
-        "datum": str(request.params.get("datum") or "MLLW"),
+        "datum": str(request.params.get("datum") or COOPS_DATUM_FALLBACKS[0]),
         "time_zone": str(request.params.get("time_zone") or "gmt"),
         "units": str(request.params.get("units") or "metric"),
         "format": "json",
         "application": "AEGIS-Geospatial-View",
+    }
+    if request.time is None:
+        return {**query, "date": "latest"}
+    start = request.time if request.time.tzinfo else request.time.replace(tzinfo=UTC)
+    end_value = request.params.get("end_time_iso")
+    try:
+        end = (
+            datetime.fromisoformat(str(end_value).replace("Z", "+00:00"))
+            if end_value
+            else datetime.now(UTC)
+        )
+    except ValueError as exc:
+        raise ProviderInvalidQueryError("The end time must be ISO-8601.") from exc
+    end = end if end.tzinfo else end.replace(tzinfo=UTC)
+    if end <= start:
+        raise ProviderInvalidQueryError("The end time must follow the start time.")
+    if end - start > timedelta(days=COOPS_MAX_RANGE_DAYS):
+        raise ProviderInvalidQueryError(
+            f"NOAA water levels are limited to {COOPS_MAX_RANGE_DAYS} days per request."
+        )
+    # The newest observation inside the range is reported.
+    return {
+        **query,
+        "begin_date": start.astimezone(UTC).strftime("%Y%m%d %H:%M"),
+        "end_date": end.astimezone(UTC).strftime("%Y%m%d %H:%M"),
     }
 
 
@@ -380,25 +514,59 @@ def _normalize_coops_stations(payload: object) -> list[dict[str, object]]:
 
 
 ###############################################################################
-def _filter_stations(
+def _select_coops_stations(
     stations: list[dict[str, object]], request: ProviderRequest
-) -> list[dict[str, object]]:
-    filtered = stations
+) -> tuple[list[dict[str, object]], bool]:
+    """Stations of the requested area, nearest first, and whether they were capped."""
+
+    latitude = float_or_none(request.params.get("latitude"))
+    longitude = float_or_none(request.params.get("longitude"))
+    origin = (
+        (latitude, longitude)
+        if latitude is not None and longitude is not None
+        else None
+    )
     if request.bbox is not None:
         west, south, east, north = request.bbox
-        filtered = [
+        matched = [
             station
             for station in stations
-            if _station_in_bbox(
-                station,
-                west=west,
-                south=south,
-                east=east,
-                north=north,
-            )
+            if _station_in_bbox(station, west=west, south=south, east=east, north=north)
         ]
-    limit = max(1, min(int(request.params.get("station_limit") or 25), 100))
-    return filtered[:limit]
+        if origin is None:
+            reach = east + 360.0 if west > east else east
+            origin = ((south + north) / 2, ((west + reach) / 2 + 180.0) % 360.0 - 180.0)
+    elif origin is not None and (
+        radius_m := float_or_none(request.params.get("radius_m"))
+    ):
+        matched = [
+            station
+            for station in stations
+            if _station_distance_m(station, *origin) <= radius_m
+        ]
+    else:
+        raise ProviderInvalidQueryError(
+            "NOAA CO-OPS water levels need an area (bbox) or a location with a radius."
+        )
+    matched.sort(key=lambda station: _station_distance_m(station, *origin))
+    limit = max(
+        1,
+        min(
+            int(request.params.get("station_limit") or COOPS_DEFAULT_STATION_LIMIT), 100
+        ),
+    )
+    return matched[:limit], len(matched) > limit
+
+
+###############################################################################
+def _station_distance_m(
+    station: dict[str, object], latitude: float, longitude: float
+) -> float:
+    station_latitude = float_or_none(station.get("latitude"))
+    station_longitude = float_or_none(station.get("longitude"))
+    if station_latitude is None or station_longitude is None:
+        return math.inf
+    return geodesic_distance_m(latitude, longitude, station_latitude, station_longitude)
 
 
 ###############################################################################
@@ -411,8 +579,14 @@ def _normalize_coops_observation(
         raise ProviderMalformedPayloadError(
             "NOAA CO-OPS observation must be an object."
         )
-    if payload.get("error"):
-        raise ProviderUnavailableError("NOAA CO-OPS rejected the observation request.")
+    error = json_object(payload.get("error"))
+    if error:
+        message = str(error.get("message") or "")
+        if "no data" in message.casefold():
+            return None
+        raise ProviderInvalidQueryError(
+            f"NOAA CO-OPS rejected the observation request: {message}".rstrip(": ")
+        )
     raw_data = payload.get("data")
     if not is_json_array(raw_data):
         raise ProviderMalformedPayloadError(
@@ -437,6 +611,8 @@ def _normalize_coops_observation(
             "metadata": {
                 "unit": "meters" if query["units"] == "metric" else "feet",
                 "datum": query["datum"],
+                "time_zone": query["time_zone"],
+                "quality": item.get("q"),
                 "station": station["id"],
                 "state": station.get("state"),
             },
@@ -457,7 +633,67 @@ def _station_in_bbox(
     longitude = station.get("longitude")
     if not isinstance(latitude, int | float) or not isinstance(longitude, int | float):
         return False
-    return south <= latitude <= north and west <= longitude <= east
+    # A west edge east of the east edge is a box across the antimeridian.
+    in_longitude = (
+        west <= longitude <= east
+        if west <= east
+        else longitude >= west or longitude <= east
+    )
+    return south <= latitude <= north and in_longitude
+
+
+###############################################################################
+def _bbox_intersects(
+    first: tuple[float, float, float, float], second: tuple[float, float, float, float]
+) -> bool:
+    return (
+        first[0] <= second[2]
+        and first[2] >= second[0]
+        and first[1] <= second[3]
+        and first[3] >= second[1]
+    )
+
+
+###############################################################################
+def _alert_grid_is_coarse(
+    bbox: tuple[float, float, float, float] | None,
+) -> bool:
+    """Whether the box is wider than the sample grid can cover at full spacing."""
+
+    if bbox is None:
+        return False
+    west, south, east, north = bbox
+    reach = (east + 360.0 if west > east else east) - west
+    limit = ALERT_GRID_SPACING_DEGREES * (ALERT_GRID_MAX_AXIS_POINTS - 1)
+    return reach > limit or north - south > limit
+
+
+###############################################################################
+def _alert_sample_points(
+    bbox: tuple[float, float, float, float] | None,
+) -> list[tuple[float, float]]:
+    """Grid of (latitude, longitude) points covering a box, wrapped at +-180."""
+
+    if bbox is None:
+        return []
+    west, south, east, north = bbox
+    if west > east:
+        east += 360.0
+
+    def axis(low: float, high: float) -> list[float]:
+        span = high - low
+        if span <= 0.05:
+            return [(low + high) / 2]
+        count = min(
+            ALERT_GRID_MAX_AXIS_POINTS, math.ceil(span / ALERT_GRID_SPACING_DEGREES) + 1
+        )
+        return [low + span * index / (count - 1) for index in range(count)]
+
+    return [
+        (max(-90.0, min(90.0, latitude)), (longitude + 180.0) % 360.0 - 180.0)
+        for latitude in axis(south, north)
+        for longitude in axis(west, east)
+    ]
 
 
 ###############################################################################

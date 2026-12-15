@@ -83,7 +83,8 @@
     "status": "functional",
     "lastAudited": "2026-05-11",
     "knownLimitations": [
-      "Coverage is U.S.-focused and depends on active alert availability."
+      "Coverage is U.S.-focused and depends on active alert availability.",
+      "NWS cannot filter by box: the area is sampled on a grid of points (corners included, up to 6 per axis); a box wider than about 2.5 degrees is sampled coarsely and says so."
     ]
   },
   "cachePolicy": {
@@ -123,7 +124,8 @@
     "render_support": "vector",
     "coverage": "united-states",
     "limitations": [
-      "Coverage is U.S.-focused and depends on active alert availability."
+      "Coverage is U.S.-focused and depends on active alert availability.",
+      "NWS cannot filter by box: the area is sampled on a grid of points (corners included, up to 6 per axis); a box wider than about 2.5 degrees is sampled coarsely and says so."
     ],
     "fallback_ids": []
   }

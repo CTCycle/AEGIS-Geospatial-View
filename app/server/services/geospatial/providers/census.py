@@ -41,9 +41,12 @@ class CensusProvider(GeospatialProvider):
         "https://tigerweb.geo.census.gov/arcgis/rest/services/"
         "TIGERweb/State_County/MapServer"
     )
-    TIGERWEB_HYDRO_URL = (
-        f"{TIGERWEB_TRACTS_ROOT.rsplit('/', 2)[0]}/Hydro/MapServer/0/query"
-    )
+    # Linear (streams, centrelines) and areal (lakes, wide rivers) hydrography
+    # are separate TIGERweb layers; a water overlay needs both.
+    TIGERWEB_HYDRO_LAYERS = {
+        "linear": f"{TIGERWEB_TRACTS_ROOT.rsplit('/', 2)[0]}/Hydro/MapServer/0/query",
+        "areal": f"{TIGERWEB_TRACTS_ROOT.rsplit('/', 2)[0]}/Hydro/MapServer/1/query",
+    }
     ACS_API_ROOT = "https://api.census.gov/data"
     DEFAULT_ACS_VINTAGE = "2023"
 
@@ -56,35 +59,55 @@ class CensusProvider(GeospatialProvider):
 
     # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
-        if "demographics" in request.capability_id or "acs" in request.capability_id:
+        # Only the ACS join needs a key; census_tigerweb_demographics is geometry.
+        if "acs_demographic_joins" in request.capability_id:
             return await self._demographics(request)
         if request.params.get("live") and request.bbox is None:
             raise ProviderInvalidQueryError("TIGERweb layers require a bounded area.")
         if "hydrography" in request.capability_id:
-            root = self.TIGERWEB_HYDRO_URL
+            roots = self.TIGERWEB_HYDRO_LAYERS
         else:
             geography = _geography_for_request(request)
-            root = {
-                "state": f"{self.TIGERWEB_COUNTIES_ROOT}/0/query",
-                "county": f"{self.TIGERWEB_COUNTIES_ROOT}/1/query",
-                "tract": f"{self.TIGERWEB_TRACTS_ROOT}/0/query",
-                "block_group": f"{self.TIGERWEB_TRACTS_ROOT}/1/query",
-            }[geography]
-        return await self._arcgis_layer(request, root, rendering_mode="geojson")
+            roots = {
+                geography: {
+                    "state": f"{self.TIGERWEB_COUNTIES_ROOT}/0/query",
+                    "county": f"{self.TIGERWEB_COUNTIES_ROOT}/1/query",
+                    "tract": f"{self.TIGERWEB_TRACTS_ROOT}/0/query",
+                    "block_group": f"{self.TIGERWEB_TRACTS_ROOT}/1/query",
+                }[geography]
+            }
+        return await self._arcgis_layer(request, roots, rendering_mode="geojson")
 
     # -------------------------------------------------------------------------
     async def _arcgis_layer(
         self,
         request: ProviderRequest,
-        service_url: str,
+        service_urls: dict[str, str],
         *,
         rendering_mode: str,
     ) -> ProviderResponse:
-        query_url = _arcgis_query_url(service_url, request)
+        query_urls = {
+            kind: _arcgis_query_url(url, request) for kind, url in service_urls.items()
+        }
+        query_url = next(iter(query_urls.values()))
         if request.params.get("live"):
-            payload = await call_json_fetcher(self.fetcher, query_url, None)
-            features = _geojson_features(payload, provider_label="Census TIGERweb")
-            truncated = _tigerweb_truncated(payload, len(features))
+            features: list[dict[str, Any]] = []
+            truncated = False
+            for kind, url in query_urls.items():
+                payload = await call_json_fetcher(self.fetcher, url, None)
+                layer_features = _geojson_features(
+                    payload, provider_label="Census TIGERweb"
+                )
+                truncated = truncated or _tigerweb_truncated(
+                    payload, len(layer_features)
+                )
+                if len(query_urls) > 1:
+                    # Tell the layers apart (a stream centreline vs a lake polygon).
+                    for feature in layer_features:
+                        properties = dict(json_object(feature.get("properties")))
+                        properties["hydrography_layer"] = kind
+                        feature["properties"] = properties
+                features.extend(layer_features)
             return ProviderResponse(
                 capability_id=request.capability_id,
                 provider_id=self.provider_id,

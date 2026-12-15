@@ -70,7 +70,7 @@ class USGSProvider(GeospatialProvider):
         if request.params.get("live"):
             payload = await call_json_fetcher(self.fetcher, features_url)
             features = _normalize_earthquake_features(payload)
-            features = _filter_features_to_bbox(features, request.bbox)
+            features = _filter_features_to_bbox(features, request_scope_bbox(request))
             features = _filter_features_to_radius(features, request.params)
             minimum = _min_magnitude(request)
             if minimum is not None:
@@ -116,10 +116,11 @@ class USGSProvider(GeospatialProvider):
     # -------------------------------------------------------------------------
     async def _earthquake_range(self, request: ProviderRequest) -> ProviderResponse:
         start, end = _resolve_time_range(request)
+        scope_bbox = request_scope_bbox(request)
         features_url = _fdsn_event_url(
             start,
             end,
-            request.bbox,
+            scope_bbox,
             _min_magnitude(request),
             order_by=_order_by(request),
             base_url=self.FDSN_URL,
@@ -145,7 +146,7 @@ class USGSProvider(GeospatialProvider):
         raw = await call_json_fetcher(self.fetcher, features_url)
         features = self._normalize_events(raw)
         truncated = len(features) >= EARTHQUAKE_RANGE_LIMIT
-        features = _filter_features_to_bbox(features, request.bbox)
+        features = _filter_features_to_bbox(features, scope_bbox)
         features = _filter_features_to_radius(features, request.params)
         features, region_coverage = await _filter_features_to_region(features, request)
         times = [
@@ -197,19 +198,27 @@ class USGSProvider(GeospatialProvider):
 
     # -------------------------------------------------------------------------
     async def _water_services(self, request: ProviderRequest) -> ProviderResponse:
+        # Without a bounded area the API returns an arbitrary first page of the
+        # whole country, which a local filter then empties or mislabels.
+        scope_bbox = request_scope_bbox(request)
+        if scope_bbox is None:
+            raise ProviderInvalidQueryError(
+                "USGS water gauges need an area: pass a bbox or a location with a radius."
+            )
+        limit = max(1, min(int(request.params.get("limit") or 1000), 10000))
         params: dict[str, str | int] = {
             "f": "json",
-            "limit": max(1, min(int(request.params.get("limit") or 1000), 10000)),
+            "limit": limit,
             "parameter_code": str(request.params.get("parameterCd") or "00065"),
         }
-        if request.bbox is not None:
-            west, south, east, north = request.bbox
-            params["bbox"] = f"{west},{south},{east},{north}"
+        west, south, east, north = scope_bbox
+        params["bbox"] = f"{west},{south},{east},{north}"
         features_url = f"{self.WATER_DATA_ITEMS_URL}?{urlencode(params)}"
         if request.params.get("live"):
             payload = await call_json_fetcher(self.fetcher, features_url)
             features = _normalize_water_gauge_features(payload)
-            features = _filter_features_to_bbox(features, request.bbox)
+            truncated = _raw_feature_count(payload) >= limit
+            features = _filter_features_to_bbox(features, scope_bbox)
             features = _filter_features_to_radius(features, request.params)
             return ProviderResponse(
                 capability_id=request.capability_id,
@@ -226,8 +235,16 @@ class USGSProvider(GeospatialProvider):
                     "freshnessLabel": "USGS latest-continuous observations",
                 },
                 attribution=["U.S. Geological Survey"],
+                warnings=(
+                    [
+                        f"Result capped at {limit} gauges; narrow the area for the full list."
+                    ]
+                    if truncated
+                    else []
+                ),
                 result_status="valid_empty" if not features else "ok",
                 result_type="features",
+                coverage={"truncated": truncated},
             )
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -390,11 +407,55 @@ def _normalize_water_gauge_features(payload: object) -> list[dict[str, object]]:
                     "unit": properties.get("unit_of_measure"),
                     "observedProperty": properties.get("observed_property"),
                     "verticalDatum": properties.get("vertical_datum"),
+                    "approvalStatus": properties.get("approval_status"),
                     "huc": properties.get("huc"),
                 },
             }
         )
     return features
+
+
+###############################################################################
+def _raw_feature_count(payload: object) -> int:
+    features = json_object(payload).get("features")
+    return len(features) if is_json_array(features) else 0
+
+
+###############################################################################
+def _wrap_longitude(value: float) -> float:
+    return (value + 180.0) % 360.0 - 180.0
+
+
+###############################################################################
+def request_scope_bbox(
+    request: ProviderRequest,
+) -> tuple[float, float, float, float] | None:
+    """The request's bbox, or the box enclosing its radius so upstream filters it."""
+
+    if request.bbox is not None:
+        return request.bbox
+    latitude = _float_or_none(request.params.get("latitude"))
+    longitude = _float_or_none(request.params.get("longitude"))
+    radius_m = _float_or_none(request.params.get("radius_m"))
+    if (
+        latitude is None
+        or longitude is None
+        or radius_m is None
+        or radius_m <= 0
+        or not _valid_coordinates(latitude, longitude)
+    ):
+        return None
+    delta_latitude = math.degrees(radius_m / 6_371_000.0)
+    cosine = math.cos(math.radians(latitude))
+    if cosine <= 0 or delta_latitude / cosine >= 180.0:
+        return None
+    delta_longitude = delta_latitude / cosine
+    return (
+        _wrap_longitude(longitude - delta_longitude),
+        max(-90.0, latitude - delta_latitude),
+        _wrap_longitude(longitude + delta_longitude),
+        min(90.0, latitude + delta_latitude),
+    )
 
 
 ###############################################################################

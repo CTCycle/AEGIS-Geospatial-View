@@ -85,7 +85,8 @@
     "lastAudited": "2026-08-27",
     "knownLimitations": [
       "Station discovery is paired with a station-specific observation request for full rendering.",
-      "Observation availability depends on the selected station, product, datum, and provider coverage."
+      "Observation availability depends on the selected station, product, datum, and provider coverage.",
+      "Needs a bbox or a location with a radius; the 25 nearest stations are read and a cap is disclosed. The datum falls back from MLLW to IGLD or STND for stations without MLLW. A dated range returns the newest observation inside it (31 days at most)."
     ]
   },
   "cachePolicy": {
@@ -126,7 +127,8 @@
     "coverage": "united-states-coastal",
     "limitations": [
       "Station discovery is paired with a station-specific observation request for full rendering.",
-      "Observation availability depends on the selected station, product, datum, and provider coverage."
+      "Observation availability depends on the selected station, product, datum, and provider coverage.",
+      "Needs a bbox or a location with a radius; the 25 nearest stations are read and a cap is disclosed. The datum falls back from MLLW to IGLD or STND for stations without MLLW. A dated range returns the newest observation inside it (31 days at most)."
     ],
     "fallback_ids": []
   }

@@ -2,6 +2,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from tests.conftest import run_async_in_thread
 import json
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import asyncio
@@ -237,7 +238,11 @@ def test_usgs_provider_normalizes_live_water_gauges() -> None:
 
     response = run_async_in_thread(
         USGSProvider(fetcher=fetcher).fetch(
-            ProviderRequest(capability_id="usgs_water_gauges", params={"live": True})
+            ProviderRequest(
+                capability_id="usgs_water_gauges",
+                bbox=(-78.0, 38.0, -77.0, 39.0),
+                params={"live": True},
+            )
         )
     )
 
@@ -368,7 +373,7 @@ def test_noaa_provider_resolves_missing_alert_geometry_from_affected_zones() -> 
     )
 
     assert calls[0].startswith("https://api.weather.gov/alerts/active")
-    assert sorted(calls[1:]) == zone_urls
+    assert sorted(call for call in calls if "/zones/" in call) == zone_urls
     feature = response.payload["features"][0]
     assert feature["geometry"]["type"] == "GeometryCollection"
     assert len(feature["geometry"]["geometries"]) == 2
@@ -1203,7 +1208,8 @@ async def test_gdacs_events_are_reported_points_filtered_by_type_level_and_bbox(
         and "eventlist=FL" in urls[0]
         and "alertlevel=Orange" in urls[0]
     )
-    assert "pagenumber=1" in urls[0] and len(urls) == 1  # a short page ends paging
+    # A short page ends paging: only the first parallel wave is requested.
+    assert "pagenumber=1" in urls[0] and len(urls) <= 5
     [event] = response.payload["features"]
     assert event["country"] == "Vietnam" and event["alert_level"] == "Orange"
     assert (
@@ -1404,3 +1410,250 @@ async def test_jrc_surface_water_is_a_render_only_tile_descriptor():
         )
     )
     assert future.coverage["temporal_scope_satisfied"] is False
+
+
+# --- QA group A regressions ---
+
+
+###############################################################################
+def _alert(alert_id: str, message_type: str = "Alert") -> dict:
+    return {
+        "id": alert_id,
+        "properties": {"event": "Winter Weather Advisory", "messageType": message_type},
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]],
+        },
+    }
+
+
+###############################################################################
+def test_noaa_alerts_sample_the_area_keep_updates_and_reject_foreign_areas() -> None:
+    urls: list[str] = []
+
+    async def fetcher(url: str, headers=None):  # noqa: ANN001
+        urls.append(url)
+        if "point=0." in url:  # outside NWS coverage
+            raise ProviderInvalidQueryError("out of bounds")
+        return {"type": "FeatureCollection", "features": [_alert("same", "Update")]}
+
+    request = ProviderRequest(
+        capability_id="noaa_weather_alerts",
+        bbox=(170.0, 50.0, -160.0, 56.0),  # across the antimeridian
+        params={"live": True},
+    )
+    response = run_async_in_thread(NOAAProvider(fetcher=fetcher).fetch(request))
+
+    assert all("message_type" not in url and "point=" in url for url in urls)
+    assert len(urls) > 4 and all(
+        -180 <= float(url.split("point=")[1].split(",")[1]) <= 180 for url in urls
+    )
+    assert response.payload["totalResults"] == 1  # merged by id, Update kept
+    assert response.coverage == {"truncated": True} and response.warnings
+
+    async def outside(url: str, headers=None):  # noqa: ANN001
+        raise ProviderInvalidQueryError("out of bounds")
+
+    with pytest.raises(ProviderInvalidQueryError, match="United States"):
+        run_async_in_thread(NOAAProvider(fetcher=outside).fetch(request))
+
+
+###############################################################################
+def test_noaa_coops_survives_a_rejecting_station_and_falls_back_on_datum() -> None:
+    urls: list[str] = []
+
+    async def fetcher(url: str, headers=None):  # noqa: ANN001
+        urls.append(url)
+        if "stations.json" in url:
+            return {
+                "stations": [
+                    {"id": "100", "name": "Tidal", "lat": 40.0, "lng": -74.0},
+                    {"id": "200", "name": "Lake", "lat": 40.1, "lng": -74.0},
+                    {"id": "300", "name": "Broken", "lat": 40.2, "lng": -74.0},
+                ]
+            }
+        query = parse_qs(urlsplit(url).query)
+        station, datum = query["station"][0], query["datum"][0]
+        if station == "300" or (station == "200" and datum == "MLLW"):
+            raise ProviderInvalidQueryError("There is no MLLW for the station")
+        return {"data": [{"t": "2026-12-15 10:00", "v": "1.5", "q": "p"}]}
+
+    response = run_async_in_thread(
+        NOAAProvider(fetcher=fetcher).fetch(
+            ProviderRequest(
+                capability_id="noaa_coops_water_levels",
+                bbox=(-75.0, 39.0, -73.0, 41.0),
+                time=datetime(2026, 12, 10, tzinfo=UTC),
+                params={"live": True, "end_time_iso": "2026-12-11T00:00:00Z"},
+            )
+        )
+    )
+
+    by_id = {item["id"]: item for item in response.payload["features"]}
+    assert set(by_id) == {"100", "200"}
+    assert by_id["100"]["metadata"]["datum"] == "MLLW"
+    assert by_id["200"]["metadata"]["datum"] == "IGLD"
+    assert any("'300'" in warning for warning in response.warnings)
+    data_query = parse_qs(urlsplit(urls[-1]).query)
+    assert data_query["begin_date"] == ["20261210 00:00"]
+    assert data_query["end_date"] == ["20261211 00:00"]
+    with pytest.raises(ProviderInvalidQueryError, match="area"):
+        run_async_in_thread(
+            NOAAProvider(fetcher=fetcher).fetch(
+                ProviderRequest(
+                    capability_id="noaa_coops_water_levels", params={"live": True}
+                )
+            )
+        )
+
+
+###############################################################################
+def test_usgs_gauges_and_quakes_bound_the_query_by_area_or_radius() -> None:
+    urls: list[str] = []
+
+    async def fetcher(url: str, headers=None):  # noqa: ANN001
+        urls.append(url)
+        return {"type": "FeatureCollection", "features": []}
+
+    near = {"latitude": 38.9, "longitude": -77.1, "radius_m": 20_000, "live": True}
+    run_async_in_thread(
+        USGSProvider(fetcher=fetcher).fetch(
+            ProviderRequest(capability_id="usgs_water_gauges", params=near)
+        )
+    )
+    run_async_in_thread(
+        USGSProvider(fetcher=fetcher).fetch(
+            ProviderRequest(
+                capability_id="usgs_earthquakes",
+                time=datetime(2026, 12, 1, tzinfo=UTC),
+                params=near,
+            )
+        )
+    )
+
+    assert all("bbox=-77." in urls[0] for _ in [0])
+    assert "minlongitude=-77." in urls[1] and "maxlatitude=39." in urls[1]
+    with pytest.raises(ProviderInvalidQueryError, match="area"):
+        run_async_in_thread(
+            USGSProvider(fetcher=fetcher).fetch(
+                ProviderRequest(
+                    capability_id="usgs_water_gauges", params={"live": True}
+                )
+            )
+        )
+
+
+###############################################################################
+def test_gdacs_reads_pages_in_parallel_and_discloses_an_exhausted_time_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def page(count: int) -> dict:
+        return {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "geometry": {"type": "Point", "coordinates": [1.0, 2.0]},
+                    "properties": {"eventtype": "EQ", "eventid": number},
+                }
+                for number in range(count)
+            ],
+        }
+
+    async def fast(url: str, headers=None):  # noqa: ANN001
+        return page(100) if "pagenumber=1" in url else page(5)
+
+    complete = run_async_in_thread(
+        GDACSProvider(fetcher=fast).fetch(
+            ProviderRequest(capability_id="gdacs_disaster_events")
+        )
+    )
+    assert complete.result_status == "ok" and not complete.warnings
+
+    async def slow(url: str, headers=None):  # noqa: ANN001
+        if "pagenumber=1" in url:
+            return page(100)
+        await asyncio.sleep(5)
+        return page(100)
+
+    monkeypatch.setattr(
+        "server.services.geospatial.providers.gdacs.GDACS_TIME_BUDGET_SECONDS", 0.2
+    )
+    partial = run_async_in_thread(
+        GDACSProvider(fetcher=slow).fetch(
+            ProviderRequest(capability_id="gdacs_disaster_events")
+        )
+    )
+    assert partial.result_status == "partial" and partial.partial
+    assert (
+        partial.coverage["truncated"] is True and "time budget" in partial.warnings[0]
+    )
+
+
+###############################################################################
+def test_census_hydrography_includes_areal_water_and_demographics_is_keyless_geometry() -> (
+    None
+):
+    from server.services.geospatial.providers.census import CensusProvider
+
+    urls: list[str] = []
+
+    async def fetcher(url: str, headers=None):  # noqa: ANN001
+        urls.append(url)
+        return {
+            "type": "FeatureCollection",
+            "features": [{"type": "Feature", "properties": {"GEOID": "1"}}],
+        }
+
+    bbox = (-120.15, 38.95, -119.93, 39.25)
+    water = run_async_in_thread(
+        CensusProvider(fetcher=fetcher).fetch(
+            ProviderRequest(
+                capability_id="census_tigerweb_hydrography",
+                bbox=bbox,
+                params={"live": True},
+            )
+        )
+    )
+    assert [url.split("/MapServer/")[1][:1] for url in urls] == ["0", "1"]
+    assert {
+        item["properties"]["hydrography_layer"] for item in water.payload["features"]
+    } == {"linear", "areal"}
+
+    urls.clear()
+    geometry = run_async_in_thread(
+        CensusProvider(fetcher=fetcher).fetch(  # no api key configured
+            ProviderRequest(
+                capability_id="census_tigerweb_demographics",
+                bbox=bbox,
+                params={"live": True},
+            )
+        )
+    )
+    assert geometry.result_type == "features" and "Tracts_Blocks" in urls[0]
+    assert all("api.census.gov" not in url for url in urls)
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("provider", "capability_id"),
+    [
+        (NOAAProvider(), "noaa_radar"),
+        (FEMAProvider(), "fema_nfhl_flood_zones"),
+    ],
+)
+def test_us_only_raster_layers_reject_an_area_outside_their_coverage(
+    provider, capability_id: str
+) -> None:
+    rome = (12.4, 41.8, 12.6, 42.0)
+    with pytest.raises(ProviderInvalidQueryError, match="United States"):
+        run_async_in_thread(
+            provider.fetch(ProviderRequest(capability_id=capability_id, bbox=rome))
+        )
+    inside = run_async_in_thread(
+        provider.fetch(
+            ProviderRequest(
+                capability_id=capability_id, bbox=(-95.4, 29.7, -95.3, 29.8)
+            )
+        )
+    )
+    assert inside.result_type == "raster"

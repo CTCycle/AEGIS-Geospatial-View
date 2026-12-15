@@ -8,16 +8,19 @@ inundation or impact footprint.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 from server.common.typing import is_json_array, is_json_object, json_object
 from server.services.geospatial.providers.base import (
+    ProviderError,
     ProviderInvalidQueryError,
     ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
 )
+from server.services.geospatial.providers.usgs import request_scope_bbox
 from server.services.geospatial.providers.http import (
     JsonFetcher,
     call_json_fetcher,
@@ -31,6 +34,10 @@ GDACS_CURRENT_DAYS = 7
 # The event list returns pages of 100; a bounded number of pages is read.
 GDACS_PAGE_SIZE = 100
 GDACS_MAX_PAGES = 10
+# GDACS answers a page in 1-4 s and cannot filter by area, so pages are read in
+# parallel waves under a time budget that stays inside the provider deadline.
+GDACS_PAGE_CONCURRENCY = 5
+GDACS_TIME_BUDGET_SECONDS = 20.0
 EVENT_TYPES: dict[str, str] = {
     "earthquake": "EQ",
     "earthquakes": "EQ",
@@ -79,19 +86,8 @@ class GDACSProvider:
             "alertlevel": ";".join(alert_levels or list(ALERT_LEVELS.values())),
         }
         url = f"{GDACS_EVENTS_URL}?{urlencode(query)}"
-        events: list[dict[str, object]] = []
-        truncated = True
-        for page in range(1, GDACS_MAX_PAGES + 1):
-            batch = normalize_gdacs_events(
-                await call_json_fetcher(
-                    self.fetcher, f"{url}&{urlencode({'pagenumber': page})}"
-                )
-            )
-            events.extend(batch)
-            if len(batch) < GDACS_PAGE_SIZE:
-                truncated = False
-                break
-        features = _within_bbox(_unique(events), request.bbox)
+        events, truncated, page_warnings = await self._read_pages(url)
+        features = _within_bbox(_unique(events), request_scope_bbox(request))
         times = [
             value
             for value in (item.get("time") for item in features)
@@ -108,21 +104,21 @@ class GDACSProvider:
                 "totalResults": len(features),
             },
             attribution=[GDACS_ATTRIBUTION],
-            warnings=(
-                [
-                    f"Result capped at {GDACS_MAX_PAGES * GDACS_PAGE_SIZE} events; narrow the "
-                    "period, event types or alert levels for the full list."
-                ]
-                if truncated
-                else []
+            warnings=page_warnings,
+            result_status=(
+                "partial"
+                if truncated and features
+                else "ok"
+                if features
+                else "valid_empty"
             ),
-            result_status="ok" if features else "valid_empty",
+            partial=truncated and bool(features),
             result_type="features",
             observation_time=datetime.fromtimestamp(max(times) / 1000, UTC).isoformat()
             if times
             else None,
             coverage={
-                "type": "bbox" if request.bbox else "global",
+                "type": "bbox" if request_scope_bbox(request) else "global",
                 "temporal_scope_satisfied": True,
                 "truncated": truncated,
                 "footprint_basis": "reported_point",
@@ -133,6 +129,70 @@ class GDACSProvider:
             },
             source_url=url,
         )
+
+    # -------------------------------------------------------------------------
+    async def _read_pages(
+        self, url: str
+    ) -> tuple[list[dict[str, object]], bool, list[str]]:
+        """Read event pages in parallel waves; a short or failed read is disclosed."""
+
+        events: list[dict[str, object]] = []
+        deadline = asyncio.get_running_loop().time() + GDACS_TIME_BUDGET_SECONDS
+        page = 1
+        while page <= GDACS_MAX_PAGES:
+            wave = range(page, min(page + GDACS_PAGE_CONCURRENCY, GDACS_MAX_PAGES + 1))
+            remaining = deadline - asyncio.get_running_loop().time()
+            tasks = [
+                asyncio.create_task(
+                    call_json_fetcher(
+                        self.fetcher, f"{url}&{urlencode({'pagenumber': number})}"
+                    )
+                )
+                for number in wave
+            ]
+            _, pending = await asyncio.wait(tasks, timeout=max(remaining, 0.0))
+            for task in pending:
+                task.cancel()
+            batches: list[list[dict[str, object]] | None] = []
+            for task in tasks:
+                if task in pending:
+                    batches.append(None)
+                    continue
+                try:
+                    batches.append(normalize_gdacs_events(task.result()))
+                except ProviderError:
+                    if page == 1 and task is tasks[0]:
+                        raise
+                    batches.append(None)
+            for batch in batches:
+                if batch is None:
+                    reason = (
+                        "The time budget ran out"
+                        if pending
+                        else "A GDACS page could not be read"
+                    )
+                    return events, True, [_page_warning(reason)]
+                events.extend(batch)
+                if len(batch) < GDACS_PAGE_SIZE:
+                    return events, False, []
+            page += GDACS_PAGE_CONCURRENCY
+        return (
+            events,
+            True,
+            [
+                _page_warning(
+                    f"Result capped at {GDACS_MAX_PAGES * GDACS_PAGE_SIZE} events"
+                )
+            ],
+        )
+
+
+###############################################################################
+def _page_warning(reason: str) -> str:
+    return (
+        f"{reason}; the list is incomplete, so narrow the period, event types or "
+        "alert levels for the rest."
+    )
 
 
 ###############################################################################

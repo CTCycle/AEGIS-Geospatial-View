@@ -140,7 +140,9 @@
     "output_geometry_type": "line/polygon",
     "render_support": "vector",
     "coverage": "us",
-    "limitations": [],
+    "limitations": [
+      "Returns linear (streams, centrelines) and areal (lakes, wide rivers) hydrography as two TIGERweb layers, each capped at 2000 records; the hydrography_layer property tells them apart."
+    ],
     "fallback_ids": []
   }
 }
