@@ -682,20 +682,6 @@ class OverlayCollectionState(BaseModel):
 
 
 ###############################################################################
-class OverlayMutationResult(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    collection_id: str = "active-map"
-    revision: int
-    added_instance_ids: list[str] = Field(default_factory=lambda: list[str]())
-    removed_instance_ids: list[str] = Field(default_factory=lambda: list[str]())
-    updated_instance_ids: list[str] = Field(default_factory=lambda: list[str]())
-    unmatched_selectors: list[str] = Field(default_factory=lambda: list[str]())
-    ambiguous_selectors: list[str] = Field(default_factory=lambda: list[str]())
-    clarification: str | None = None
-
-
-###############################################################################
 class MapSession(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
