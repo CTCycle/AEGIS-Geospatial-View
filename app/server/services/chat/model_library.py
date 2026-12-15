@@ -428,11 +428,8 @@ class ChatModelLibraryService:
             tool_capability_cache=self.ollama_tool_capability_cache,
             transport_policy=self.transport_policy,
         )
-        get_metadata = getattr(ollama, "get_model_context_metadata", None)
-        if not callable(get_metadata):
-            return
         try:
-            metadata = get_metadata(model_name)
+            metadata = ollama.get_model_context_metadata(model_name)
         except Exception:
             return
         if not is_json_object(metadata):

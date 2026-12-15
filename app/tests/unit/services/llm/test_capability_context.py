@@ -188,7 +188,7 @@ class _ModelLibrary:
         return self.descriptor
 
     # -------------------------------------------------------------------------
-    def find_model(self, **kwargs):  # noqa: ANN003, ANN201
+    def refresh_selected_model(self, **kwargs):  # noqa: ANN003, ANN201
         self.selected_calls += 1
         if isinstance(self.selected_descriptor, Exception):
             raise self.selected_descriptor

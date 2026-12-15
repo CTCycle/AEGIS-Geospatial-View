@@ -254,7 +254,7 @@ def conversations_api_client() -> TestClient:
         run_repository=run_repository,
         aggregation_service=AggregatedRequestService(),
         event_publisher=publisher,
-        run_orchestrator=object(),  # type: ignore[arg-type]
+        run_orchestrator=SimpleNamespace(render_completion_service=None),  # type: ignore[arg-type]
     )
     app.state.conversation_snapshot_service = ConversationSnapshotService(
         conversation_repository=conversation_repository,
@@ -442,6 +442,8 @@ class _Backend:
 
 ###############################################################################
 class _Agent:
+    render_completion_service = None
+
     # -------------------------------------------------------------------------
     def __init__(self, runs: AgentRunRepository, publisher: RunEventPublisher) -> None:
         self.runs = runs

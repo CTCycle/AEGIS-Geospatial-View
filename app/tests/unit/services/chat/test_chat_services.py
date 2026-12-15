@@ -501,6 +501,10 @@ class FakeModelLibraryService:
         self.model_overrides = model_overrides or {}
 
     # -------------------------------------------------------------------------
+    def invalidate_dynamic_catalogs(self) -> None:
+        return None
+
+    # -------------------------------------------------------------------------
     @staticmethod
     def normalize_ollama_url(ollama_url: str) -> str:
         return ollama_url.replace("http://localhost", "http://127.0.0.1")

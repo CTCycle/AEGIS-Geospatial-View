@@ -60,6 +60,22 @@ class _Factory:
 
 ###############################################################################
 class _Catalog:
+    # -------------------------------------------------------------------------
+    def mentions_capability(self, _text: str) -> bool:
+        return True
+
+    # -------------------------------------------------------------------------
+    def names_catalog_entry(self, _text: str) -> bool:
+        return False
+
+    # -------------------------------------------------------------------------
+    def requests_catalog_entities(self, _text: str) -> bool:
+        return False
+
+    # -------------------------------------------------------------------------
+    def unserved_source_names(self, _text: str, _executed: list[str]) -> list[str]:
+        return []
+
     def is_enabled(self, capability_id: str) -> bool:
         return True
 

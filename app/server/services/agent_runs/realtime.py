@@ -7,8 +7,7 @@ import logging
 import os
 import time
 from contextlib import suppress
-from collections.abc import Awaitable, Callable
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -44,7 +43,6 @@ from server.services.agent_runs.lifecycle import RunLifecycleService
 from server.services.agent_runs.metrics import RealtimeMetrics
 from server.services.agent_runs.render_completion import (
     RenderAcknowledgementError,
-    RenderAcknowledgementResult,
     RenderCompletionService,
 )
 from server.services.agent_runs.steering import RunSteeringService
@@ -480,25 +478,9 @@ class RealtimeConnection:
     # -------------------------------------------------------------------------
     async def _render_ack(self, message: RealtimeClientMessage) -> None:
         payload = RealtimeRenderAckPayload.model_validate(message.payload)
-        acknowledge_render = getattr(self.lifecycle_service, "acknowledge_render", None)
-        if callable(acknowledge_render):
-            acknowledge = cast(
-                Callable[
-                    [str, RealtimeRenderAckPayload],
-                    Awaitable[RenderAcknowledgementResult],
-                ],
-                acknowledge_render,
-            )
-            result = await acknowledge(self.conversation_id, payload)
-        else:
-            if self.render_completion_service is None:
-                raise RenderAcknowledgementError(
-                    "Render acknowledgment is unavailable."
-                )
-            result = await self.render_completion_service.acknowledge(
-                conversation_id=self.conversation_id,
-                payload=payload,
-            )
+        result = await self.lifecycle_service.acknowledge_render(
+            self.conversation_id, payload
+        )
         await self._send(
             "run.ack",
             correlation_id=message.message_id,

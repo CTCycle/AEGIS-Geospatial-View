@@ -507,13 +507,8 @@ def _execute_capability_handler(service: CapabilityExecutionService) -> Any:
         internal_request = ExecuteCapabilityInput.model_validate(
             request.model_dump(mode="python")
         )
-        contract_provider = getattr(
-            getattr(service, "capability_registry", None), "execution_contract", None
-        )
-        contract = (
-            json_object(contract_provider(internal_request.capability_id))
-            if callable(contract_provider)
-            else {}
+        contract = service.capability_registry.execution_contract(
+            internal_request.capability_id
         )
         scope_kinds = json_array(contract.get("supported_scope_kinds"))
         bound_request = _bind_execute_request(
@@ -1197,10 +1192,7 @@ def _capability_semantic_validator(
 def _declared_operations(
     capability_registry: CapabilityRegistry, capability_id: str
 ) -> list[str]:
-    contract_provider = getattr(capability_registry, "execution_contract", None)
-    if not callable(contract_provider):
-        return []
-    contract = cast(dict[str, Any], contract_provider(capability_id))
+    contract = capability_registry.execution_contract(capability_id)
     raw = contract.get("supported_operations")
     if not isinstance(raw, list):
         return []
@@ -1214,11 +1206,8 @@ def _manifest_contract_errors(
 ) -> tuple[list[str], dict[str, Any] | None]:
     """Check operation and arguments against the chosen capability's manifest."""
 
-    schema_provider = getattr(capability_registry, "argument_schema", None)
-    if not callable(schema_provider):
-        return [], None
     try:
-        schema = schema_provider(request.capability_id)
+        schema = capability_registry.argument_schema(request.capability_id)
     except Exception:
         return [
             "The selected capability does not expose a usable argument schema."
@@ -1234,17 +1223,15 @@ def _manifest_contract_errors(
         errors.append(
             f"operation '{request.operation}' is not declared by this capability."
         )
-    if isinstance(schema, dict):
-        typed_schema = cast(dict[str, Any], schema)
-        if isinstance(typed_schema.get("properties"), dict):
-            # Declared names are the whole contract: unknown keys are never forwarded.
-            schema = {**typed_schema, "additionalProperties": False}
+    if isinstance(schema.get("properties"), dict):
+        # Declared names are the whole contract: unknown keys are never forwarded.
+        schema = {**schema, "additionalProperties": False}
     errors.extend(
         _json_schema_errors(
             _manifest_arguments(request.arguments), schema, path="arguments"
         )
     )
-    return errors, cast(dict[str, Any], schema) if isinstance(schema, dict) else None
+    return errors, schema
 
 
 ###############################################################################
@@ -1438,14 +1425,10 @@ def _execute_argument_schema_provider(
     def provide(
         request: ExecuteCapabilityInput, _state: AgentRunState
     ) -> dict[str, Any] | None:
-        argument_schema = getattr(capability_registry, "argument_schema", None)
-        if not callable(argument_schema):
-            return None
         try:
-            schema = argument_schema(request.capability_id)
+            return dict(capability_registry.argument_schema(request.capability_id))
         except Exception:
             return None
-        return dict(cast(dict[str, Any], schema)) if isinstance(schema, dict) else None
 
     return provide
 

@@ -114,6 +114,7 @@ class FakeEvidenceRepository:
 class FakeCapabilityExecutionService:
     # -------------------------------------------------------------------------
     def __init__(self) -> None:
+        self.capability_registry = SimpleNamespace(execution_contract=lambda _id: {})
         self.context: ToolExecutionContext | None = None
         self.request: ExecuteCapabilityInput | None = None
 

@@ -5,7 +5,7 @@ from time import monotonic
 from typing import Any
 
 from server.common.constants import OLLAMA_DEFAULT_HOST
-from server.common.typing import is_json_object, json_object
+from server.common.typing import json_object
 from server.repositories.model_settings import ModelSettingsRepository
 from server.services.chat.model_library import ChatModelLibraryService
 from server.services.llm.context_budget import (
@@ -138,35 +138,11 @@ class ModelContextProfileResolver:
         previous_profile = cached.profile if cached is not None else None
         descriptor: dict[str, Any] | None = None
         try:
-            refresh = getattr(
-                self.model_library_service, "refresh_selected_model", None
+            descriptor = self.model_library_service.refresh_selected_model(
+                provider=normalized_provider,
+                model_name=normalized_model,
+                ollama_url=self._ollama_url(),
             )
-            if callable(refresh):
-                refreshed: object = refresh(
-                    provider=normalized_provider,
-                    model_name=normalized_model,
-                    ollama_url=self._ollama_url(),
-                )
-                descriptor = refreshed if is_json_object(refreshed) else None
-            else:
-                found: object = self.model_library_service.find_model(
-                    provider=normalized_provider,
-                    model_name=normalized_model,
-                    ollama_url=self._ollama_url(),
-                )
-                descriptor = found if is_json_object(found) else None
-        except TypeError:
-            # Small test doubles and older adapters may not accept the optional
-            # probe-status argument.  A selected lookup remains best effort.
-            try:
-                found = self.model_library_service.find_model(
-                    provider=normalized_provider,
-                    model_name=normalized_model,
-                    ollama_url=self._ollama_url(),
-                )
-                descriptor = found if is_json_object(found) else None
-            except Exception:
-                descriptor = None
         except Exception:
             descriptor = None
 

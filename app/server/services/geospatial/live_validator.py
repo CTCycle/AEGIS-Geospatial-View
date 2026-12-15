@@ -534,17 +534,7 @@ def _capability_id(check: LiveCheck) -> str:
 
 ###############################################################################
 def _credential_is_configured(registry: ProviderRegistry, provider_id: str) -> bool:
-    resolver = getattr(registry, "credential_resolver", None)
-    is_configured = getattr(resolver, "is_configured", None)
-    if callable(is_configured):
-        return bool(is_configured(provider_id))
-    provider_credentials_present = getattr(
-        registry, "provider_credentials_present", None
-    )
-    return bool(
-        callable(provider_credentials_present)
-        and provider_credentials_present(provider_id)
-    )
+    return registry.credential_resolver.is_configured(provider_id)
 
 
 ###############################################################################

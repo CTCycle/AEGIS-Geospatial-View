@@ -36,7 +36,6 @@ class PolicyEngine:
         capability_registry: CapabilityRegistry | None = None,
         runtime_registry: RuntimeRegistry | None = None,
         location_resolver: Any | None = None,
-        **_: Any,
     ) -> None:
         self.capability_registry = capability_registry
         self.runtime_registry = runtime_registry

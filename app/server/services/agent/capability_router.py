@@ -455,10 +455,7 @@ class CapabilityRouter:
         target, coordinate_output = match
         if not _FAST_ROUTE_COORDINATES.match(target):
             # A catalog word ("airports", "webcams") names a layer, not a place.
-            mentions_capability = getattr(
-                self.capability_registry, "mentions_capability", None
-            )
-            if not callable(mentions_capability) or mentions_capability(target):
+            if self.capability_registry.mentions_capability(target):
                 return None
         route = build_location_map_route([target])
         if coordinate_output:
@@ -479,7 +476,6 @@ class CapabilityRouter:
         completion contract consistent instead of each keeping a vocabulary.
         """
 
-        requests = getattr(self.capability_registry, "requests_catalog_entities", None)
         text = affirmative_request_text(user_message)
         if _INLINE_COORDINATE_PAIR.search(text) or LABELED_COORDINATE_PAIR_RE.search(
             text
@@ -487,7 +483,7 @@ class CapabilityRouter:
             # "Use the coordinates as given" names the stated pair, not the
             # catalog's coordinate records.
             text = _COORDINATES_WORD.sub(" ", text)
-        return bool(callable(requests) and requests(text))
+        return self.capability_registry.requests_catalog_entities(text)
 
     # -------------------------------------------------------------------------
     def _normalize_presentation_query_route(
@@ -520,8 +516,7 @@ class CapabilityRouter:
         basemaps = self.capability_registry.list_basemaps()
         # The user, not only the route model, must name the map style.
         styled = bool(basemaps) and names_basemap_style(user_message, basemaps)
-        names_entry = getattr(self.capability_registry, "names_catalog_entry", None)
-        mentions = getattr(self.capability_registry, "mentions_capability", None)
+        names_entry = self.capability_registry.names_catalog_entry
         location_queries = {"place search", "map viewport", "geocoding"}
         queries = [str(query).strip().casefold() for query in route.capability_queries]
         target_words = {
@@ -532,9 +527,7 @@ class CapabilityRouter:
 
         def basemap_query(query: str) -> bool:
             return (
-                styled
-                and refers_to_basemap(query, basemaps)
-                and not (callable(names_entry) and names_entry(query))
+                styled and refers_to_basemap(query, basemaps) and not names_entry(query)
             )
 
         style_words = _UNSUPPORTED_STYLE_WORDS | {
@@ -553,7 +546,8 @@ class CapabilityRouter:
                 bool(words)
                 and residual <= target_words
                 and not (
-                    callable(mentions) and residual and mentions(" ".join(residual))
+                    residual
+                    and self.capability_registry.mentions_capability(" ".join(residual))
                 )
             )
 
@@ -563,8 +557,8 @@ class CapabilityRouter:
         # Data obligations come from the user's words: where the message asks
         # only where one named place is and names no dataset beside it, the
         # model's query wording does not create one.
-        message_names_data = callable(mentions) and any(
-            mentions(word)
+        message_names_data = any(
+            self.capability_registry.mentions_capability(word)
             for word in _affirmative_terms(user_message)
             - _PRESENTATION_QUERY_WORDS
             - target_words
@@ -612,10 +606,9 @@ class CapabilityRouter:
         capability query so discovery can match it.
         """
 
-        names_entry = getattr(self.capability_registry, "names_catalog_entry", None)
+        names_entry = self.capability_registry.names_catalog_entry
         if (
-            not callable(names_entry)
-            or route.task_mode != "execute"
+            route.task_mode != "execute"
             or route.primary_domain is CapabilityDomain.MAP_STATE
             or route.operation == "discover_available_map_data"
         ):

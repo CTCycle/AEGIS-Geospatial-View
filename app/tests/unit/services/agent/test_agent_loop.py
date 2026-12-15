@@ -185,6 +185,22 @@ class FakeFactory:
 ###############################################################################
 class FakeCapabilityRegistry:
     # -------------------------------------------------------------------------
+    def mentions_capability(self, _text: str) -> bool:
+        return True
+
+    # -------------------------------------------------------------------------
+    def names_catalog_entry(self, _text: str) -> bool:
+        return False
+
+    # -------------------------------------------------------------------------
+    def requests_catalog_entities(self, _text: str) -> bool:
+        return False
+
+    # -------------------------------------------------------------------------
+    def unserved_source_names(self, _text: str, _executed: list[str]) -> list[str]:
+        return []
+
+    # -------------------------------------------------------------------------
     def servable_queries(self, queries: Any) -> list[str]:
         return list(queries)
 

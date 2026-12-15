@@ -54,9 +54,7 @@ class RunLifecycleService:
         self.aggregation_service = aggregation_service
         self.event_publisher = event_publisher
         self.run_orchestrator = run_orchestrator
-        self.render_completion_service = getattr(
-            run_orchestrator, "render_completion_service", None
-        )
+        self.render_completion_service = run_orchestrator.render_completion_service
         self._tasks: set[asyncio.Task[ChatTurnResponse | None]] = set()
         self._tasks_by_run: dict[str, asyncio.Task[ChatTurnResponse | None]] = {}
 

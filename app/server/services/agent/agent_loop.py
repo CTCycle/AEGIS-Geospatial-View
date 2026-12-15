@@ -692,7 +692,7 @@ class AgentLoop:
         server's record. A checkpoint keeps it across resumes.
         """
 
-        capture_store = getattr(self, "capture_store", None)
+        capture_store = self.capture_store
         if capture_store is None:
             return
         view = capture_store.map_view_for_run(state.run_id or state.request_id)
@@ -3348,7 +3348,7 @@ class AgentLoop:
         """Skip the routing call for an unequivocal single-place display."""
 
         state = request.state
-        capture_store = getattr(self, "capture_store", None)
+        capture_store = self.capture_store
         if (
             capture_store is not None
             and capture_store.attachment_for_run(state.run_id or state.request_id)
@@ -3475,7 +3475,7 @@ class AgentLoop:
         """
 
         state = request.state
-        capture_store = getattr(self, "capture_store", None)
+        capture_store = self.capture_store
         if capture_store is None:
             return model_messages
         supports_vision = (
@@ -3584,7 +3584,7 @@ class AgentLoop:
         tell the user rather than guess.
         """
 
-        capture_store = getattr(self, "capture_store", None)
+        capture_store = self.capture_store
         if capture_store is None:
             return messages
         attachment = capture_store.attachment_for_run(
@@ -4328,13 +4328,12 @@ class AgentLoop:
                 and result.metadata.capability_id
             )
         )
-        registry = getattr(self.capability_router, "capability_registry", None)
-        finder = getattr(registry, "unserved_source_names", None)
-        if not executed or not callable(finder):
+        if not executed:
             state.unserved_source_names = []
             return
+        registry = self.capability_router.capability_registry
         names: list[str] = []
-        for word in cast("list[str]", finder(state.user_message, executed))[:8]:
+        for word in registry.unserved_source_names(state.user_message, executed)[:8]:
             # Keep the user's own spelling ("MODIS", "OpenAQ").
             match = re.search(rf"{re.escape(word)}", state.user_message, re.I)
             names.append(match.group(0) if match else word)
@@ -5013,11 +5012,9 @@ class AgentLoop:
         """
 
         name = "execute_geospatial_capability"
-        substitute_for = getattr(
-            getattr(self.tool_executor, "policy_engine", None), "substitute_for", None
-        )
+        policy_engine = self.tool_executor.policy_engine
         if (
-            substitute_for is None
+            policy_engine is None
             or route.explicit_capability_ids
             or self.tool_registry.get(name) is None
         ):
@@ -5053,7 +5050,7 @@ class AgentLoop:
             state.empty_result_alternatives = [*state.empty_result_alternatives, key][
                 -32:
             ]
-            alternative = substitute_for(capability_id, location, state)
+            alternative = policy_engine.substitute_for(capability_id, location, state)
             alternative_id = str(json_object(alternative).get("id") or "")
             target = (alternative_id, location_ref.casefold())
             if (

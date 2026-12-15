@@ -664,6 +664,10 @@ def test_exclusive_radius_constraint_rejects_before_handler_execution() -> None:
         def argument_schema(self, _capability_id: str) -> dict[str, Any]:
             return manifest_schema
 
+        # -------------------------------------------------------------------------
+        def execution_contract(self, _capability_id: str) -> dict[str, Any]:
+            return {}
+
     def provide_schema(_arguments: BaseModel, _state: AgentRunState) -> dict[str, Any]:
         return manifest_schema
 

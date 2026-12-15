@@ -288,14 +288,9 @@ class ChatSettingsService:
             google_base_url=next_google_base_url,
             deepseek_base_url=next_deepseek_base_url,
         )
-        invalidate_catalogs = getattr(
-            self.model_library_service, "invalidate_dynamic_catalogs", None
-        )
-        if callable(invalidate_catalogs):
-            invalidate_catalogs()
-        invalidate_profile = getattr(self.context_profile_resolver, "invalidate", None)
-        if callable(invalidate_profile):
-            invalidate_profile()
+        self.model_library_service.invalidate_dynamic_catalogs()
+        if self.context_profile_resolver is not None:
+            self.context_profile_resolver.invalidate()
         return self.get_settings()
 
     # -------------------------------------------------------------------------

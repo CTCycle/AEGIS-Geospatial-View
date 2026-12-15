@@ -57,6 +57,8 @@ class _InMemoryBackend:
 
 ###############################################################################
 class _FakeRunOrchestrator:
+    render_completion_service = None
+
     # -------------------------------------------------------------------------
     def __init__(self) -> None:
         self.started: list[str] = []
@@ -787,6 +789,8 @@ def test_cancel_run_cancels_the_matching_in_flight_task(run_repositories) -> Non
 
     ###############################################################################
     class _BlockingOrchestrator:
+        render_completion_service = None
+
         # -------------------------------------------------------------------------
         def __init__(self) -> None:
             self.started = asyncio.Event()

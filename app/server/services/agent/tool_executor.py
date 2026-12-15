@@ -13,7 +13,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ValidationError
 
 from server.common.logging_handlers import log_unexpected_failure
-from server.common.typing import is_json_object, json_object
+from server.common.typing import is_json_object
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.reliability import (
@@ -31,6 +31,7 @@ from server.domain.agent.tool_result import (
 )
 from server.domain.agent.tools import RegisteredTool
 from server.domain.llm.types import LLMToolCall
+from server.services.agent.policy_engine import PolicyEngine
 from server.services.agent.tool_registry import ToolRegistry
 
 LOGGER = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ class ToolExecutor:
         self,
         *,
         tool_registry: ToolRegistry,
-        policy_engine: Any | None = None,
+        policy_engine: PolicyEngine | None = None,
         timeout_seconds: float = 45.0,
         trace_callback: Callable[[AgentTraceEvent], Awaitable[None] | None]
         | None = None,
@@ -304,9 +305,7 @@ class ToolExecutor:
         # calls.  The loop budget is an attempt budget, not only a successful
         # provider-execution budget.
         budget.ensure_available("tool_call")
-        record_tool_call = getattr(budget, "record_tool_call", None)
-        if callable(record_tool_call):
-            record_tool_call()
+        budget.record_tool_call()
         state.tool_calls += 1
         registered = self.tool_registry.get(tool_call.name)
         if (
@@ -622,12 +621,9 @@ class ToolExecutor:
     ) -> tuple[bool, str | None, dict[str, Any]]:
         """Return (allowed, reason, policy metadata: code and alternative)."""
 
-        authorize = getattr(self.policy_engine, "authorize", None)
-        if callable(authorize):
-            result = authorize(tool, arguments, state)
-            allowed = bool(getattr(result, "allowed", False))
-            metadata = json_object(getattr(result, "metadata", None))
-            return allowed, getattr(result, "reason", None), metadata
+        if self.policy_engine is not None:
+            decision = self.policy_engine.authorize(tool, arguments, state)
+            return decision.allowed, decision.reason, decision.metadata
         if state.route is not None:
             route_domains = {
                 state.route.primary_domain,
