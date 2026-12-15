@@ -37,6 +37,11 @@ def _leading_importance(items: list[dict[str, Any]]) -> float:
 
 
 ###############################################################################
+class GeocoderUnavailableError(RuntimeError):
+    """The geocoder did not answer, which says nothing about the place."""
+
+
+###############################################################################
 class NominatimService:
     GENERIC_QUERY_FILLERS = frozenset({"the", "central", "main", "centre", "center"})
     LEADING_ARTICLE_RE = re.compile(r"^the\s+(?P<name>\S.*)$", re.IGNORECASE)
@@ -536,21 +541,21 @@ class NominatimService:
         first_importance = float(first.get("geocoder_importance") or 0.0)
         second_importance = float(second.get("geocoder_importance") or 0.0)
         provider_importance_gap = first_importance - second_importance
-        # An unqualified city name is ambiguous when same-level candidates
+        # A name is ambiguous when same-level candidates
         # remain comparably supported.  A large provider-importance gap plus
         # a strong top confidence is deterministic evidence for a dominant
         # candidate; this avoids stopping on well-ranked global places while
         # preserving clarification for close candidates such as Cambridge.
+        if not generic_only_query and (
+            (first_confidence >= 0.8 and provider_importance_gap >= 0.25)
+            or (
+                first_confidence >= 0.7
+                and provider_importance_gap >= 0.15
+                and second_importance <= 0.8 * first_importance
+            )
+        ):
+            return []
         if not has_parent_context:
-            if not generic_only_query and (
-                (first_confidence >= 0.8 and provider_importance_gap >= 0.25)
-                or (
-                    first_confidence >= 0.7
-                    and provider_importance_gap >= 0.15
-                    and second_importance <= 0.8 * first_importance
-                )
-            ):
-                return []
             confidence_gap = 0.0
         if has_parent_context and confidence_gap >= 0.08:
             return []
@@ -811,6 +816,8 @@ class NominatimService:
             cache=self._search_cache,
             request_kind="search",
         )
+        if data is None:
+            raise GeocoderUnavailableError("The place lookup service did not respond.")
         if not is_json_array(data):
             return []
         return [item for item in data if is_json_object(item)]
@@ -1719,7 +1726,10 @@ class NominatimService:
         # raw-span matching remains useful without hardcoding a place name.
         ascii_text = re.sub(r"(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])", "", ascii_text)
         ascii_text = re.sub(r"[^A-Za-z0-9]+", " ", ascii_text)
-        return " ".join(ascii_text.lower().split())
+        # "Mount St. Helens" and "Mount Saint Helens" are one name.
+        return " ".join(
+            "saint" if token == "st" else token for token in ascii_text.lower().split()
+        )
 
     # -------------------------------------------------------------------------
     def compute_similarity_ratio(self, source: str, target: str) -> float:

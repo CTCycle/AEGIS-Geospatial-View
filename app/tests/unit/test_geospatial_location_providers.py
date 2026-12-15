@@ -1058,10 +1058,17 @@ def test_nominatim_retries_a_transient_dns_failure_but_not_a_timeout(
         monkeypatch.setattr(module.time, "sleep", lambda _s: None)
         service = NominatimService()
         service._min_request_interval_s = 0.0  # pyright: ignore[reportPrivateUsage]
-        service.perform_request({"q": f"x{len(calls)}-{id(failures)}"})
+        outage = bool(failures) and isinstance(failures[0].args[0], TimeoutError)
+        try:
+            service.perform_request({"q": f"x{len(calls)}-{id(failures)}"})
+        except module.GeocoderUnavailableError:
+            assert outage
+        else:
+            assert not outage
         return len(calls)
 
     assert run([URLError(OSError(11001, "getaddrinfo failed"))]) == 2
+    # An unanswered lookup is an outage, not an unknown place.
     assert run([URLError(socket.timeout("timed out"))]) == 1
 
 

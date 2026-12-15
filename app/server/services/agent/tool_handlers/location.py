@@ -30,6 +30,7 @@ from server.services.agent.location_resolver import (
     LocationResolver,
 )
 from server.services.agent.tool_definitions import ResolveLocationInput
+from server.services.geospatial.nominatim import GeocoderUnavailableError
 
 
 _LOCATION_TYPES = frozenset(
@@ -77,6 +78,29 @@ _MONTH_BEFORE_RE = re.compile(
     r"\s+(?:\d{1,2}(?:st|nd|rd|th)?\s*(?:to|until|through|thru|and|[-–—/])\s*)?$",
     re.IGNORECASE,
 )
+_ROAD_TYPES = frozenset(
+    {
+        "motorway",
+        "trunk",
+        "primary",
+        "secondary",
+        "tertiary",
+        "residential",
+        "unclassified",
+        "service",
+        "pedestrian",
+        "footway",
+    }
+)
+_DIRECTIONAL_PLACE_RE = re.compile(
+    r"^(?:the\s+)?(?P<direction>northern|southern|eastern|western)\s+(?P<name>\S.*)$",
+    re.IGNORECASE,
+)
+_CENTRAL_PLACE_RE = re.compile(
+    r"^(?:the\s+)?(?:central|(?:city\s+)?(?:centre|center|heart)\s+of)\s+(?P<name>\S.*)$",
+    re.IGNORECASE,
+)
+_NEAR_PLACE_RE = re.compile(r"^(?P<name>\S.*?)\s+near\s+\S.*$", re.IGNORECASE)
 _COORDINATE_PAIR_SEARCH_RE = re.compile(
     r"(?<![\d.])"
     r"(?P<latitude>[+-]?(?:\d+(?:\.\d*)?|\.\d+))"
@@ -157,7 +181,7 @@ class LocationToolHandler:
             return _failure(
                 code="invalid_location_type",
                 message=(f"Unsupported canonical location type: {expected_type}."),
-                recovery="retry_request",
+                recovery="correct_arguments",
                 started=started,
             )
 
@@ -230,23 +254,27 @@ class LocationToolHandler:
                 source="model",
             )
         memory_snapshot = _memory_snapshot(state)
-        result = await self.resolver.resolve_location_signals([signal], memory_snapshot)
-        if request.expected_location_type is None and coordinates is None:
-            if isinstance(result, ResolvedLocation):
-                result = await self._prefer_prominent_landmark(
-                    query, result, memory_snapshot, state
-                )
-            elif result.reason == NO_CANDIDATE_REASON:
-                # The untyped default is "city"; a country or region ("Italy")
-                # or a named site never matches it. Ambiguities still ask.
-                for fallback_type in ("administrative_geometry", "landmark"):
-                    retry = await self.resolver.resolve_location_signals(
-                        [signal.model_copy(update={"signal_type": fallback_type})],
-                        memory_snapshot,
-                    )
-                    if isinstance(retry, ResolvedLocation):
-                        result = retry
-                        break
+        try:
+            result = await self._resolve_signal(
+                signal,
+                memory_snapshot,
+                state,
+                untyped=request.expected_location_type is None and coordinates is None,
+            )
+        except GeocoderUnavailableError:
+            # An outage is not an unknown place: asking the user to rephrase
+            # would blame the name.
+            return _failure(
+                code="location_service_unavailable",
+                message=(
+                    f'The place lookup service did not respond, so "{query}" '
+                    "could not be looked up. It can be retried, or coordinates "
+                    "can be used instead."
+                ),
+                recovery="retry_transport",
+                semantic_outcome="failed",
+                started=started,
+            )
         if isinstance(result, ClarificationRequest):
             return _failure(
                 code="clarification_required",
@@ -265,6 +293,68 @@ class LocationToolHandler:
         result = await self._identified(state, target_key, result)
         state.location_refs[target_key] = result
         return _success(location=result, target_key=target_key, started=started)
+
+    # -------------------------------------------------------------------------
+    async def _resolve_signal(
+        self,
+        signal: LocationSignal,
+        memory_snapshot: dict[str, object],
+        state: AgentRunState,
+        *,
+        untyped: bool,
+    ) -> ResolvedLocation | ClarificationRequest:
+        query = signal.raw_value
+        described = _described_place(query)
+
+        def names_a_road(place: ResolvedLocation) -> bool:
+            # A street called "Central" is not what "central Zurich" describes.
+            return described is not None and place.location_type in _ROAD_TYPES
+
+        result = await self.resolver.resolve_location_signals([signal], memory_snapshot)
+        if isinstance(result, ResolvedLocation):
+            if untyped:
+                result = await self._prefer_prominent_landmark(
+                    query, result, memory_snapshot, state
+                )
+            if not names_a_road(result):
+                return result
+        elif result.reason != NO_CANDIDATE_REASON:
+            return result
+        attempts: list[tuple[str, str, str | None]] = []
+        if untyped:
+            # The untyped default is "city"; a country or region ("Italy")
+            # or a named site never matches it. Ambiguities still ask.
+            attempts = [
+                (query, "administrative_geometry", None),
+                (query, "landmark", None),
+            ]
+        if described is not None:
+            name, direction = described
+            # The geocoder indexes names, not descriptions of them.
+            attempts += [
+                (name, kind, direction)
+                for kind in (
+                    ("administrative_geometry", "city")
+                    if direction
+                    else (signal.signal_type, "city")
+                )
+            ]
+        for name, kind, direction in attempts:
+            retry = await self.resolver.resolve_location_signals(
+                [
+                    signal.model_copy(
+                        update={
+                            "signal_type": kind,
+                            "raw_value": name,
+                            "normalized_value": name,
+                        }
+                    )
+                ],
+                memory_snapshot,
+            )
+            if isinstance(retry, ResolvedLocation) and not names_a_road(retry):
+                return _directional_part(retry, direction) if direction else retry
+        return result
 
     # -------------------------------------------------------------------------
     async def _identified(
@@ -334,6 +424,51 @@ class LocationToolHandler:
         ):
             return landmark
         return settlement
+
+
+###############################################################################
+def _described_place(query: str) -> tuple[str, str | None] | None:
+    """Return the name inside a described place and the part of it meant.
+
+    "central Bologna" is Bologna, "Potomac River near Washington" is the
+    Potomac River, and "northern India" is the northern half of India.
+    """
+
+    if match := _DIRECTIONAL_PLACE_RE.match(query):
+        return match.group("name").strip(), match.group("direction").casefold()
+    if match := _CENTRAL_PLACE_RE.match(query):
+        return match.group("name").strip(), None
+    if match := _NEAR_PLACE_RE.match(query):
+        return match.group("name").strip(), None
+    return None
+
+
+###############################################################################
+def _directional_part(location: ResolvedLocation, direction: str) -> ResolvedLocation:
+    """Narrow an area to the half that its direction names."""
+
+    if not location.bbox:
+        return location
+    west, south, east, north = location.bbox
+    middle_latitude = (south + north) / 2
+    middle_longitude = (west + east) / 2
+    if direction.startswith("north"):
+        south = middle_latitude
+    elif direction.startswith("south"):
+        north = middle_latitude
+    elif direction.startswith("east"):
+        west = middle_longitude
+    else:
+        east = middle_longitude
+    return location.model_copy(
+        update={
+            "label": f"{direction.capitalize()} {location.label}",
+            "latitude": (south + north) / 2,
+            "longitude": (west + east) / 2,
+            "bbox": [west, south, east, north],
+            "location_type": "region",
+        }
+    )
 
 
 ###############################################################################

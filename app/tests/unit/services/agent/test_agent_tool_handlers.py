@@ -24,6 +24,7 @@ from server.services.agent.location_resolver import (
 )
 from server.services.agent.tool_handlers.location import LocationToolHandler
 from server.services.agent.completion import build_completion_summary
+from server.services.geospatial.nominatim import GeocoderUnavailableError
 from server.services.agent.final_answer_check import check_final_answer
 
 # --- test_catalog_tool_handler.py ---
@@ -954,3 +955,81 @@ def test_inspect_page_never_skips_records_the_observation_drops() -> None:
     seen = len(observed.result["result"]["records"])
     assert seen == len(page["records"])
     assert page["pagination"]["cursor"] == str(seen)
+
+
+###############################################################################
+class _NamedPlaceResolver:
+    """Knows places by name only, as a geocoder does."""
+
+    # -------------------------------------------------------------------------
+    def __init__(self, known: dict[str, ResolvedLocation]) -> None:
+        self.known = known
+
+    # -------------------------------------------------------------------------
+    async def resolve_location_signals(
+        self, signals: list[Any], _memory: dict[str, Any]
+    ) -> ResolvedLocation | ClarificationRequest:
+        return self.known.get(signals[0].raw_value) or ClarificationRequest(
+            question="Which place?", reason=NO_CANDIDATE_REASON
+        )
+
+
+###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query, label, bbox",
+    [
+        ("central Bologna, Italy", "Bologna, Italy", [10.0, 40.0, 20.0, 50.0]),
+        ("the centre of Bologna, Italy", "Bologna, Italy", [10.0, 40.0, 20.0, 50.0]),
+        ("Potomac River near Washington, DC", "Potomac River", None),
+        ("northern India", "Northern India", [60.0, 20.0, 100.0, 30.0]),
+        ("eastern India", "Eastern India", [80.0, 10.0, 100.0, 30.0]),
+    ],
+)
+async def test_described_place_resolves_to_the_place_it_names(
+    query: str, label: str, bbox: list[float] | None
+) -> None:
+    def place(name: str, extent: list[float] | None) -> ResolvedLocation:
+        return ResolvedLocation(
+            label=name, latitude=1.0, longitude=1.0, source="nominatim", bbox=extent
+        )
+
+    resolver = _NamedPlaceResolver(
+        {
+            "Bologna, Italy": place("Bologna, Italy", [10.0, 40.0, 20.0, 50.0]),
+            "Potomac River": place("Potomac River", None),
+            "India": place("India", [60.0, 10.0, 100.0, 30.0]),
+        }
+    )
+    state = AgentRunState(
+        request_id="request-1",
+        conversation_id="conversation-1",
+        phase=AgentPhase.BUILD_TOOL_CONTEXT,
+        user_message=query,
+    )
+    result = await LocationToolHandler(
+        resolver=resolver  # type: ignore[arg-type]
+    ).resolve(ResolveLocationInput(query=query), state)
+    assert result.data is not None
+    assert (result.data["label"], result.data["bbox"]) == (label, bbox)
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_geocoder_outage_is_not_reported_as_an_unknown_place() -> None:
+    class _Down:
+        async def resolve_location_signals(self, *_args: Any) -> None:
+            raise GeocoderUnavailableError("down")
+
+    state = AgentRunState(
+        request_id="request-1",
+        conversation_id="conversation-1",
+        phase=AgentPhase.BUILD_TOOL_CONTEXT,
+        user_message="weather in Cape Town",
+    )
+    result = await LocationToolHandler(
+        resolver=_Down()  # type: ignore[arg-type]
+    ).resolve(ResolveLocationInput(query="Cape Town"), state)
+    assert result.error is not None
+    assert result.error.code == "location_service_unavailable"
+    assert result.error.recovery != "request_user_input"
