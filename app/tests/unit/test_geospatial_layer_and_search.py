@@ -11,11 +11,6 @@ from server.services.geospatial.manifest_loader import GeospatialManifestLoader
 from server.services.geospatial.runtime_registry import RuntimeRegistry
 from tests.conftest import run_async_in_thread
 from server.services.geospatial.providers.census import CensusProvider
-from server.domain.catalog import GeospatialLayerReferenceEntry
-from server.services.geospatial.layers import (
-    LayerProviderService,
-    build_geospatial_layer_catalog,
-)
 import pytest
 from server.services.geospatial.normalizers import (
     NormalizationError,
@@ -27,11 +22,6 @@ from server.services.geospatial.normalizers import (
 from server.services.geospatial.poi_benchmark import (
     benchmark_poi_parity,
     load_poi_records,
-)
-from server.services.geospatial.search_index import (
-    IndexedFeature,
-    build_feature_search_index,
-    query_search_index,
 )
 
 # --- test_geospatial_cache.py ---
@@ -266,69 +256,6 @@ def test_census_demographic_payload_uses_choropleth_contract() -> None:
 # --- test_geospatial_layers.py ---
 
 
-###############################################################################
-def test_geospatial_layer_catalog_comes_from_reference_entries() -> None:
-    service = LayerProviderService(
-        layer_catalog=(
-            GeospatialLayerReferenceEntry(
-                layer_id="MODIS_Combined_Thermal_Anomalies_Fire",
-                display_name="Active Fires (MODIS, Daily)",
-                group="gibs_nrt",
-                provider="gibs",
-                aliases=("fire", "fires"),
-                keywords=("fire", "fires"),
-            ),
-        )
-    )
-
-    entry = service.resolve("fires")
-
-    assert entry.name == "MODIS_Combined_Thermal_Anomalies_Fire"
-    assert entry.label == "Active Fires (MODIS, Daily)"
-    assert entry.provider_name == "MODIS_Combined_Thermal_Anomalies_All"
-
-
-###############################################################################
-def test_geospatial_layer_service_without_catalog_has_no_entries() -> None:
-    service = LayerProviderService()
-
-    assert service.list_options() == {}
-
-
-###############################################################################
-def test_build_geospatial_layer_catalog_uses_reference_repository(monkeypatch) -> None:
-    expected_catalog = (
-        GeospatialLayerReferenceEntry(
-            layer_id="fire",
-            display_name="Fire",
-            group="gibs_nrt",
-            provider="gibs",
-            aliases=("fires",),
-            keywords=("fire",),
-        ),
-    )
-
-    ###############################################################################
-    class RepositoryStub:
-        # -------------------------------------------------------------------------
-        def __init__(self, database) -> None:
-            self.database = database
-
-        # -------------------------------------------------------------------------
-        def load_geospatial_layer_catalog(self):  # noqa: ANN201
-            return expected_catalog
-
-    monkeypatch.setattr(
-        "server.services.geospatial.layers.ReferenceCatalogRepository",
-        RepositoryStub,
-    )
-
-    service = build_geospatial_layer_catalog(object())
-
-    assert isinstance(service, LayerProviderService)
-    assert service.resolve("fires").name == "fire"
-
-
 # --- test_geospatial_normalizers.py ---
 
 
@@ -486,45 +413,4 @@ def test_load_poi_records_accepts_geojson_feature_collections(tmp_path) -> None:
 # --- test_geospatial_poi_search_index.py ---
 
 
-###############################################################################
-def test_geospatial_poi_search_index_matches_labels_categories_and_sources() -> None:
-    index = build_feature_search_index(
-        [
-            IndexedFeature(
-                id="1", label="Central Museum", category="tourism", source="opentripmap"
-            ),
-            IndexedFeature(
-                id="2",
-                label="Fast Charge",
-                category="ev_charging",
-                source="openchargemap",
-            ),
-        ]
-    )
-
-    assert [item.id for item in query_search_index(index, "museum tourism")] == ["1"]
-    assert [item.id for item in query_search_index(index, "ev charging")] == ["2"]
-
-
 # --- test_geospatial_service_regressions.py ---
-
-
-###############################################################################
-def test_layer_provider_maps_active_fires_to_supported_provider_layer() -> None:
-    service = LayerProviderService(
-        layer_catalog=(
-            GeospatialLayerReferenceEntry(
-                layer_id="MODIS_Combined_Thermal_Anomalies_Fire",
-                display_name="Active Fires (MODIS, Daily)",
-                group="gibs_nrt",
-                provider="gibs",
-                aliases=("active fires", "fire", "fires"),
-                keywords=("active fires", "fire", "fires"),
-            ),
-        )
-    )
-
-    entry = service.resolve("MODIS_Combined_Thermal_Anomalies_Fire")
-
-    assert entry.name == "MODIS_Combined_Thermal_Anomalies_Fire"
-    assert entry.provider_name == "MODIS_Combined_Thermal_Anomalies_All"

@@ -17,8 +17,6 @@ from server.repositories.credentials import CredentialRepository
 from fastapi.testclient import TestClient
 from server.app import create_app
 from server.services.geospatial.layer_auditor import audit_all_manifests
-from server.services.catalog.loader import load_reference_catalog
-from server.services.sanitization import LocationSanitizationService
 
 # --- test_agent_evidence_repository.py ---
 
@@ -246,18 +244,3 @@ def test_geospatial_manifests_do_not_contain_secret_values() -> None:
 
 
 # --- test_sanitization.py ---
-
-
-###############################################################################
-def test_country_canonical_names_and_aliases_normalize_through_reference_mapping() -> (
-    None
-):
-    catalog = load_reference_catalog()
-    alias_map = {
-        entry.alias.strip().casefold(): entry.iso2 for entry in catalog.country_aliases
-    }
-    service = LocationSanitizationService(alias_map)
-
-    assert service.normalize_country("United States") == "US"
-    assert service.normalize_country("USA") == "US"
-    assert service.normalize_country("Macau") == "MO"

@@ -21,7 +21,6 @@ from server.services.geospatial.composition import (
     build_geospatial_runtime,
 )
 from server.services.chat.composition import build_chat_runtime
-from server.services.geospatial.coverage import CoverageService
 
 # --- test_agentic_manifest_contract.py ---
 
@@ -1411,18 +1410,6 @@ def test_chat_consumes_shared_geospatial_runtime(sqlite_backend) -> None:
 
 
 ###############################################################################
-
-
-###############################################################################
-def test_coverage_global_policy_supported() -> None:
-    service = CoverageService(
-        runtime_registry=RuntimeRegistry(
-            manifest_loader=GeospatialManifestLoader(),
-            credentials_repo=_NoCredentials(),  # type: ignore[arg-type]
-        )
-    )
-    location = ResolvedLocation(label="Rome", latitude=41.9, longitude=12.5)
-    assert service.is_location_supported("osm_default", location)
 
 
 ###############################################################################

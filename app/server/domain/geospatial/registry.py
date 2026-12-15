@@ -65,16 +65,6 @@ class RuntimeRegistrySnapshot:
 
 
 ###############################################################################
-@dataclass(frozen=True)
-class AttributionEntry:
-    capability_id: str
-    provider_id: str
-    label: str
-    url: str
-    required: bool
-
-
-###############################################################################
 class LiveValidationCheckResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

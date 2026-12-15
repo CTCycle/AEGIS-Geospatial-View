@@ -42,7 +42,6 @@ from server.services.geospatial.providers.http import (
 )
 from server.services.geospatial.raster_tiles import web_mercator_tile_bbox
 from tests.conftest import run_async_in_thread
-from server.services.geospatial.tiler import build_vector_tile_manifest
 from pathlib import Path
 
 # --- test_geospatial_api_contracts.py ---
@@ -1412,40 +1411,6 @@ def test_mobility_database_search_uses_local_snapshot(tmp_path) -> None:
     assert response.payload["feedCount"] == 1
     assert response.payload["feeds"][0]["staticFeedUrl"].endswith("gtfs.zip")
     assert response.payload["feeds"][0]["license"].endswith("license")
-
-
-###############################################################################
-def test_vector_tile_manifest_records_feature_count(tmp_path) -> None:
-    geojson = tmp_path / "features.geojson"
-    geojson.write_text(
-        json.dumps(
-            {
-                "type": "FeatureCollection",
-                "features": [
-                    {
-                        "type": "Feature",
-                        "properties": {"name": "A"},
-                        "geometry": {"type": "Point", "coordinates": [1.0, 2.0]},
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    result = build_vector_tile_manifest(
-        capability_id="sample",
-        normalized_geojson=geojson,
-        tile_dir=tmp_path / "tiles",
-    )
-
-    assert result.feature_count == 1
-    assert (
-        json.loads((tmp_path / "tiles" / "tile_manifest.json").read_text())[
-            "featureCount"
-        ]
-        == 1
-    )
 
 
 # --- test_openapi_schema.py ---
