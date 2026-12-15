@@ -125,7 +125,11 @@ class CensusProvider(GeospatialProvider):
                 result_type="features",
                 applied_filters=(
                     ["geography"]
-                    if request.capability_id == "census_cartographic_boundaries"
+                    if request.capability_id
+                    in {
+                        "census_cartographic_boundaries",
+                        "census_tigerweb_demographics",
+                    }
                     else []
                 ),
                 coverage={"truncated": truncated},

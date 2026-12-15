@@ -1635,11 +1635,13 @@ def test_census_hydrography_includes_areal_water_and_demographics_is_keyless_geo
             ProviderRequest(
                 capability_id="census_tigerweb_demographics",
                 bbox=bbox,
-                params={"live": True},
+                params={"live": True, "filters": {"geography": "tract"}},
             )
         )
     )
     assert geometry.result_type == "features" and "Tracts_Blocks" in urls[0]
+    assert geometry.applied_filters == ["geography"]
+    assert water.applied_filters == []
     assert all("api.census.gov" not in url for url in urls)
 
 
