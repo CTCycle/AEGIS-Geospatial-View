@@ -588,7 +588,8 @@ class MapPlanService:
         layer_targets = [
             target
             for target in (state.route.target_refs if state.route else [])
-            if state.active_map_session and spells_layer(target, state.active_map_session)
+            if state.active_map_session
+            and spells_layer(target, state.active_map_session)
         ]
         summary = {
             **({"layer_targets": layer_targets} if layer_targets else {}),
