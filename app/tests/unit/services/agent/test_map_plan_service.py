@@ -13,6 +13,7 @@ from server.contracts.geospatial import (
 )
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import (
+    RenderObservation,
     AgentGoal,
     AgentPhase,
     AgentRunState,
@@ -41,6 +42,7 @@ from server.services.agent.map_plan_service import (
 )
 from server.services.agent.native_tools import (
     _map_plan_semantic_validator,  # pyright: ignore[reportPrivateUsage]
+    _with_rejected_layers,  # pyright: ignore[reportPrivateUsage]
 )
 from server.services.agent.tool_definitions import ApplyMapPlanInput
 from server.services.geospatial.map_session_builder import (
@@ -435,6 +437,8 @@ class _PointCapabilityRegistry(FakeCapabilityRegistry):
 class _BufferEvidenceRepository(_ForecastEvidenceRepository):
     """25 km buffers derived from point evidence: polygons."""
 
+    with_records = False
+
     def get_payload(
         self,
         evidence_id: str,
@@ -449,21 +453,33 @@ class _BufferEvidenceRepository(_ForecastEvidenceRepository):
             "geometry": {"type": "Polygon", "coordinates": [ring]},
             "properties": {"magnitude": 3.1},
         }
+        record = {
+            **feature,
+            "geometry": {"type": "Point", "coordinates": [8.55, 47.35]},
+        }
+        features = [feature, record] if self.with_records else [feature]
         return summary, json.dumps(
-            {"type": "FeatureCollection", "features": [feature]}
+            {"type": "FeatureCollection", "features": features}
         ).encode()
 
 
 ###############################################################################
 @pytest.mark.asyncio
-async def test_buffers_of_point_evidence_render_as_areas_not_clustered_points() -> None:
+@pytest.mark.parametrize(
+    ("with_records", "geometry_type"), [(False, "Polygon"), (True, "Mixed")]
+)
+async def test_buffers_of_point_evidence_render_as_areas_not_clustered_points(
+    with_records: bool, geometry_type: str
+) -> None:
     # Live 2026-12-06: buffers labelled with the EMSC point capability kept its
     # clustered-points mode and the browser drew 0 of them.
     state = _state()
     state.evidence_refs = ["evidence:buffers"]
+    repository = _BufferEvidenceRepository(None)
+    repository.with_records = with_records
     service = MapPlanService(
         capability_registry=_PointCapabilityRegistry(),  # type: ignore[arg-type]
-        evidence_repository=_BufferEvidenceRepository(None),
+        evidence_repository=repository,
     )
 
     result = await service.apply(
@@ -485,7 +501,7 @@ async def test_buffers_of_point_evidence_render_as_areas_not_clustered_points() 
     assert state.prepared_map_session is not None
     descriptor = state.prepared_map_session.overlay_collection.instances[-1].descriptor
     assert descriptor["rendering_mode"] == "geojson"
-    assert descriptor["geometry_type"] == "Polygon"
+    assert descriptor["geometry_type"] == geometry_type
 
 
 ###############################################################################
@@ -1914,6 +1930,39 @@ async def test_marking_outside_the_view_frames_the_markers_under_the_requested_n
         for feature in markers.descriptor["data"]["features"]
     ]
     assert names == ["Uetliberg", "Niederdorf"]
+
+
+###############################################################################
+def test_a_view_correction_keeps_the_rejected_plans_layer_removal() -> None:
+    state = _state(active_map_session=_active_session())
+    state.render_observations = [
+        RenderObservation(
+            map_session_id="rejected",
+            collection_revision=1,
+            status="failed",
+            attempt=1,
+        )
+    ]
+    removal = {"action": "remove_layer", "instance_id": "traffic-1"}
+    state.tool_results.append(
+        ToolResult(
+            call_id="rejected",
+            tool_name="apply_map_plan",
+            status="success",
+            summary="prepared",
+            data={"layers": [removal]},
+            metadata=ToolExecutionMetadata(duration_ms=0),
+        )
+    )
+    view = SetViewportAction(action="set_viewport", strategy="fit_location")
+
+    corrected = _with_rejected_layers(ApplyMapPlanInput(actions=[view]), state)
+
+    assert [item.action for item in corrected.actions] == [
+        "remove_layer",
+        "set_viewport",
+    ]
+    assert _with_rejected_layers(corrected, state) == corrected
 
 
 ###############################################################################

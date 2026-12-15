@@ -1083,6 +1083,79 @@ def test_render_ack_rejects_wrong_revision_and_vector_without_visible_features(
 
 
 ###############################################################################
+def test_records_of_an_already_verified_layer_may_leave_the_view(
+    render_context,
+) -> None:
+    # "Zoom to Reykjavik" on a map of quakes in the far north of Iceland.
+    repository, publisher, conversation_id, run_id = render_context
+    candidate = _session(
+        OverlayInstance(
+            instance_id="quakes",
+            capability_id="emsc_earthquakes",
+            label="Earthquakes",
+            provider="emsc",
+            overlay_type="geojson",
+            rendering_mode="geojson",
+            descriptor={
+                "result_type": "features",
+                "data": {
+                    "type": "FeatureCollection",
+                    "features": [{"type": "Feature"}],
+                },
+            },
+        )
+    )
+    service = RenderCompletionService(
+        run_repository=repository,
+        event_publisher=publisher,  # type: ignore[arg-type]
+    )
+    state = AgentRunState(
+        request_id="request",
+        conversation_id=conversation_id,
+        user_message="Zoom to Reykjavik.",
+        phase="update_state",
+        active_map_session=candidate,
+    )
+    service.prepare(
+        run_id=run_id,
+        run_version=1,
+        response_payload={
+            "map_session": candidate.model_dump(mode="json"),
+            "execution_trace": {"checkpoint": state.checkpoint()},
+        },
+    )
+    result = run_async_in_thread(
+        service.acknowledge(
+            conversation_id,
+            RealtimeRenderAckPayload(
+                run_id=run_id,
+                run_version=1,
+                map_session_id=candidate.session_id,
+                collection_revision=candidate.overlay_collection.revision,
+                status="ready",
+                viewport_bounds=candidate.bounds,
+                checks={
+                    "required_sources_loaded": True,
+                    "required_layers_present": True,
+                    "viewport_valid": True,
+                },
+                overlay_results=[
+                    {
+                        "overlay_id": "quakes",
+                        "source_present": True,
+                        "layer_present": True,
+                        "loaded": True,
+                        "visibility_matches": True,
+                        "rendered_feature_count": 0,
+                    }
+                ],
+            ),
+        )
+    )
+    assert result.presentation_status == "ready"
+
+
+###############################################################################
 def test_render_ack_rejects_missing_required_data_even_with_analysis_bounds(
     render_context,
 ) -> None:

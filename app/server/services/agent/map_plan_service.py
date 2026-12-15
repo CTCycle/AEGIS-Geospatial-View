@@ -581,7 +581,9 @@ class MapPlanService:
             "layers": [
                 action.model_dump(mode="json", exclude_none=True)
                 for action in plan.actions
-                if isinstance(action, AddEvidenceLayerAction)
+                if not isinstance(
+                    action, (SetBasemapAction, SetViewportAction, MarkLocationsAction)
+                )
             ],
         }
         return ToolResult(

@@ -76,6 +76,20 @@ describe('map-preview-rendering', () => {
     expect(getOverlayLayerIds(overlay)).toEqual(layers.map((layer) => String(layer['id'])));
   });
 
+  for (const value_encoding of [undefined, {mode: 'graduated', field: 'magnitude', min: 4, max: 6}] as const) {
+    it(`draws the area and the points of a mixed layer ${value_encoding ? 'with' : 'without'} values`, () => {
+      const layers: Array<Record<string, unknown>> = [];
+      const map = {addSource: () => undefined, addLayer: (layer: Record<string, unknown>) => layers.push(layer)};
+      const overlay: MapOverlayEntry = {id: 'near', label: 'Near', provider: 'test', type: 'geojson',
+        rendering_mode: value_encoding ? 'circles' : 'geojson', geometry_type: 'Mixed',
+        data: {type: 'FeatureCollection', features: []}, value_encoding};
+      expect(addOverlayLayers(map as never, makeMapSession([overlay]))[0].status).toBe('loaded');
+      expect(layers.map((layer) => layer['type'])).toEqual(['fill', 'line', 'circle']);
+      expect(layers.every((layer) => layer['filter'])).toBeTrue();
+      expect(getOverlayLayerIds(overlay)).toEqual(layers.map((layer) => String(layer['id'])));
+    });
+  }
+
   it('shades a flat choropleth domain with the low ramp colour, not the hotspot colour', () => {
     const layers: Array<Record<string, unknown>> = [];
     const map = {addSource: () => undefined, addLayer: (layer: Record<string, unknown>) => layers.push(layer)};

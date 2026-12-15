@@ -60,6 +60,8 @@ import {
   buildRasterOverlayTiles,
   buildStyle,
   getOverlayLayerIds,
+  isMixedOverlay,
+  mixedAreaOpacity,
   isGeoJsonOverlay,
   mapSessionOverlayEntries,
   orderOverlayEntries,
@@ -1631,7 +1633,11 @@ private fitMaxZoom(defaultMaxZoom: number): number {
         }
       });
       setPlaceLabelsVisible(map, overlay.id, visible);
-      if (overlay.value_encoding) {
+      if (isMixedOverlay(overlay)) {
+        map.setPaintProperty(layerIds[0], 'fill-opacity', mixedAreaOpacity(opacityValue));
+        map.setPaintProperty(layerIds[1], 'line-opacity', opacityValue);
+        map.setPaintProperty(layerIds[2], 'circle-opacity', opacityValue);
+      } else if (overlay.value_encoding) {
         // Encoded layers are heatmaps, circles or (for areas) fills.
         const encodedType = map.getLayer(layerIds[0])?.type;
         if (encodedType === 'fill') {

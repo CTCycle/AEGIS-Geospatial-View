@@ -1051,7 +1051,10 @@ class AgentRunRepository:
                         pending_response.get("map_session")
                     )
                     missing_features: list[str] = []
+                    retained = _json_list(presentation.get("retained_overlay_ids"))
                     for overlay_id in required_overlay_ids:
+                        if overlay_id in retained:
+                            continue
                         if not self._candidate_requires_visible_features(
                             pending_instances.get(str(overlay_id))
                         ):

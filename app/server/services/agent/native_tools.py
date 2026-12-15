@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 
 from server.common.typing import is_json_array, json_array, json_object
 from server.configurations.settings import MapSettings
@@ -18,6 +18,7 @@ from server.domain.agent.capability_route import AgentPhase, AgentRunState
 from server.domain.agent.map_plan import (
     AddEvidenceLayerAction,
     KeepOnlyLayersAction,
+    MapAction,
     MapPlan,
     MarkLocationsAction,
     RemoveLayerAction,
@@ -983,17 +984,17 @@ def _apply_map_plan_handler(service: MapPlanService) -> Any:
 def _with_rejected_layers(
     request: ApplyMapPlanInput, state: AgentRunState
 ) -> ApplyMapPlanInput:
-    """Keep the data layers of a map the browser rejected.
+    """Keep the layer changes of a map the browser rejected.
 
     A rejected candidate is discarded, yet a correction often only names what
-    changes ("fit the location"). Its layers then come from that candidate.
+    changes ("fit the location"). The layers it added, removed or hid then come
+    from that candidate.
     """
 
     if (
         state.prepared_map_session is not None
         or not state.render_observations
         or state.render_observations[-1].status != "failed"
-        or any(isinstance(item, AddEvidenceLayerAction) for item in request.actions)
     ):
         return request
     rejected = next(
@@ -1005,16 +1006,18 @@ def _with_rejected_layers(
         None,
     )
     layers = json_array(json_object(rejected.data).get("layers")) if rejected else []
-    if not layers:
-        return request
-    return request.model_copy(
-        update={
-            "actions": [
-                *(AddEvidenceLayerAction.model_validate(item) for item in layers),
-                *request.actions,
-            ]
-        }
+    replaces_layers = any(
+        isinstance(item, AddEvidenceLayerAction) for item in request.actions
     )
+    kept = [
+        action
+        for action in TypeAdapter(list[MapAction]).validate_python(layers)
+        if action not in request.actions
+        and not (replaces_layers and isinstance(action, AddEvidenceLayerAction))
+    ]
+    if not kept:
+        return request
+    return request.model_copy(update={"actions": [*kept, *request.actions]})
 
 
 ###############################################################################

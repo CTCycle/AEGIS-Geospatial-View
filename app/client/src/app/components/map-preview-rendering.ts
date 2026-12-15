@@ -443,12 +443,24 @@ export const removeOverlayLayers = (map: Map, mapSession?: MapSession): void => 
   }
 };
 
+/** Areas and points in one layer, such as a buffer with the records inside it. */
+export const isMixedOverlay = (overlay: OverlayEntry): boolean => (
+  overlay.geometry_type?.toLowerCase() === 'mixed'
+);
+
+const geometryFilter = (...types: string[]): ExpressionSpecification => (
+  ['match', ['geometry-type'], types, true, false]
+);
+
+export const mixedAreaOpacity = (opacity: number): number => opacity * 0.15;
+
 export const getOverlayLayerIds = (overlay: OverlayEntry): string[] => {
   const layerId = `overlay-layer-${overlay.id}`;
   const renderingMode = String(
     overlay.render?.rendering_mode || overlay.rendering_mode || overlay.type || '',
   ).toLowerCase();
   if (overlay.value_encoding?.mode === 'heatmap') return [`${layerId}-heatmap`, `${layerId}-centres`];
+  if (isMixedOverlay(overlay)) return [`${layerId}-area`, `${layerId}-outline`, layerId];
   if (renderingMode === 'clustered-points' && !overlay.value_encoding) {
     return [
       `${layerId}-clusters`,
@@ -538,6 +550,17 @@ const addGeoJsonOverlayLayer = (
       ? { cluster: true, clusterMaxZoom: 14, clusterRadius: 50 }
       : {}),
   });
+  const mixed = isMixedOverlay(overlay);
+  if (mixed) {
+    map.addLayer({id: `${layerId}-area`, source: sourceId, type: 'fill', filter: geometryFilter('Polygon', 'MultiPolygon'), paint: {
+      'fill-color': '#2563eb', 'fill-opacity': mixedAreaOpacity(opacity),
+    }});
+    map.addLayer({id: `${layerId}-outline`, source: sourceId, type: 'line', filter: ['!', geometryFilter('Point', 'MultiPoint')], paint: {
+      'line-color': '#1d4ed8', 'line-width': 2, 'line-opacity': opacity,
+    }});
+  }
+  // A circle layer marks every vertex of an area, so it takes the points only.
+  const pointsOnly = mixed ? { filter: geometryFilter('Point', 'MultiPoint') } : {};
   const encoding = overlay.value_encoding;
   if (encoding) {
     const value: ExpressionSpecification = ['to-number', ['get', encoding.field], encoding.min];
@@ -560,7 +583,7 @@ const addGeoJsonOverlayLayer = (
         'fill-opacity': Math.min(opacity, 0.7), 'fill-outline-color': '#ffffff',
       }});
     } else {
-      map.addLayer({id: layerId, source: sourceId, type: 'circle', paint: {
+      map.addLayer({id: layerId, source: sourceId, type: 'circle', ...pointsOnly, paint: {
         'circle-color': encoding.min === encoding.max ? VALUE_ENCODING_RAMP.low : ['interpolate', ['linear'], value, encoding.min, VALUE_ENCODING_RAMP.low, encoding.max, VALUE_ENCODING_RAMP.high],
         'circle-radius': encoding.min === encoding.max ? 9 : ['interpolate', ['linear'], value, encoding.min, 4, encoding.max, 16],
         'circle-opacity': opacity, 'circle-stroke-width': 1, 'circle-stroke-color': '#ffffff',
@@ -683,11 +706,12 @@ const addGeoJsonOverlayLayer = (
     }
     return true;
   }
-  if (geometryType.includes('point')) {
+  if (mixed || geometryType.includes('point')) {
     map.addLayer({
       id: layerId,
       source: sourceId,
       type: 'circle',
+      ...pointsOnly,
       paint: {
         'circle-radius': 5,
         'circle-color': '#0ea5e9',

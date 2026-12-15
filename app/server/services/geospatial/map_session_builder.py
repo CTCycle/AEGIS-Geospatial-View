@@ -351,8 +351,10 @@ class MapSessionBuilder:
                 descriptor["legend"] = _value_encoding_legend(
                     field, low, high, evidence.provenance
                 )
-                descriptor["rendering_mode"] = "choropleth" if polygonal else "circles"
-                if polygonal:
+                # In a mixed layer the points carry the values, not the buffer.
+                shaded = polygonal and descriptor.get("geometry_type") != "Mixed"
+                descriptor["rendering_mode"] = "choropleth" if shaded else "circles"
+                if shaded:
                     descriptor["geometry_type"] = "Polygon"
                 descriptor.pop("render", None)
             self._validate_render_descriptor(descriptor)
@@ -1345,7 +1347,8 @@ def _match_geometry(descriptor: dict[str, Any], render_data: dict[str, Any]) -> 
     """Draw derived areas or lines as such, not with the source's point style.
 
     A buffer or clip of point evidence keeps the point capability's identity,
-    but a clustered-points layer draws nothing for polygons.
+    but a clustered-points layer draws nothing for polygons. A buffer joined
+    with the records inside it holds both, and both are drawn.
     """
 
     mode = str(
@@ -1359,13 +1362,17 @@ def _match_geometry(descriptor: dict[str, Any], render_data: dict[str, Any]) -> 
     if (
         mode not in _POINT_RENDERING_MODES
         or not kinds
-        or kinds & {"Point", "MultiPoint"}
+        or kinds <= {"Point", "MultiPoint"}
     ):
         return
     descriptor["rendering_mode"] = "geojson"
     descriptor.pop("renderingMode", None)
     descriptor["geometry_type"] = (
-        "Polygon" if kinds & {"Polygon", "MultiPolygon"} else "LineString"
+        "Mixed"
+        if kinds & {"Point", "MultiPoint"}
+        else "Polygon"
+        if kinds & {"Polygon", "MultiPolygon"}
+        else "LineString"
     )
 
 

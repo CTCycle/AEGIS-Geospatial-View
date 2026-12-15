@@ -164,8 +164,14 @@ class RenderCompletionService:
             _json_object(response_payload.get("execution_trace")).get("checkpoint")
         )
         contract: PresentationContract | None = None
+        retained_overlay_ids: list[str] = []
         if checkpoint.get("request_id"):
             state = AgentRunState.from_checkpoint(checkpoint)
+            if state.active_map_session is not None:
+                retained_overlay_ids = [
+                    instance.instance_id
+                    for instance in state.active_map_session.overlay_collection.instances
+                ]
             contract = presentation_contract(state, candidate_model)
             checks = CompletionEvaluator.data_checks(state)
             for requirement in render_requirements:
@@ -249,6 +255,9 @@ class RenderCompletionService:
                 "viewport_valid": True,
             },
             "required_overlay_ids": required_overlay_ids,
+            # Already verified on the map being edited: "zoom to Reykjavik" may
+            # leave their records outside the new view.
+            "retained_overlay_ids": retained_overlay_ids,
             "completion_requirements": render_requirements_payload,
             "presentation_contract": (
                 contract.model_dump(mode="json") if contract is not None else None
