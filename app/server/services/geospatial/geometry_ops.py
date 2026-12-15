@@ -90,9 +90,61 @@ def buffer_km(geometry: BaseGeometry, distance_km: float) -> BaseGeometry:
     )
     forward = Transformer.from_crs("EPSG:4326", local, always_xy=True).transform
     inverse = Transformer.from_crs(local, "EPSG:4326", always_xy=True).transform
-    return transform(
-        inverse, transform(forward, geometry).buffer(distance_km * 1000.0, 32)
+    buffered = transform(forward, geometry).buffer(distance_km * 1000.0, 32)
+    for pole in (90.0, -90.0):
+        pole_x, pole_y = forward(centre.x, pole)
+        if buffered.contains(Point(pole_x, pole_y)):
+            return _polar_cap(transform(inverse, buffered.exterior), pole)
+    return _split_antimeridian(transform(inverse, buffered), centre.x)
+
+
+###############################################################################
+def _split_antimeridian(
+    geometry: BaseGeometry, centre_longitude: float
+) -> BaseGeometry:
+    """Make a buffer that crosses +-180 a valid, correctly placed geometry.
+
+    The inverse projection wraps longitudes, so a ring crossing the antimeridian
+    would otherwise span the whole globe. Longitudes are first made continuous
+    around the centre, then the overflow is folded back into [-180, 180].
+    """
+
+    def unwrap(x: Any, y: Any, z: Any = None) -> tuple[Any, ...]:
+        shifted = (x - centre_longitude + 180.0) % 360.0 - 180.0 + centre_longitude
+        return (shifted, y) if z is None else (shifted, y, z)
+
+    continuous = transform(unwrap, geometry)
+    west, _, east, _ = continuous.bounds
+    if west >= -180.0 and east <= 180.0:
+        return continuous
+    world = shapely.box(-180.0, -90.0, 180.0, 90.0)
+    parts = [continuous.intersection(world)]
+    if east > 180.0:
+        parts.append(
+            shapely.transform(
+                continuous.intersection(shapely.box(180.0, -90.0, 540.0, 90.0)),
+                lambda xy: xy - [360.0, 0.0],
+            )
+        )
+    if west < -180.0:
+        parts.append(
+            shapely.transform(
+                continuous.intersection(shapely.box(-540.0, -90.0, -180.0, 90.0)),
+                lambda xy: xy + [360.0, 0.0],
+            )
+        )
+    return unary_union(parts)
+
+
+###############################################################################
+def _polar_cap(ring: BaseGeometry, pole: float) -> BaseGeometry:
+    """A buffer around a pole is a band reaching the pole across all longitudes."""
+
+    edge = sorted(
+        ((((x + 180.0) % 360.0) - 180.0, y) for x, y in ring.coords),
+        key=lambda point: point[0],
     )
+    return shapely.Polygon([(-180.0, pole), *edge, (180.0, pole)])
 
 
 ###############################################################################

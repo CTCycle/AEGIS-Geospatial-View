@@ -66,11 +66,43 @@ def geodesic_inverse(
 
 
 ###############################################################################
+def _parallel_longitudes(west: float, east: float) -> list[float]:
+    """Longitudes from west to east at most one degree apart, wrapping +-180."""
+
+    span = (east - west) % 360.0 if east != west else 0.0
+    # 180/-180 are one meridian: a full-width box reads as west == east + 360.
+    if span == 0.0 and east - west != 0.0:
+        span = 360.0
+    steps = max(1, math.ceil(span))
+    return [west + span * index / steps for index in range(steps + 1)]
+
+
+###############################################################################
+def parallel_distance_m(latitude: float, west: float, east: float) -> float:
+    """Length of a parallel between two longitudes, following the parallel."""
+
+    longitudes = _parallel_longitudes(west, east)
+    return float(
+        _GEOD.line_length(longitudes, [latitude] * len(longitudes))  # pyright: ignore[reportUnknownMemberType]
+    )
+
+
+###############################################################################
 def geodesic_bbox_area_km2(bbox: Iterable[float]) -> float:
-    """Return the WGS84 ellipsoidal area of a [west, south, east, north] box."""
+    """Return the WGS84 ellipsoidal area of a [west, south, east, north] box.
+
+    A box is bounded by parallels and meridians, not geodesics, so the parallel
+    edges are followed in one-degree steps; the longitude span is cut into
+    pieces below 180 degrees because a ring cannot close on itself.
+    """
 
     west, south, east, north = (float(value) for value in bbox)
-    area, _perimeter = _GEOD.polygon_area_perimeter(
-        [west, east, east, west], [south, south, north, north]
-    )
-    return abs(float(area)) / 1_000_000.0
+    longitudes = _parallel_longitudes(west, east)
+    total = 0.0
+    for start in range(0, len(longitudes) - 1, 60):
+        piece = longitudes[start : start + 61]
+        ring_longitudes = [*piece, *reversed(piece)]
+        ring_latitudes = [south] * len(piece) + [north] * len(piece)
+        area, _perimeter = _GEOD.polygon_area_perimeter(ring_longitudes, ring_latitudes)
+        total += abs(float(area))
+    return total / 1_000_000.0

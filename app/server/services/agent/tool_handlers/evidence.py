@@ -131,6 +131,15 @@ class EvidenceToolHandler:
         if request.view == "values_at":
             return await self._values_at(request, summary, payload, started)
         records = _records_from_payload(payload)
+        if request.cursor and not request.cursor.strip().isdigit():
+            # A cursor that silently restarted at page 0 would loop a paging model.
+            return _failure(
+                tool_name="inspect_evidence",
+                code="invalid_cursor",
+                message="The cursor must be the pagination.cursor of a previous page.",
+                recovery="correct_arguments",
+                started=started,
+            )
         if request.sort_by and not any(
             _properties(item).get(request.sort_by) is not None for item in records
         ):
@@ -764,7 +773,7 @@ def _inspect_payload(
                     ),
                 }
         return {"statistics": statistics, "record_count": len(records)}
-    start = int(cursor or 0) if str(cursor or "0").isdigit() else 0
+    start = int(cursor.strip()) if cursor and cursor.strip().isdigit() else 0
     page = records[start : start + max(1, min(limit, INSPECT_PAGE_LIMIT))]
     next_cursor = start + len(page)
     return {
@@ -1001,8 +1010,17 @@ def _apply_operations(
             operation["field"] = field = _stored_field(field, result)
         if op == "grid_aggregate":
             field = str(operation.get("value_field") or "")
+        if op == "temporal_filter":
+            field = str(operation.get("field") or "timestamp")
         if (
-            op in {"sort", "attribute_filter", "aggregate", "grid_aggregate"}
+            op
+            in {
+                "sort",
+                "attribute_filter",
+                "aggregate",
+                "grid_aggregate",
+                "temporal_filter",
+            }
             and field
             and result
             and not any(field in _properties(item) for item in result)
@@ -1057,6 +1075,8 @@ def _apply_operations(
                 )
             if start is None and end is None:
                 return result, "temporal_filter requires a start or end bound."
+            if start is not None and end is not None and start > end:
+                return result, "temporal_filter start is after its end."
             filtered: list[dict[str, Any]] = []
             for item in result:
                 try:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 import asyncio
+import math
 import pytest
 from typing import Any
 from server.domain.agent.capability_domains import CapabilityDomain
@@ -1033,3 +1034,233 @@ async def test_geocoder_outage_is_not_reported_as_an_unknown_place() -> None:
     assert result.error is not None
     assert result.error.code == "location_service_unavailable"
     assert result.error.recovery != "request_user_input"
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("47.3769N 8.5417E", (47.3769, 8.5417)),
+        ("8.5417E 47.3769N", (47.3769, 8.5417)),
+        ("N 40.7128 W 74.0060", (40.7128, -74.006)),
+        ("S33.8688 E151.2093", (-33.8688, 151.2093)),
+        ("40.7128\u00b0N, 74.0060\u00b0W", (40.7128, -74.006)),
+        ("40\u00b026'46\"N 79\u00b058'56\"W", (40.44611111, -79.98222222)),
+        ("40\u00b026.767'N, 79\u00b058.933'W", (40.44611667, -79.98221667)),
+        ("\u221233.8688, 151.2093", (-33.8688, 151.2093)),
+    ],
+)
+def test_coordinate_notations_with_hemispheres_degrees_and_unicode_minus(
+    text: str, expected: tuple[float, float]
+) -> None:
+    from server.common.identifiers import parse_coordinate_pair
+
+    parsed = parse_coordinate_pair(text)
+
+    assert parsed is not None
+    assert parsed == pytest.approx(expected, abs=1e-6)
+
+
+###############################################################################
+@pytest.mark.parametrize("text", ["47.3N 8.5N", "1 2 3", "N 91 E 10"])
+def test_malformed_hemisphere_pairs_are_not_coordinates(text: str) -> None:
+    from server.common.identifiers import parse_coordinate_pair
+
+    assert parse_coordinate_pair(text) is None
+
+
+###############################################################################
+def test_unicode_minus_in_the_request_text_keeps_the_southern_hemisphere() -> None:
+    from server.services.agent.tool_handlers.location import (
+        _coordinates_from_match,
+        _search_text_coordinates,
+    )
+
+    match = _search_text_coordinates("Show \u221233.8688, 151.2093 on the map")
+
+    assert _coordinates_from_match(match) == (-33.8688, 151.2093)
+
+
+###############################################################################
+def test_history_search_folds_case_beyond_ascii() -> None:
+    import sqlalchemy
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from server.repositories.chat_history import ChatHistoryRepository
+    from server.repositories.conversations import ConversationRepository
+    from server.repositories.schemas.models import Base
+
+    class Backend:
+        db_path = None
+        engine = sqlalchemy.create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        session = sessionmaker(bind=engine)
+
+    Base.metadata.create_all(Backend.engine)
+    conversation = ConversationRepository(Backend).create_conversation("t")
+    history = ChatHistoryRepository(Backend)
+    history.append_message(
+        conversation_id=conversation.id,
+        role="user",
+        content="Visit \u00c9cole and \u041c\u043e\u0441\u043a\u0432\u0430",
+    )
+
+    for query in (
+        "\u00e9cole",
+        "\u00c9COLE",
+        "\u043c\u043e\u0441\u043a\u0432\u0430",
+        "\u041c\u041e\u0421\u041a\u0412\u0410",
+    ):
+        page = history.search_conversation_history(
+            conversation_id=conversation.id, query=query
+        )
+        assert page["pagination"]["total"] == 1, query
+
+
+###############################################################################
+def test_provider_filter_applies_before_the_unrouted_discovery_is_cut() -> None:
+    class Registry(_CapabilityRegistry):
+        def __init__(self) -> None:
+            super().__init__()
+            self.items = [
+                {"id": f"cap{index}", "name": "x", "provider": "other"}
+                for index in range(60)
+            ] + [{"id": "usgs_cap", "name": "USGS", "provider": "usgs"}]
+
+        def shortlist(self, **kwargs: Any) -> list[dict[str, Any]]:
+            limit = kwargs["limit"]
+            return self.items if limit is None else self.items[:limit]
+
+    handler = CatalogToolHandler(
+        capability_registry=Registry(),  # type: ignore[arg-type]
+        runtime_registry=_RuntimeRegistry(),  # type: ignore[arg-type]
+    )
+    state = AgentRunState(
+        request_id="r",
+        conversation_id="c",
+        phase=AgentPhase.BUILD_TOOL_CONTEXT,
+        user_message="list sources",
+    )
+
+    result = asyncio.run(
+        handler.discover(CapabilityDiscoveryInput(provider_id="usgs"), state)
+    )
+
+    assert result.status == "success"
+    assert [item["id"] for item in result.data["capabilities"]] == ["usgs_cap"]
+
+
+###############################################################################
+def test_capabilities_from_later_discovery_pages_stay_describable() -> None:
+    registry = _CapabilityRegistry()
+    registry.items = [
+        {"id": f"cap{index}", "name": "x", "provider": "p"} for index in range(30)
+    ]
+    handler = CatalogToolHandler(
+        capability_registry=registry,  # type: ignore[arg-type]
+        runtime_registry=_RuntimeRegistry(),  # type: ignore[arg-type]
+    )
+    state = AgentRunState(
+        request_id="r",
+        conversation_id="c",
+        phase=AgentPhase.BUILD_TOOL_CONTEXT,
+        user_message="list sources",
+    )
+
+    for cursor in (None, "12", "24"):
+        asyncio.run(
+            handler.discover(CapabilityDiscoveryInput(cursor=cursor, limit=12), state)
+        )
+
+    assert "cap29" in state.capability_ids
+    assert len(state.capability_ids) == 30
+
+
+###############################################################################
+def test_extent_of_a_full_longitude_box_is_measured_along_the_parallel() -> None:
+    from server.services.agent.tool_handlers.measure import _extent
+
+    location = ResolvedLocation(
+        label="Arctic band",
+        latitude=85.0,
+        longitude=0.0,
+        bbox=[-180.0, 80.0, 180.0, 90.0],
+        source="test",
+    )
+
+    measured = _extent("arctic", location)
+
+    assert measured["bbox_area_km2"] == pytest.approx(3_908_379, rel=1e-4)
+    assert measured["width_km"] > 3_000
+
+
+###############################################################################
+def test_wide_box_area_follows_the_parallels() -> None:
+    from server.services.geospatial.spatial_constraints import geodesic_bbox_area_km2
+
+    # Spherical lat/lon box: R^2 * dlon * (sin(north) - sin(south)). Chord edges
+    # (the old behaviour) would be about 12% smaller.
+    radius_km = 6371.0072
+    sphere = (
+        radius_km**2
+        * math.radians(60)
+        * (math.sin(math.radians(65)) - math.sin(math.radians(55)))
+    )
+    assert geodesic_bbox_area_km2([0, 55, 60, 65]) == pytest.approx(sphere, rel=1e-2)
+
+
+###############################################################################
+def test_provider_layers_report_a_cut_catalog_and_reject_bad_cursors() -> None:
+    from server.services.agent.tool_definitions import ProviderLayerDiscoveryInput
+    from server.services.agent.tool_handlers.provider_layers import (
+        MAX_LAYERS,
+        ProviderLayerToolHandler,
+    )
+
+    class Response:
+        def __init__(self, count: int) -> None:
+            self.count = count
+
+        def model_dump(self, mode: str = "json") -> dict[str, Any]:
+            return {
+                "provider": "gibs",
+                "layers": [{"id": f"layer{i}"} for i in range(self.count)],
+                "warnings": [],
+            }
+
+    class Service:
+        async def list_provider_layers(self, provider_id: str, *, limit: int, **_: Any):
+            return Response(min(limit, 400))
+
+    class Evidence:
+        def create(self, **fields: Any):
+            return type("Summary", (), {"evidence_id": "e1"})()
+
+    handler = ProviderLayerToolHandler(
+        geospatial_api_service=Service(),  # type: ignore[arg-type]
+        evidence_repository=Evidence(),  # type: ignore[arg-type]
+    )
+    state = AgentRunState(
+        request_id="r",
+        conversation_id="c",
+        phase=AgentPhase.BUILD_TOOL_CONTEXT,
+        user_message="layers",
+    )
+
+    result = asyncio.run(
+        handler.discover(ProviderLayerDiscoveryInput(provider_id="gibs"), state)
+    )
+    bad = asyncio.run(
+        handler.discover(
+            ProviderLayerDiscoveryInput(provider_id="gibs", cursor="abc"), state
+        )
+    )
+
+    assert result.data["total"] == MAX_LAYERS
+    assert result.metadata.coverage == {"truncated": True, "limit": MAX_LAYERS}
+    assert any("first 250" in warning for warning in result.data["warnings"])
+    assert bad.error is not None and bad.error.code == "invalid_cursor"

@@ -8,7 +8,6 @@ from typing import Any
 from sqlalchemy import func, select, update
 
 from server.domain.agent.conversation import ConversationState
-from server.repositories.database.sqlite import contains_pattern
 from server.repositories.database.sqlite import SQLiteRepository
 from server.repositories.schemas.models import ChatMessageRecord, ConversationRecord
 
@@ -331,14 +330,13 @@ class ChatHistoryRepository:
         bounded_limit = max(1, min(int(limit), self.MAX_SEARCH_LIMIT))
         bounded_excerpt = max(80, min(int(excerpt_chars), 2_000))
         offset = _parse_offset_cursor(cursor)
-        pattern = contains_pattern(normalized_query)
+        needle = normalized_query.casefold()
 
         with self._session_factory() as session:
             if session.get(ConversationRecord, normalized_conversation_id) is None:
                 raise ValueError("Conversation not found.")
             statement = select(ChatMessageRecord).where(
                 ChatMessageRecord.conversation_id == normalized_conversation_id,
-                func.lower(ChatMessageRecord.content).like(pattern, escape="\\"),
             )
             if before_turn_index is not None:
                 statement = statement.where(
@@ -349,7 +347,13 @@ class ChatHistoryRepository:
             statement = statement.order_by(
                 ChatMessageRecord.turn_index.asc(), ChatMessageRecord.id.asc()
             )
-            rows = list(session.execute(statement).scalars().all())
+            # SQLite lower() folds ASCII only, so "ÉCOLE" or "МОСКВА" would never
+            # match; casefold in Python instead of in the query.
+            rows = [
+                row
+                for row in session.execute(statement).scalars().all()
+                if needle in (row.content or "").casefold()
+            ]
 
         total = len(rows)
         page_rows = rows[offset : offset + bounded_limit]

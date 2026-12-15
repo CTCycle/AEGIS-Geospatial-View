@@ -30,6 +30,11 @@ from server.services.geospatial.capability_registry import (
 from server.services.geospatial.runtime_registry import RuntimeRegistry
 
 
+# Routed discovery is a bounded shortlist; every page of it stays describable.
+_ROUTED_SHORTLIST_LIMIT = 50
+_DISCOVERED_ID_LIMIT = 100
+
+
 ###############################################################################
 class CatalogToolHandler:
     # -------------------------------------------------------------------------
@@ -120,7 +125,8 @@ class CatalogToolHandler:
                 "runtime_registry": self.runtime_registry,
                 # Pagination is applied after deterministic ranking so a cursor
                 # always addresses the same catalog snapshot.
-                "limit": None if catalog_discovery else 50,
+                # The routed shortlist is capped below, after the provider filter.
+                "limit": None,
                 "operation": (
                     None
                     if catalog_discovery or route_filters is None
@@ -178,6 +184,8 @@ class CatalogToolHandler:
                 for item in candidates
                 if str(item.get("provider") or "").casefold() == provider_id
             ]
+        if route is not None and not catalog_discovery:
+            candidates = candidates[:_ROUTED_SHORTLIST_LIMIT]
         offset = _cursor_offset(request.cursor)
         if offset is None:
             return _failure(
@@ -197,9 +205,11 @@ class CatalogToolHandler:
             _descriptor(self.capability_registry, item, query_values) for item in page
         ]
         discovered_ids = [str(item["id"]) for item in descriptors if item.get("id")]
+        # Every capability shown on any page stays describable; a cut at one
+        # page would reject the ones found on later pages.
         state.capability_ids = list(
             dict.fromkeys([*state.capability_ids, *discovered_ids])
-        )[:12]
+        )[:_DISCOVERED_ID_LIMIT]
         status = "success" if descriptors else "valid_empty"
         return ToolResult(
             call_id="handler-call",

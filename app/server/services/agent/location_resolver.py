@@ -34,6 +34,8 @@ NO_CANDIDATE_REASON = (
     "and its parent context."
 )
 
+# Scripts written without spaces between words.
+_UNSPACED_SCRIPT = re.compile("[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 _ORDINAL_SUFFIX = re.compile(r"\b(\d+)(?:st|nd|rd|th|e|er|re|eme|ere|o|a)\b")
 
 
@@ -57,7 +59,7 @@ def find_macro_region(text: str) -> ResolvedLocation | None:
 
 ###############################################################################
 def _alphanumeric_tokens(value: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", value.casefold())
+    return re.findall(r"[^\W_]+", value.casefold())
 
 
 ###############################################################################
@@ -202,6 +204,26 @@ class LocationResolver:
     # Metropolis reaches the Ogasawara Islands near 20N), so its extent is
     # clamped to this half-span in degrees around the geocoded centre.
     CITY_SUBDIVISION_MAX_HALF_SPAN_DEGREES = 0.75
+    PHYSICAL_REGION_TYPES = frozenset(
+        {
+            "archipelago",
+            "bay",
+            "desert",
+            "forest",
+            "glacier",
+            "island",
+            "lake",
+            "mountain range",
+            "natural",
+            "peninsula",
+            "plateau",
+            "reef",
+            "sea",
+            "valley",
+            "wetland",
+            "wood",
+        }
+    )
     GENERIC_TARGET_DESCRIPTORS = frozenset(
         {
             "site",
@@ -545,6 +567,13 @@ class LocationResolver:
             == highest_specificity
         ]
         target_signals = self._dedupe_signals(target_signals)
+        if not target_signals:
+            # Text with no letters or digits (symbols only) names nothing.
+            return ClarificationRequest(
+                question="I could not read a place name in that. Can you provide a city, country, or coordinates?",
+                reason=NO_CANDIDATE_REASON,
+                missing_fields=["location"],
+            )
         if len(target_signals) > 1:
             related = await self._resolve_same_level_relationship(target_signals)
             if related is not None:
@@ -903,6 +932,12 @@ class LocationResolver:
                 str(json_object(item).get("display_name") or "").strip()
                 for item in cast(list[object], ambiguous_candidates)
                 if json_object(item).get("display_name")
+                and self._candidate_matches_target(
+                    json_object(item),
+                    signal=signal,
+                    context_signals=context_signals,
+                    allow_related_type=True,
+                )
             ]
             if len(options) > 1:
                 return ClarificationRequest(
@@ -1112,6 +1147,31 @@ class LocationResolver:
             )
         )
         candidate_text = f"{display} {structured}".strip()
+        # "Sahara desert" names the desert "Sahara": the type is not in the name.
+        type_word = self._normalize_text(
+            str(candidate.get("selected_result_type") or "")
+        )
+        if type_word and target_components:
+            named = target_components[0].removesuffix(f" {type_word}")
+            if named != target_components[0] and self._contains_location_text(
+                display.split(",")[0], named
+            ):
+                target = target.replace(target_components[0], named, 1)
+                target_components = (named, *target_components[1:])
+        # Words scattered over an unrelated name and its address are no match:
+        # "Nile Delta" is not "Nile Nus and Pri Montessori School, Delta State".
+        name_words = set(
+            _alphanumeric_tokens(str(candidate.get("display_name") or "").split(",")[0])
+        )
+        target_words = set(_alphanumeric_tokens(target)) - {"the"}
+        shared_words = name_words & target_words
+        if (
+            len(target_components) == 1
+            and shared_words
+            and len(shared_words) * 2 < len(name_words)
+            and not target_words <= name_words
+        ):
+            return False
         if not target or not self._target_matches_candidate(
             candidate_text,
             target,
@@ -1232,7 +1292,12 @@ class LocationResolver:
                 "county",
                 "administrative",
             }:
-                return False
+                # "region" also describes physical regions such as a desert.
+                if not (
+                    signal.signal_type == "region"
+                    and result_type in self.PHYSICAL_REGION_TYPES
+                ):
+                    return False
 
         for context in context_signals:
             expected = self._normalize_text(
@@ -1846,7 +1911,11 @@ class LocationResolver:
             for index in range(len(haystack_tokens) - width + 1)
         ):
             return True
-        return all(token in set(haystack_tokens) for token in needle_tokens)
+        if all(token in set(haystack_tokens) for token in needle_tokens):
+            return True
+        # Kana, Han, Hangul and Thai names carry affixes without spaces
+        # (東京 in 東京都, 서울 in 서울특별시), so a token match is too strict.
+        return bool(_UNSPACED_SCRIPT.search(needle)) and needle in haystack
 
     # -------------------------------------------------------------------------
     def _context_matches(

@@ -10,8 +10,11 @@ from pydantic import ValidationError
 
 from server.common.logging_handlers import log_unexpected_failure
 from server.common.identifiers import (
+    HEMISPHERE_PAIR_RE,
+    MINUS_SIGNS,
     LABELED_COORDINATE_PAIR_RE,
     coordinate_values,
+    hemisphere_pair_values,
     location_ref_matches,
     parse_coordinate_pair,
 )
@@ -97,7 +100,13 @@ _DIRECTIONAL_PLACE_RE = re.compile(
     re.IGNORECASE,
 )
 _CENTRAL_PLACE_RE = re.compile(
-    r"^(?:the\s+)?(?:central|(?:city\s+)?(?:centre|center|heart)\s+of)\s+(?P<name>\S.*)$",
+    r"^(?:the\s+)?(?:central|downtown|(?:city\s+)?(?:centre|center|heart)\s+of)\s+(?P<name>\S.*)$",
+    re.IGNORECASE,
+)
+# "Zurich city centre", "Bern old town": a bare "centre" is left alone because
+# it is also part of names ("Pompidou Centre").
+_CENTRAL_SUFFIX_RE = re.compile(
+    r"^(?P<name>\S.*?)\s+(?:(?:city|town|historic)\s+(?:centre|center)|downtown|old\s+town)$",
     re.IGNORECASE,
 )
 _NEAR_PLACE_RE = re.compile(r"^(?P<name>\S.*?)\s+near\s+\S.*$", re.IGNORECASE)
@@ -310,6 +319,31 @@ class LocationToolHandler:
             # A street called "Central" is not what "central Zurich" describes.
             return described is not None and place.location_type in _ROAD_TYPES
 
+        async def retry(name: str, kind: str) -> ResolvedLocation | None:
+            retried = await self.resolver.resolve_location_signals(
+                [
+                    signal.model_copy(
+                        update={
+                            "signal_type": kind,
+                            "raw_value": name,
+                            "normalized_value": name,
+                        }
+                    )
+                ],
+                memory_snapshot,
+            )
+            if isinstance(retried, ResolvedLocation) and not names_a_road(retried):
+                return retried
+            return None
+
+        if described is not None and _names_centre_of(query):
+            # Free text ("Zurich city centre", "downtown Zurich") is geocoded
+            # as a name and lands on any business that carries those words, so
+            # the city the phrase points at is looked up first.
+            for kind in (signal.signal_type, "city"):
+                centre = await retry(described[0], kind)
+                if centre is not None:
+                    return centre
         result = await self.resolver.resolve_location_signals([signal], memory_snapshot)
         if isinstance(result, ResolvedLocation):
             if untyped:
@@ -340,20 +374,9 @@ class LocationToolHandler:
                 )
             ]
         for name, kind, direction in attempts:
-            retry = await self.resolver.resolve_location_signals(
-                [
-                    signal.model_copy(
-                        update={
-                            "signal_type": kind,
-                            "raw_value": name,
-                            "normalized_value": name,
-                        }
-                    )
-                ],
-                memory_snapshot,
-            )
-            if isinstance(retry, ResolvedLocation) and not names_a_road(retry):
-                return _directional_part(retry, direction) if direction else retry
+            retried = await retry(name, kind)
+            if retried is not None:
+                return _directional_part(retried, direction) if direction else retried
         return result
 
     # -------------------------------------------------------------------------
@@ -438,9 +461,22 @@ def _described_place(query: str) -> tuple[str, str | None] | None:
         return match.group("name").strip(), match.group("direction").casefold()
     if match := _CENTRAL_PLACE_RE.match(query):
         return match.group("name").strip(), None
+    if match := _CENTRAL_SUFFIX_RE.match(query):
+        return match.group("name").strip(), None
     if match := _NEAR_PLACE_RE.match(query):
         return match.group("name").strip(), None
     return None
+
+
+###############################################################################
+def _names_centre_of(query: str) -> bool:
+    """True for "downtown X", "centre of X" and "X city centre" forms."""
+
+    return (
+        _CENTRAL_SUFFIX_RE.match(query) is not None
+        or _CENTRAL_PLACE_RE.match(query) is not None
+        and not query.casefold().startswith(("central ", "the central "))
+    )
 
 
 ###############################################################################
@@ -540,6 +576,15 @@ def _search_text_coordinates(text: str) -> re.Match[str] | None:
     if labeled:
         # Do not substitute the first point for another target in a comparison.
         return labeled[0] if len(labeled) == 1 else None
+    # Same length as the input, so match positions stay valid.
+    text = text.translate(MINUS_SIGNS)
+    hemisphere = [
+        match
+        for match in HEMISPHERE_PAIR_RE.finditer(text)
+        if hemisphere_pair_values(match.group(0)) is not None
+    ]
+    if hemisphere:
+        return hemisphere[0] if len(hemisphere) == 1 else None
     for match in _COORDINATE_PAIR_SEARCH_RE.finditer(text):
         if _MONTH_BEFORE_RE.search(text[: match.start()]) is None:
             return match
@@ -550,7 +595,7 @@ def _search_text_coordinates(text: str) -> re.Match[str] | None:
 def _coordinates_from_match(match: re.Match[str] | None) -> tuple[float, float] | None:
     if match is None:
         return None
-    if match.re is LABELED_COORDINATE_PAIR_RE:
+    if match.re in (LABELED_COORDINATE_PAIR_RE, HEMISPHERE_PAIR_RE):
         return parse_coordinate_pair(match.group(0))
     latitude = float(match.group("latitude"))
     longitude = float(match.group("longitude"))

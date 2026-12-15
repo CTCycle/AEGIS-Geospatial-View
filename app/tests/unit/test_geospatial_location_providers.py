@@ -1068,6 +1068,7 @@ def test_nominatim_retries_a_transient_dns_failure_but_not_a_timeout(
         return len(calls)
 
     assert run([URLError(OSError(11001, "getaddrinfo failed"))]) == 2
+    assert run([ConnectionResetError(10054, "connection reset")]) == 2
     # An unanswered lookup is an outage, not an unknown place.
     assert run([URLError(socket.timeout("timed out"))]) == 1
 

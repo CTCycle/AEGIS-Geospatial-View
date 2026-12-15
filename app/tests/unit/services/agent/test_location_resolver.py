@@ -2,6 +2,8 @@ from __future__ import annotations
 import pytest
 import unicodedata
 import asyncio
+from typing import Any
+
 from tests.conftest import run_async_in_thread
 from server.domain.agent.decision import ClarificationRequest, ResolvedLocation
 from server.services.agent.location_resolver import LocationResolver
@@ -1555,5 +1557,118 @@ def test_location_resolver_country_matching_uses_reference_catalog_and_parent_st
             [LocationSignal(signal_type=signal_type, raw_value=raw_value)], {}
         )
         assert isinstance(result, ResolvedLocation) is resolved
+
+    run_async_in_thread(_run())
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("name", "display", "local_name"),
+    [
+        ("\u6771\u4eac", "Tokyo, Japan", "\u6771\u4eac\u90fd"),
+        (
+            "\u0421\u0435\u043e\u0443\u043b",
+            "Seoul, South Korea",
+            "\u0421\u0435\u043e\u0443\u043b",
+        ),
+        ("\uc11c\uc6b8", "Seoul, South Korea", "\uc11c\uc6b8\ud2b9\ubcc4\uc2dc"),
+        (
+            "\u0627\u0644\u0642\u0627\u0647\u0631\u0629",
+            "Cairo, Egypt",
+            "\u0627\u0644\u0642\u0627\u0647\u0631\u0629",
+        ),
+    ],
+)
+def test_non_latin_place_names_resolve_against_local_name_details(
+    name: str, display: str, local_name: str
+) -> None:
+    class Geocoder:
+        # -------------------------------------------------------------------------
+        async def extract_coordinates(self, **_kwargs):
+            return {
+                "display_name": display,
+                "lat": 35.0,
+                "lon": 139.0,
+                "confidence": 0.9,
+                "type": "administrative",
+                "selected_result_type": "administrative",
+                "namedetails": {"name": local_name, "name:en": display.split(",")[0]},
+                "address": {"country": display.split(", ")[-1]},
+            }
+
+    result = run_async_in_thread(
+        LocationResolver(nominatim_service=Geocoder()).resolve_location_signals(
+            [
+                LocationSignal(
+                    signal_type="city",
+                    raw_value=name,
+                    normalized_value=name,
+                    confidence=0.9,
+                )
+            ],
+            {},
+        )
+    )
+
+    assert isinstance(result, ResolvedLocation)
+    assert result.label.startswith(display.split(",")[0])
+
+
+###############################################################################
+def test_symbol_only_target_asks_for_a_place_instead_of_failing() -> None:
+    class Geocoder:
+        async def extract_coordinates(self, **_kwargs):
+            raise AssertionError("nothing to geocode")
+
+    result = run_async_in_thread(
+        LocationResolver(nominatim_service=Geocoder()).resolve_location_signals(
+            [
+                LocationSignal(
+                    signal_type="city",
+                    raw_value="\u25cb\u25cb\u25cb",
+                    normalized_value="\u25cb\u25cb\u25cb",
+                    confidence=0.9,
+                )
+            ],
+            {},
+        )
+    )
+
+    assert isinstance(result, ClarificationRequest)
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    "signal_type, target, display_name, result_type, accepted",
+    [
+        ("region", "Sahara desert", "Sahara, Tamanrasset, Algeria", "desert", True),
+        (
+            "poi",
+            "Nile Delta",
+            "Nile Nus and Pri Montessori School, Warri, Delta State, Nigeria",
+            "school",
+            False,
+        ),
+    ],
+)
+def test_location_resolver_matches_the_name_not_scattered_words(
+    signal_type: Any, target: str, display_name: str, result_type: str, accepted: bool
+) -> None:
+    class _Geocoder:
+        async def extract_coordinates(self, **kwargs: Any) -> dict[str, Any]:
+            return {
+                "display_name": display_name,
+                "lat": 22.0,
+                "lon": 9.0,
+                "selected_result_type": result_type,
+            }
+
+    async def _run() -> None:
+        result = await LocationResolver(
+            nominatim_service=_Geocoder()
+        ).resolve_location_signals(
+            [LocationSignal(signal_type=signal_type, raw_value=target)], {}
+        )
+        assert (getattr(result, "latitude", None) is not None) is accepted
 
     run_async_in_thread(_run())

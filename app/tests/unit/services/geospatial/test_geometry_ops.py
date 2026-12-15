@@ -188,3 +188,53 @@ def test_buffering_a_parent_area_of_the_place_is_refused() -> None:
         )
         is None
     )
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("longitude", "latitude"),
+    [(179.9, 0.0), (-179.9, 10.0), (10.0, 89.9), (0.0, -89.95)],
+)
+def test_buffers_near_the_antimeridian_and_poles_are_valid_and_local(
+    longitude: float, latitude: float
+) -> None:
+    from shapely.geometry import Point
+
+    buffered = geometry_ops.buffer_km(Point(longitude, latitude), 100.0)
+    area_km2, _ = geometry_ops.geodesic_area_perimeter_km(buffered)
+
+    assert buffered.is_valid
+    assert area_km2 == pytest.approx(math.pi * 100.0**2, rel=0.02)
+    west, south, east, north = buffered.bounds
+    assert south >= latitude - 1.0 and north <= latitude + 1.0 or abs(latitude) > 80
+    if abs(latitude) < 80:
+        # Parts sit on both sides of +-180, not one polygon across the globe.
+        assert buffered.geom_type == "MultiPolygon"
+
+
+###############################################################################
+def test_temporal_filter_needs_an_existing_field_and_an_ordered_range() -> None:
+    records = [{"latitude": 1.0, "longitude": 2.0, "time": 1_700_000_000_000}]
+
+    _, absent = _apply_operations(
+        records, [{"op": "temporal_filter", "start": "2023-01-01T00:00:00Z"}]
+    )
+    _, reversed_range = _apply_operations(
+        records,
+        [
+            {
+                "op": "temporal_filter",
+                "field": "time",
+                "start": "2024-01-01T00:00:00Z",
+                "end": "2023-01-01T00:00:00Z",
+            }
+        ],
+    )
+    kept, ok = _apply_operations(
+        records,
+        [{"op": "temporal_filter", "field": "time", "start": "2023-01-01T00:00:00Z"}],
+    )
+
+    assert absent is not None and "timestamp" in absent and "time" in absent
+    assert reversed_range is not None and "after" in reversed_range
+    assert ok is None and len(kept) == 1

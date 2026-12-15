@@ -856,7 +856,7 @@ class NominatimService:
                 with urlopen(request, timeout=self.timeout) as response:
                     payload = response.read()
                 break
-            except (HTTPError, URLError, socket.timeout, TimeoutError) as exc:
+            except OSError as exc:
                 logger.warning(
                     "Nominatim %s request failed (attempt %d): %s",
                     request_kind,
@@ -894,7 +894,7 @@ class NominatimService:
             return False
         if isinstance(exc, URLError):
             return not isinstance(exc.reason, (socket.timeout, TimeoutError))
-        return False
+        return isinstance(exc, ConnectionError)
 
     # -------------------------------------------------------------------------
     def _wait_for_rate_limit_slot(self) -> None:
@@ -1719,13 +1719,15 @@ class NominatimService:
     # -------------------------------------------------------------------------
     def normalize_component(self, value: str) -> str:
         normalized = unicodedata.normalize("NFKD", value)
-        ascii_text = normalized.encode("ascii", "ignore").decode("ascii")
+        # Drop accents only; non-Latin scripts must keep their letters.
+        plain = "".join(char for char in normalized if not unicodedata.combining(char))
+        plain = unicodedata.normalize("NFC", plain)  # recompose Hangul syllables
         # Geocoders commonly render acronyms with an interpunctuated form
         # (for example ``E.U.R.``) while the request uses ``EUR``.  Collapse
         # those internal dots before removing the remaining punctuation so
         # raw-span matching remains useful without hardcoding a place name.
-        ascii_text = re.sub(r"(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])", "", ascii_text)
-        ascii_text = re.sub(r"[^A-Za-z0-9]+", " ", ascii_text)
+        plain = re.sub(r"(?<=\w)\.(?=\w)", "", plain)
+        ascii_text = re.sub(r"[\W_]+", " ", plain)
         # "Mount St. Helens" and "Mount Saint Helens" are one name.
         return " ".join(
             "saint" if token == "st" else token for token in ascii_text.lower().split()

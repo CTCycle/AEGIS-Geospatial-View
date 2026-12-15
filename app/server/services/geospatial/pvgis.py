@@ -6,7 +6,7 @@ import asyncio
 import json
 import math
 from typing import Any
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -93,7 +93,7 @@ class PVGISService:
                 payload = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
             raise PVGISError(_http_error_message(exc), exc.code) from exc
-        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+        except (OSError, json.JSONDecodeError) as exc:
             raise PVGISError("PVGIS data unavailable") from exc
 
         inputs = json_object(json_object(payload).get("inputs"))

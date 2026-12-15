@@ -20,6 +20,7 @@ from server.services.geospatial.spatial_constraints import (
     geodesic_bbox_area_km2,
     geodesic_distance_m,
     geodesic_inverse,
+    parallel_distance_m,
 )
 
 GEODESIC_METHOD = "WGS84 ellipsoid geodesic (pyproj)"
@@ -139,9 +140,7 @@ def _extent(key: str, location: ResolvedLocation) -> dict[str, Any]:
         {
             "bbox": [west, south, east, north],
             "width_km": round(
-                geodesic_distance_m(middle_latitude, west, middle_latitude, east)
-                / 1000.0,
-                1,
+                parallel_distance_m(middle_latitude, west, east) / 1000.0, 1
             ),
             "height_km": round(
                 geodesic_distance_m(south, middle_longitude, north, middle_longitude)
