@@ -286,8 +286,8 @@ def test_shortlist_descriptors_carry_a_bounded_reason() -> None:
     item = next(iter(REGISTRY.snapshot.overlays))
     keyword = str(cast(dict[str, list[str]], item["metadata"])["keywords"][0])
 
-    matched = _descriptor(REGISTRY, cast(Any, _Runtime()), item, [keyword])
-    unmatched = _descriptor(REGISTRY, cast(Any, _Runtime()), item, ["zzzz"])
+    matched = _descriptor(REGISTRY, item, [keyword])
+    unmatched = _descriptor(REGISTRY, item, ["zzzz"])
 
     assert keyword.split()[0].casefold() in matched["reason"]
     assert unmatched["reason"].startswith("domain ")

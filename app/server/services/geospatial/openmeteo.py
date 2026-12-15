@@ -618,15 +618,13 @@ class OpenMeteoService:
             except asyncio.CancelledError:
                 self._release_rate_limit_slot(provider_key, slot, previous)
                 raise
-        data = await self._get_json(
-            endpoint=endpoint, params=params, provider_key=provider_key
-        )
+        data = await self._get_json(endpoint=endpoint, params=params)
         self._cache_set(cache_key, data)
         return data
 
     # -------------------------------------------------------------------------
     async def _get_json(
-        self, *, endpoint: str, params: dict[str, str], provider_key: str
+        self, *, endpoint: str, params: dict[str, str]
     ) -> dict[str, Any]:
         try:
             response = await async_http_client().get(

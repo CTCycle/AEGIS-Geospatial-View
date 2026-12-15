@@ -66,7 +66,7 @@ class TomTomProvider(GeospatialProvider):
 
 
 ###############################################################################
-def build_tomtom_tile_url(kind: str, z: int, x: int, y: int, api_key: str) -> str:
+def build_tomtom_tile_url(z: int, x: int, y: int, api_key: str) -> str:
     return (
         "https://api.tomtom.com/traffic/map/4/tile/flow/"
         f"absolute/{z}/{x}/{y}.png?key={api_key}"

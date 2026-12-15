@@ -28,6 +28,9 @@ class RuntimeEligibility(Protocol):
     # -------------------------------------------------------------------------
     def access_available(self, capability_id: str) -> bool: ...
 
+    # -------------------------------------------------------------------------
+    def supports_mode(self, capability_id: str, mode: str) -> bool: ...
+
 
 # Score swing for a manifest whose executionContract.preferred_bbox contains
 # (or misses) the resolved location; smaller than one identity match.
@@ -907,8 +910,8 @@ class CapabilityRegistry:
                 and _has_explicit_execution_contract(item),
             ):
                 continue
-            if requires_render and not _runtime_supports_render(
-                runtime_registry, capability_id
+            if requires_render and not runtime_registry.supports_mode(
+                capability_id, "map"
             ):
                 continue
             if _avoid_when_conflicts(item, normalized_queries, location):
@@ -1004,7 +1007,7 @@ class CapabilityRegistry:
             candidate["routing_contract"] = contract
             candidate["runtime_eligible"] = True
             candidate["runtime_render_ready"] = (
-                _runtime_supports_render(runtime_registry, capability_id)
+                runtime_registry.supports_mode(capability_id, "map")
                 if requires_render
                 else None
             )
@@ -1216,22 +1219,7 @@ class _UngatedRuntime:
 
     # -------------------------------------------------------------------------
     def supports_mode(self, capability_id: str, mode: str) -> bool:
-        supports_mode = getattr(self.runtime_registry, "supports_mode", None)
-        return not callable(supports_mode) or bool(supports_mode(capability_id, mode))
-
-
-###############################################################################
-def _runtime_supports_render(
-    runtime_registry: RuntimeEligibility, capability_id: str
-) -> bool:
-    """Honor optional runtime map support without widening the protocol."""
-
-    supports_mode = getattr(runtime_registry, "supports_mode", None)
-    if not callable(supports_mode):
-        # Lightweight test doubles and older callers only expose enabled and
-        # access checks; the manifest contract remains the source of truth.
-        return True
-    return bool(supports_mode(capability_id, "map"))
+        return self.runtime_registry.supports_mode(capability_id, mode)
 
 
 ###############################################################################

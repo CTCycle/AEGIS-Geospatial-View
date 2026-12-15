@@ -33,7 +33,7 @@ from server.domain.agent.evidence import (
     EvidenceKind,
     EvidenceStatus,
 )
-from server.domain.agent.task_ledger import freshness_seconds
+from server.domain.agent.task_ledger import aware_instant, freshness_seconds
 from server.domain.agent.decision import ResolvedLocation
 from server.domain.agent.tool_result import (
     ToolExecutionError,
@@ -514,7 +514,7 @@ class CapabilityExecutionService:
                     not isinstance(fetched_at, str)
                     or not stored
                     or not _same_request(stored, key, tolerance_seconds=ttl)
-                    or now - _aware_instant(fetched_at) > timedelta(seconds=ttl)
+                    or now - aware_instant(fetched_at) > timedelta(seconds=ttl)
                 ):
                     continue
                 return _reused_result(
@@ -859,18 +859,12 @@ def _same_request(
         if not isinstance(left, str) or not isinstance(right, str):
             return False
         try:
-            drift = abs(_aware_instant(left) - _aware_instant(right))
+            drift = abs(aware_instant(left) - aware_instant(right))
         except ValueError:
             return False
         if drift > timedelta(seconds=tolerance_seconds):
             return False
     return True
-
-
-###############################################################################
-def _aware_instant(value: str) -> datetime:
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
 ###############################################################################

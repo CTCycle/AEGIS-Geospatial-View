@@ -1228,9 +1228,7 @@ def _viewport_for_bbox(bbox: list[float], previous: ViewportPolicy) -> ViewportP
 
 ###############################################################################
 def _valid_bbox(value: object) -> list[float] | None:
-    if isinstance(value, list):
-        items = cast(Sequence[object], value)
-    elif isinstance(value, tuple):
+    if isinstance(value, (list, tuple)):
         items = cast(Sequence[object], value)
     else:
         return None

@@ -608,9 +608,7 @@ class CompletionEvaluator:
                     if not ready
                     else "pending"
                 )
-            elif name == "final_response_ready":
-                item["status"] = "satisfied" if ready else "failed"
-            elif name == "render_verified":
+            elif name in {"final_response_ready", "render_verified"}:
                 item["status"] = "satisfied" if ready else "failed"
             updated.append(item)
         return updated

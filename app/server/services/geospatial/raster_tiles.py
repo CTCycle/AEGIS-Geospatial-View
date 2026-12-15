@@ -127,9 +127,7 @@ def materialize_tile_template(
         placeholder = "{" + str(name) + "}"
         if placeholder not in resolved:
             continue
-        if name == "bbox-epsg-3857":
-            replacement = str(value)
-        elif name in {"z", "x", "y"}:
+        if name in {"bbox-epsg-3857", "z", "x", "y"}:
             replacement = str(value)
         else:
             replacement = quote(str(value), safe="-._~:/")

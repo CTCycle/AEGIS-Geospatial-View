@@ -940,7 +940,6 @@ class AgentLoop:
             self._transition(state, AgentPhase.EVALUATE_STOP, request.budget)
             stop = self._evaluate_stop(
                 state,
-                route,
                 tool_results,
                 max_consecutive_tool_failures=request.max_consecutive_tool_failures,
                 max_validation_corrections=request.max_validation_corrections,
@@ -1046,7 +1045,6 @@ class AgentLoop:
         stop = (
             self._evaluate_stop(
                 state,
-                route,
                 recovery_results,
                 max_consecutive_tool_failures=request.max_consecutive_tool_failures,
                 max_validation_corrections=request.max_validation_corrections,
@@ -4605,7 +4603,6 @@ class AgentLoop:
     @staticmethod
     def _evaluate_stop(
         state: AgentRunState,
-        route: CapabilityRoute,
         results: list[ToolResult],
         *,
         max_consecutive_tool_failures: int,

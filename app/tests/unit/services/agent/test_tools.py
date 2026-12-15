@@ -90,6 +90,10 @@ class FakeRuntimeRegistry:
         return True
 
     # -------------------------------------------------------------------------
+    def supports_mode(self, _capability_id: str, _mode: str) -> bool:
+        return True
+
+    # -------------------------------------------------------------------------
     def access_available(self, _capability_id: str) -> bool:
         return True
 

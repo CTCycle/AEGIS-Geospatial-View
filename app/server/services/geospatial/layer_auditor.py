@@ -248,11 +248,13 @@ def _contains_secret_value(value: Any) -> bool:
     if is_json_object(value):
         for key, nested in value.items():
             key_text = str(key).lower()
-            if key_text not in SECRET_FIELD_ALLOWLIST and any(
-                marker in key_text for marker in SECRET_FIELD_MARKERS
+            if (
+                key_text not in SECRET_FIELD_ALLOWLIST
+                and any(marker in key_text for marker in SECRET_FIELD_MARKERS)
+                and isinstance(nested, str)
+                and nested.strip()
             ):
-                if isinstance(nested, str) and nested.strip():
-                    return True
+                return True
             if _contains_secret_value(nested):
                 return True
     if is_json_array(value):

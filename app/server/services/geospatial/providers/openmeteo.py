@@ -111,7 +111,7 @@ class OpenMeteoProvider(GeospatialProvider):
         if not json_object(payload.get("request_parameters")):
             payload["request_parameters"] = safe_request_params(request.params)
         if requested is not None and window is not None:
-            payload = _apply_window(payload, requested, window, now)
+            payload = _apply_window(payload, requested, now)
         rendering_mode = "clustered-points"
         normalized = self._payload(payload, rendering_mode=rendering_mode)
         partial = bool(payload.get("partial"))
@@ -621,7 +621,6 @@ def _numeric(value: Any) -> bool:
 def _apply_window(
     payload: dict[str, Any],
     requested: tuple[datetime, datetime],
-    served: tuple[datetime, datetime],
     now: datetime,
 ) -> dict[str, Any]:
     """Restrict a dated point forecast to the requested window and report the

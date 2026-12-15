@@ -416,7 +416,6 @@ async def test_openmeteo_http_maps_statuses_and_normalizes_arrays(monkeypatch):
         return await service._get_json(
             endpoint="https://weather.example/forecast",
             params={"case": case},
-            provider_key="k",
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:

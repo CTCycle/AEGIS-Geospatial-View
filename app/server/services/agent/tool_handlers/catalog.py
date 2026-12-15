@@ -190,10 +190,7 @@ class CatalogToolHandler:
         page_limit = min(request.limit, 12) if catalog_discovery else request.limit
         page = candidates[offset : offset + page_limit]
         descriptors = [
-            _descriptor(
-                self.capability_registry, self.runtime_registry, item, query_values
-            )
-            for item in page
+            _descriptor(self.capability_registry, item, query_values) for item in page
         ]
         discovered_ids = [str(item["id"]) for item in descriptors if item.get("id")]
         state.capability_ids = list(
@@ -297,9 +294,7 @@ class CatalogToolHandler:
                         "constraint": kind,
                         "description": label,
                         "alternatives": [
-                            _descriptor(
-                                self.capability_registry, self.runtime_registry, item
-                            )
+                            _descriptor(self.capability_registry, item)
                             for item in alternatives
                         ],
                     }
@@ -433,7 +428,6 @@ def _cursor_offset(cursor: str | None) -> int | None:
 ###############################################################################
 def _descriptor(
     registry: CapabilityRegistry,
-    runtime_registry: RuntimeRegistry,
     capability: dict[str, Any],
     queries: list[str] | None = None,
 ) -> dict[str, Any]:

@@ -171,7 +171,6 @@ class ToolExecutor:
             }
         )
         await self._emit_trace(
-            state,
             AgentTraceEvent(
                 kind="tool_selected",
                 run_id=state.run_id or state.request_id,
@@ -204,7 +203,6 @@ class ToolExecutor:
         )
         redaction = dict(payload.get("redaction") or {})
         await self._emit_trace(
-            state,
             AgentTraceEvent(
                 kind="tool_result",
                 run_id=state.run_id or state.request_id,
@@ -276,7 +274,6 @@ class ToolExecutor:
     # -------------------------------------------------------------------------
     async def _emit_trace(
         self,
-        state: AgentRunState,
         event: AgentTraceEvent,
         callback: Callable[[AgentTraceEvent], Awaitable[None] | None] | None,
     ) -> None:

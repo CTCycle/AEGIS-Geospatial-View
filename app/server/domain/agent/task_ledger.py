@@ -261,7 +261,7 @@ def same_window(
         if left is None or right is None:
             return False
         try:
-            drift = abs(_instant(left) - _instant(right))
+            drift = abs(aware_instant(left) - aware_instant(right))
         except ValueError:
             return False
         if drift > timedelta(seconds=tolerance_seconds):
@@ -375,7 +375,7 @@ def same_variable(left: str | None, right: str) -> bool:
 
 
 ###############################################################################
-def _instant(value: str) -> datetime:
+def aware_instant(value: str) -> datetime:
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
@@ -384,6 +384,7 @@ __all__ = [
     "DEFAULT_FRESHNESS_SECONDS",
     "LEDGER_LIMIT",
     "UNRESOLVED_STATUSES",
+    "aware_instant",
     "compatible_tasks",
     "complete_presentation",
     "freshness_seconds",

@@ -1304,7 +1304,7 @@ def test_tomtom_flow_descriptor_is_renderable_raster_evidence() -> None:
     assert "traffic-key" not in str(response.payload)
     assert _response_summary(response)["map_eligibility"] == "renderable"
     # The proxy serves TomTom's documented single-style flow tile path.
-    assert build_tomtom_tile_url("traffic-flow", 12, 2190, 1520, "k") == (
+    assert build_tomtom_tile_url(12, 2190, 1520, "k") == (
         "https://api.tomtom.com/traffic/map/4/tile/flow/absolute/12/2190/1520.png?key=k"
     )
 

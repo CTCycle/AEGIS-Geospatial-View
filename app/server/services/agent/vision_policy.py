@@ -53,12 +53,10 @@ class VisionPolicyEngine:
             return True
         if state.prepared_map_session is None:
             return False
-        if (
+        return bool(
             state.render_observations
             and state.render_observations[-1].status == "ready"
-        ):
-            return True
-        return False
+        )
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -121,9 +119,7 @@ class VisionPolicyEngine:
             return False
         if self.policy_enum == VisionPolicy.ON_FAILURE:
             return self.relevant_failures(state) >= 1
-        if self.policy_enum in {VisionPolicy.ALWAYS, VisionPolicy.FINAL_CHECK}:
-            return True
-        return False
+        return self.policy_enum in {VisionPolicy.ALWAYS, VisionPolicy.FINAL_CHECK}
 
     # -------------------------------------------------------------------------
     def should_attach(

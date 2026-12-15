@@ -355,11 +355,9 @@ def _service_with_elevation_payload(
     calls: list[dict[str, object]] = []
 
     async def fake_get_json(
-        *, endpoint: str, params: dict[str, str], provider_key: str
+        *, endpoint: str, params: dict[str, str]
     ) -> dict[str, object]:
-        calls.append(
-            {"endpoint": endpoint, "params": params, "provider_key": provider_key}
-        )
+        calls.append({"endpoint": endpoint, "params": params})
         return payload
 
     monkeypatch.setattr(service, "_get_json", fake_get_json)
@@ -382,7 +380,6 @@ def test_openmeteo_service_parses_numeric_elevation(
         {
             "endpoint": "https://example.test/elevation",
             "params": {"latitude": "46.000000", "longitude": "8.500000"},
-            "provider_key": "openmeteo_elevation",
         }
     ]
 

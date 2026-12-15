@@ -1374,7 +1374,6 @@ async def test_transform_on_raster_imagery_fails_fast_and_ends_a_request_for_val
     assert result.error is not None and result.error.recovery == "terminal"
     stop = AgentLoop._evaluate_stop(
         values,
-        values.route,
         [result],
         max_consecutive_tool_failures=3,
         max_validation_corrections=3,
@@ -1400,7 +1399,6 @@ async def test_transform_on_raster_imagery_fails_fast_and_ends_a_request_for_val
     assert (
         AgentLoop._evaluate_stop(
             display,
-            display.route,
             [shown],
             max_consecutive_tool_failures=3,
             max_validation_corrections=3,
@@ -1503,7 +1501,6 @@ def test_unresolvable_extra_place_asks_only_while_a_route_target_is_unresolved()
     def stop() -> tuple[str, str] | None:
         return AgentLoop._evaluate_stop(
             value,
-            value.route,
             [resolved, extra],
             max_consecutive_tool_failures=3,
             max_validation_corrections=3,
@@ -1916,6 +1913,10 @@ class _Factory:
 class _Runtime:
     # -------------------------------------------------------------------------
     def is_enabled(self, _capability_id: str) -> bool:
+        return True
+
+    # -------------------------------------------------------------------------
+    def supports_mode(self, _capability_id: str, _mode: str) -> bool:
         return True
 
     # -------------------------------------------------------------------------

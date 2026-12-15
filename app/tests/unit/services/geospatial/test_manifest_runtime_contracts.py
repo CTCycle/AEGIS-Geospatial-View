@@ -66,6 +66,10 @@ class _RuntimeEligibility:
         return capability_id not in self.disabled
 
     # -------------------------------------------------------------------------
+    def supports_mode(self, _capability_id: str, _mode: str) -> bool:
+        return True
+
+    # -------------------------------------------------------------------------
     def access_available(self, capability_id: str) -> bool:
         return capability_id not in self.disabled
 

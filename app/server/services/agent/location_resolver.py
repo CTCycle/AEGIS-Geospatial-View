@@ -1432,9 +1432,7 @@ class LocationResolver:
         ]
         if not core_tokens:
             return False
-        if self._contains_location_text(candidate_text, " ".join(core_tokens)):
-            return True
-        return False
+        return self._contains_location_text(candidate_text, " ".join(core_tokens))
 
     # -------------------------------------------------------------------------
     def _matches_hierarchical_administrative_target(

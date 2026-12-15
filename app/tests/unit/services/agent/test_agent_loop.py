@@ -210,6 +210,10 @@ class FakeRuntimeRegistry:
         return True
 
     # -------------------------------------------------------------------------
+    def supports_mode(self, _capability_id: str, _mode: str) -> bool:
+        return True
+
+    # -------------------------------------------------------------------------
     def access_available(self, capability_id: str) -> bool:
         return True
 
@@ -792,7 +796,6 @@ def test_failed_render_requires_a_new_map_candidate_for_tool_progress() -> None:
     assert (
         AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
             state,
-            state.route,
             [discovery],
             max_consecutive_tool_failures=3,
             max_validation_corrections=2,
@@ -803,7 +806,6 @@ def test_failed_render_requires_a_new_map_candidate_for_tool_progress() -> None:
     assert (
         AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
             state,
-            state.route,
             [failed_map],
             max_consecutive_tool_failures=3,
             max_validation_corrections=2,
@@ -1368,7 +1370,6 @@ def test_empty_catalog_discovery_can_complete_as_a_reportable_result() -> None:
     assert (
         AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
             state,
-            route,
             [empty_result],
             max_consecutive_tool_failures=3,
             max_validation_corrections=3,
@@ -1414,7 +1415,6 @@ def test_coverage_rejection_stops_only_without_an_in_coverage_alternative() -> N
     def _stop(results: list[ToolResult]) -> tuple[str, str] | None:
         return AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
             state,
-            route,
             results,
             max_consecutive_tool_failures=3,
             max_validation_corrections=3,
@@ -1448,14 +1448,6 @@ def test_a_date_without_imagery_names_the_layer_and_the_source_it_replaced() -> 
     state.user_message = (
         "Show NASA GIBS MODIS true color imagery over Sicily for 15 July 2024."
     )
-    route = CapabilityRoute(
-        primary_domain=CapabilityDomain.DATA_RETRIEVAL,
-        task_mode="execute",
-        presentation="map",
-        location_mode="target",
-        capability_queries=["true color imagery"],
-        target_refs=["Sicily"],
-    )
     no_imagery = ToolResult(
         call_id="execute-viirs",
         tool_name="execute_geospatial_capability",
@@ -1476,7 +1468,6 @@ def test_a_date_without_imagery_names_the_layer_and_the_source_it_replaced() -> 
 
     reason, text = AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
         state,
-        route,
         [no_imagery],
         max_consecutive_tool_failures=3,
         max_validation_corrections=3,
@@ -1495,13 +1486,6 @@ def test_a_date_without_imagery_names_the_layer_and_the_source_it_replaced() -> 
 ###############################################################################
 def test_exhausted_discovery_after_provider_failure_names_the_provider() -> None:
     state = _state()
-    route = CapabilityRoute(
-        primary_domain=CapabilityDomain.PLACE_SEARCH,
-        task_mode="execute",
-        presentation="map",
-        location_mode="target",
-        operation="find_nearby",
-    )
     state.discovery_attempts = 2
     state.tool_results = [
         ToolResult(
@@ -1535,7 +1519,6 @@ def test_exhausted_discovery_after_provider_failure_names_the_provider() -> None
 
     stop = AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
         state,
-        route,
         [empty_result],
         max_consecutive_tool_failures=3,
         max_validation_corrections=3,
@@ -1551,7 +1534,6 @@ def test_exhausted_discovery_after_provider_failure_names_the_provider() -> None
     state.tool_results = []
     assert AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
         state,
-        route,
         [empty_result],
         max_consecutive_tool_failures=3,
         max_validation_corrections=3,
@@ -3709,16 +3691,8 @@ def test_impossible_argument_value_ends_as_unsupported_request_with_the_valid_ra
             metadata=ToolExecutionMetadata(duration_ms=0),
         )
     ]
-    route = CapabilityRoute(
-        primary_domain=CapabilityDomain.DATA_RETRIEVAL,
-        task_mode="execute",
-        presentation="text",
-        location_mode="none",
-    )
-
     stop = AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
         state,
-        route,
         state.tool_results,
         max_consecutive_tool_failures=3,
         max_validation_corrections=2,

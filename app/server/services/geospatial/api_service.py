@@ -206,7 +206,7 @@ class GeospatialApiService:
             ) from exc
         if not api_key:
             raise GeospatialTileCredentialError("TomTom API key is required.")
-        url = build_tomtom_tile_url(kind, z, x, y, api_key)
+        url = build_tomtom_tile_url(z, x, y, api_key)
         try:
             return await self._fetch_binary_url(url)
         except ProviderAuthError as exc:
