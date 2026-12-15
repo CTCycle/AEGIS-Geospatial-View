@@ -101,7 +101,7 @@
         @if (failedOverlayStatuses.length) {
           <div class="metadata-panel metadata-panel--errors" aria-label="Failed layers">
             @for (status of failedOverlayStatuses; track status.overlayId) {
-              <p><strong>{{ status.overlayId }}</strong>: {{ status.message || 'Layer failed to render.' }}</p>
+              <p><strong>{{ overlayLabel(status.overlayId) }}</strong>: {{ status.message || 'Layer failed to render.' }}</p>
             }
           </div>
         }

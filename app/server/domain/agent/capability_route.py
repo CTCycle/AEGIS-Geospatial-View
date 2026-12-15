@@ -1237,7 +1237,8 @@ def _checkpoint_tool_result(value: ToolResult) -> dict[str, Any]:
     # weather tables) may omit query fields, but render/resume must retain the
     # binding without retaining provider arguments or raw payloads.
     # The queried window is kept too, so the conversation ledger records the
-    # bounds a "this month" request actually used.
+    # bounds a "this month" request actually used; the radius tells the render
+    # check how wide a view of the searched surroundings may be.
     query = json_object(json_object(value.data).get("query"))
     location_ref = query.get("location_ref")
     if value.tool_name == "execute_geospatial_capability" and isinstance(
@@ -1252,6 +1253,7 @@ def _checkpoint_tool_result(value: ToolResult) -> dict[str, Any]:
                     for key in ("start_time_iso", "end_time_iso")
                     if isinstance(query.get(key), str)
                 },
+                **({"radius_m": query["radius_m"]} if query.get("radius_m") else {}),
             },
         }
     return value.model_copy(

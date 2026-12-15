@@ -391,6 +391,10 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
     return readout?.overlayId === overlayId ? readout.text : null;
   }
 
+  overlayLabel(overlayId: string): string {
+    return this.overlays.find((overlay) => overlay.id === overlayId)?.label || overlayId;
+  }
+
   get failedOverlayStatuses(): OverlayRenderStatus[] {
     return this.overlayRenderStatuses.filter((status) => status.status === 'failed');
   }
@@ -805,6 +809,16 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
         return;
       }
       const { error, sourceId } = (event ?? {}) as { error?: unknown; sourceId?: string };
+      if (error && !candidateIdentity && sourceId?.startsWith(OVERLAY_SOURCE_PREFIX)) {
+        // A reopened map has no agent waiting to revise it: keep the basemap and
+        // the other layers, and say which layer is not complete.
+        const overlayId = sourceId.slice(OVERLAY_SOURCE_PREFIX.length);
+        const message = this.safeRenderError(error, sourceId);
+        this.overlayRenderStatuses = this.overlayRenderStatuses.map((status) => (
+          status.overlayId === overlayId ? { ...status, status: 'failed', message } : status
+        ));
+        return;
+      }
       // A failed basemap tile leaves the rest of the map usable; only an
       // overlay source or a style-level failure invalidates the candidate.
       if (error && (!sourceId || sourceId.startsWith(OVERLAY_SOURCE_PREFIX))) {

@@ -478,7 +478,9 @@ def test_a_landmark_must_be_framed_at_landmark_scale_not_as_its_city() -> None:
     at_point = presentation_contract(state, _map(layer))
     assert at_point is not None and at_point.view_findings(berlin_view)
     cast(Any, nearby.data)["query"]["radius_m"] = 20_000.0
-    around = presentation_contract(state, _map(layer))
+    # The render check works on the run restored from its checkpoint.
+    restored = AgentRunState.from_checkpoint(state.checkpoint())
+    around = presentation_contract(restored, _map(layer))
     assert around is not None and not around.view_findings(berlin_view)
     state.tool_results.clear()
 

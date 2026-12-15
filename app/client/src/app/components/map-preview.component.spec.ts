@@ -231,6 +231,45 @@ describe('components/map-preview.component', () => {
     expect(states.at(-1)).toBe('failed');
   });
 
+  it('keeps a reopened map and names the layer whose tiles fail', () => {
+    const listeners: Record<string, (event?: unknown) => void> = {};
+    fakeMap.on.and.callFake((event: string, listener: unknown) => {
+      if (typeof listener === 'function') {
+        listeners[event] = listener as (event?: unknown) => void;
+      }
+    });
+    component.payload = {
+      map_session: makeMapSession({
+        overlay_collection: {
+          collection_id: 'active-map',
+          revision: 1,
+          instances: [{
+            instance_id: 'cover',
+            capability_id: 'esa_worldcover',
+            label: 'ESA WorldCover',
+            provider: 'esa',
+            overlay_type: 'tile',
+            rendering_mode: 'xyz',
+            scope_key: 'global',
+            scope: { kind: 'global' },
+            visible: true,
+            opacity: 1,
+            render_variant: {},
+            descriptor: { id: 'cover', url: 'https://cover.example/{z}/{x}/{y}.png' },
+          }],
+        },
+      }) as never,
+    };
+    fixture.detectChanges();
+    listeners['load']();
+    listeners['error']({ sourceId: 'overlay-source-cover', error: new Error('AJAXError: Bad Gateway (502)') });
+    fixture.detectChanges();
+
+    expect(fakeMap.remove).not.toHaveBeenCalled();
+    const failed = fixture.nativeElement.querySelector('[aria-label="Failed layers"]');
+    expect(failed?.textContent).toContain('"ESA WorldCover" could not be loaded (HTTP 502)');
+  });
+
   it('discards an initial candidate when its backend acknowledgment is rejected', () => {
     component.renderIdentity = {
       runId: 'run-1',
