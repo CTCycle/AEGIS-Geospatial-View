@@ -73,6 +73,8 @@ class MobilityDatabaseProvider(GeospatialProvider):
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
+            result_type="metadata",
+            result_status="ok" if feeds else "valid_empty",
             payload={
                 "renderingMode": "metadata-only",
                 "type": "search-index",

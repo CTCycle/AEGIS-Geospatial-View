@@ -12,6 +12,7 @@ class NaturalEarthProvider:
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
+            result_type="metadata",
             payload={
                 "type": "dataset-ingestion",
                 "status": "source-ready",

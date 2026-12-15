@@ -892,6 +892,7 @@ def test_eurostat_provider_keeps_statistics_metadata_only_until_joined() -> None
     )
 
     assert response.payload["renderingMode"] == "metadata-only"
+    assert response.result_type == "metadata"
     assert response.payload["joinRequired"] is True
     assert response.payload["joinKey"] == "NUTS_ID"
 
@@ -1006,7 +1007,12 @@ def test_eurostat_provider_builds_fixture_backed_choropleth_payload() -> None:
     assert response.payload["marginOfError"] == 1.5
     assert response.payload["source"] == "Eurostat"
     assert len(response.payload["legendBins"]) == 4
-    feature = response.payload["featureCollection"]["features"][0]
+    assert response.result_type == "features"
+    assert (
+        response.payload["features"]
+        == response.payload["featureCollection"]["features"]
+    )
+    feature = response.payload["features"][0]
     assert feature["properties"]["metric"] == "population_density"
     assert feature["properties"]["marginOfError"] == 1.5
 

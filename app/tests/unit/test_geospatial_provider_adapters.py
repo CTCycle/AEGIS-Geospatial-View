@@ -1410,6 +1410,7 @@ def test_nominatim_provider_geocodes_live_contract_payload() -> None:
         )
     )
 
+    assert response.result_type == "metadata"
     assert response.payload["resultCount"] == 1
     assert response.payload["results"][0]["latitude"] == 41.8933
 
@@ -1433,6 +1434,7 @@ def test_nominatim_provider_reuses_fresh_geocode_results() -> None:
         assert repeated.payload == first.payload
         assert repeated.attribution == first.attribution
         assert not repeated.stale
+        assert repeated.result_status == first.result_status == "valid_empty"
         assert repeated.payload["resultCount"] == 0
         assert calls == 1
 
@@ -1455,6 +1457,7 @@ def test_mobility_database_provider_searches_local_snapshot(tmp_path) -> None:
         )
     )
 
+    assert response.result_type == "metadata"
     assert response.payload["feedCount"] == 1
     assert response.payload["feeds"][0]["staticFeedUrl"].endswith("gtfs.zip")
     assert response.payload["feeds"][0]["authentication"]["required"] is True

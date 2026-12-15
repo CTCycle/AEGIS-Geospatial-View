@@ -67,12 +67,7 @@ class EurostatProvider(GeospatialProvider):
             }
         if request.params.get("live_validate") and payload.get("datasetUrl"):
             return await self._validated_response(request, metadata, payload)
-        return ProviderResponse(
-            capability_id=request.capability_id,
-            provider_id=self.provider_id,
-            payload=payload,
-            attribution=[str(metadata.get("attribution") or "Eurostat")],
-        )
+        return _response(request, metadata, payload)
 
     # -------------------------------------------------------------------------
     async def _validated_response(
@@ -151,6 +146,7 @@ def _response(
         capability_id=request.capability_id,
         provider_id=EurostatProvider.provider_id,
         payload=payload,
+        result_type="features" if "features" in payload else "metadata",
         attribution=[str(metadata.get("attribution") or "Eurostat")],
         warnings=warnings or [],
         stale=stale,
@@ -212,6 +208,7 @@ def _build_choropleth_payload(
         "source": "Eurostat",
         "joinKey": "NUTS_ID",
         "legendBins": bins,
+        "features": enriched_features,
         "featureCollection": {
             "type": "FeatureCollection",
             "features": enriched_features,

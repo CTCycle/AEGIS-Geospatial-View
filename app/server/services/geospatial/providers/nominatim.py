@@ -48,6 +48,7 @@ class NominatimProvider(GeospatialProvider):
             return ProviderResponse(
                 capability_id=request.capability_id,
                 provider_id=self.provider_id,
+                result_type="metadata",
                 payload={
                     "renderingMode": "metadata-only",
                     "status": "location-query-needed",
@@ -63,6 +64,8 @@ class NominatimProvider(GeospatialProvider):
                 capability_id=request.capability_id,
                 provider_id=self.provider_id,
                 payload=cached.value,
+                result_type="metadata",
+                result_status="ok" if cached.value.get("results") else "valid_empty",
                 attribution=["OpenStreetMap contributors", "Nominatim"],
             )
         try:
@@ -82,6 +85,8 @@ class NominatimProvider(GeospatialProvider):
                 capability_id=request.capability_id,
                 provider_id=self.provider_id,
                 payload=normalized,
+                result_type="metadata",
+                result_status="ok" if normalized.get("results") else "valid_empty",
                 attribution=["OpenStreetMap contributors", "Nominatim"],
             )
         except ProviderError:
@@ -98,6 +103,8 @@ class NominatimProvider(GeospatialProvider):
                         "Nominatim request failed; serving stale geocode result."
                     ],
                     stale=True,
+                    result_type="metadata",
+                    result_status="stale",
                 )
             raise
 
