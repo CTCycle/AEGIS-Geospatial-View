@@ -110,11 +110,15 @@ _GENERIC_QUERY_TOKENS = {
     "an",
     "and",
     "data",
+    "dataset",
+    "datasets",
     "information",
     "layer",
     "map",
     "of",
     "on",
+    "source",
+    "sources",
     "the",
     "to",
     "with",
@@ -229,6 +233,7 @@ _ROUTING_CONTEXT_TOKENS = _GENERIC_QUERY_TOKENS | {
     "in",
     "index",
     "latest",
+    "last",
     "live",
     "measurement",
     "measurements",
@@ -236,6 +241,7 @@ _ROUTING_CONTEXT_TOKENS = _GENERIC_QUERY_TOKENS | {
     "nearby",
     "now",
     "over",
+    "past",
     "reading",
     "readings",
     "recent",
@@ -247,9 +253,16 @@ _ROUTING_CONTEXT_TOKENS = _GENERIC_QUERY_TOKENS | {
     "yesterday",
     "tonight",
     "daily",
+    "day",
+    "days",
     "hourly",
+    "hours",
     "weekly",
+    "week",
+    "weeks",
     "monthly",
+    "month",
+    "months",
     "upcoming",
     "vehicle",
     "vehicles",
@@ -878,13 +891,22 @@ class CapabilityRegistry:
         strong_semantic_candidate_ids: set[str] = set()
         subject_candidate_ids: set[str] = set()
         snapshot = self._ensure_snapshot()
-        for item in (
+        entries = (
             *snapshot.basemaps,
             *snapshot.overlays,
             *snapshot.cameras,
             *snapshot.transit,
             *snapshot.tools,
-        ):
+        )
+        # A query no catalog entry matches word for word ("MODIS active fire
+        # satellite layer") is served by the entries covering most of it.
+        loose_queries = [
+            query
+            for query in queries
+            if has_routing_alias
+            and not any(_routing_variant_matches(entry, [query]) for entry in entries)
+        ]
+        for item in entries:
             capability_id = str(item.get("id") or "").strip()
             if not capability_id:
                 continue
@@ -952,6 +974,7 @@ class CapabilityRegistry:
                 and routing_query_terms
                 and explicit_index is None
                 and not _routing_variant_matches(item, queries)
+                and not _covers_most_of_query(item, loose_queries)
             ):
                 continue
             if (
@@ -962,7 +985,9 @@ class CapabilityRegistry:
             ):
                 continue
             if has_routing_alias and routing_query_terms:
-                if _routing_variant_matches(item, queries, include_hints=False):
+                if _routing_variant_matches(
+                    item, queries, include_hints=False
+                ) or _covers_most_of_query(item, loose_queries):
                     strong_semantic_candidate_ids.add(capability_id)
             identity_matches = meaningful_queries.intersection(
                 _identity_searchable_text(item)
@@ -1519,6 +1544,33 @@ def _routing_variant_matches(
         if required.issubset(searchable) and (
             not unmapped or unmapped.issubset(searchable)
         ):
+            return True
+    return False
+
+
+###############################################################################
+def _covers_most_of_query(capability: dict[str, Any], queries: Sequence[str]) -> bool:
+    """Match an entry that covers more than half of a query's subject words.
+
+    One extra word must not hide a source, while a single shared word ("house
+    prices" and residential buildings) is not enough to offer one.
+    """
+
+    searchable = _routing_searchable_text(capability) | _searchable_text(capability)
+    for query in queries:
+        words = [
+            word
+            for word in re.findall(r"[a-z][a-z0-9]+", query.casefold())
+            if not _raw_query_tokens([word]).intersection(_ROUTING_CONTEXT_TOKENS)
+        ]
+        matched = sum(
+            bool(
+                _raw_query_tokens([word]).intersection(searchable)
+                or _routing_query_terms([word])[0].intersection(searchable)
+            )
+            for word in words
+        )
+        if matched * 2 > len(words):
             return True
     return False
 

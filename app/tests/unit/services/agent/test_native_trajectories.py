@@ -2493,12 +2493,13 @@ async def test_successful_native_data_stops_before_redundant_model_turns() -> No
 
     assert outcome.stopped_reason == "goal_satisfied"
     # A successful provider result satisfies the data obligation.  The loop
-    # must reserve one finalizer turn and stop instead of replaying the model's
-    # redundant follow-up calls until the action budget is exhausted.
-    assert outcome.model_calls == 3
+    # must reserve one finalizer turn, with a single correction when the model
+    # still asks for a tool, and stop instead of replaying its redundant
+    # follow-up calls until the action budget is exhausted.
+    assert outcome.model_calls == 4
     assert outcome.state.tool_calls == 1
     assert calls == [0]
-    assert len(provider.requests) == 3
+    assert len(provider.requests) == 4
     assert any(
         "CANONICAL_NATIVE_CONTEXT" in str(message.get("content", ""))
         for message in provider.requests[-1].messages

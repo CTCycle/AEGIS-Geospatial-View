@@ -57,6 +57,10 @@ class CatalogToolHandler:
         )
         if route is not None and not catalog_discovery:
             route_domains = {route.primary_domain, *route.secondary_domains}
+            if route_domains == {CapabilityDomain.PROVIDER_DISCOVERY}:
+                # A question about a source ("what parameters does it take?")
+                # is about any catalog entry, whatever domain it serves.
+                route_domains = {CapabilityDomain.MIXED}
         location = (
             next(iter(state.location_refs.values()))
             if len(state.location_refs) == 1

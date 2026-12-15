@@ -11,6 +11,8 @@ from server.domain.agent.capability_route import (
     CapabilityRoute,
 )
 from server.services.agent.capability_router import CapabilityRouter
+from server.services.agent.tool_definitions import CapabilityDiscoveryInput
+from server.services.agent.tool_handlers.catalog import CatalogToolHandler
 from server.services.geospatial.capability_registry import CapabilityRegistry
 
 REGISTRY = CapabilityRegistry()
@@ -348,3 +350,46 @@ def test_named_sources_that_did_not_run_are_reported(
     message: str, executed: list[str], expected: list[str]
 ) -> None:
     assert CapabilityRegistry().unserved_source_names(message, executed) == expected
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    "query, capability_id",
+    [
+        (
+            "MODIS thermal anomalies active fire satellite layer",
+            "MODIS_Combined_Thermal_Anomalies_Fire",
+        ),
+        ("PVGIS solar photovoltaic electricity yield", "pvgis_solar"),
+        ("road noise exposure European Environment Agency", "eea_noise_end2022"),
+        ("earthquake data sources", "usgs_earthquakes"),
+        ("earthquakes past 30 days", "usgs_earthquakes"),
+    ],
+)
+def test_an_extra_word_does_not_hide_a_source(query: str, capability_id: str) -> None:
+    assert capability_id in _shortlist([query])
+
+
+###############################################################################
+def test_one_shared_word_does_not_offer_an_unrelated_source() -> None:
+    assert _shortlist(["house prices"]) == []
+    assert _shortlist(["power outages"]) == []
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_a_question_about_a_source_searches_every_domain() -> None:
+    state = _state()
+    state.route = _route(
+        primary_domain=CapabilityDomain.PROVIDER_DISCOVERY,
+        task_mode="answer",
+        presentation="text",
+        location_mode="none",
+        capability_queries=["usgs earthquakes"],
+    )
+    result = await CatalogToolHandler(
+        capability_registry=REGISTRY,
+        runtime_registry=_Runtime(),  # type: ignore[arg-type]
+    ).discover(CapabilityDiscoveryInput(query="usgs earthquakes"), state)
+    assert result.status == "success"
+    assert "usgs_earthquakes" in state.capability_ids
