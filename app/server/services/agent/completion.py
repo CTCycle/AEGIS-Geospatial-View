@@ -1621,8 +1621,16 @@ def presentation_contract(
         for result in state.tool_results
         if layer_refs.intersection(result.evidence_refs)
     )
+    # A place whose source failed has nothing to show or to frame.
+    lost = lost_route_targets(state)
+
+    def is_lost(ref: str) -> bool:
+        return any(location_ref_matches(item, ref, ref) for item in lost)
+
     targets: list[ContractTarget] = []
     for ref in [] if edits_current_map else obligation.target_ids:
+        if is_lost(ref):
+            continue
         match = next(
             (
                 (str(key), location)
@@ -1648,7 +1656,8 @@ def presentation_contract(
     missing = [
         target
         for target in uncovered_map_targets(state, layer_refs)
-        if not any(location_ref_matches(target, ref, ref) for ref in labelled)
+        if not is_lost(target)
+        and not any(location_ref_matches(target, ref, ref) for ref in labelled)
     ]
     if missing:
         findings.append("no map layer carries the data for " + ", ".join(missing))

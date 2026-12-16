@@ -1139,6 +1139,11 @@ async def test_a_target_whose_source_failed_does_not_block_the_other_map(
     assert state.unavailable_targets == ["asia"]
     assert uncovered_route_targets(state) == ["Asia"]
     assert state.prepared_map_session is not None
+    # The browser is not asked to show, or frame, the place with no data.
+    contract = presentation_contract(state, state.prepared_map_session)
+    assert contract is not None
+    assert contract.findings == []
+    assert [target.ref for target in contract.targets] == ["europe"]
 
 
 # --- test_discovery_contracts.py ---
