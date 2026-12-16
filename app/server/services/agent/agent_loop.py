@@ -6301,7 +6301,9 @@ class AgentLoop:
             names = [item.strip() for item in summary[len(failed_checks) :].split(",")]
             summary = describe_requirements([item for item in names if item]) + "."
             summary = summary[:1].upper() + summary[1:]
-        suffix = f"{marker}: {summary} The previous map is still shown."
+        suffix = f"{marker}: {summary}"
+        if state.active_map_session is not None:
+            suffix += " The previous map is still shown."
         return f"{text.rstrip()}\n\n{suffix}" if text.strip() else suffix
 
 

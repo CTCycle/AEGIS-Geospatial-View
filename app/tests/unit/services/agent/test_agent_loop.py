@@ -770,6 +770,8 @@ def test_render_recovery_exhaustion_preserves_first_failure_cause() -> None:
 
     assert "The selected source was not registered." in outcome.final_text
     assert "A later generic validation check failed." not in outcome.final_text
+    # There was no map before this run, so none is "still shown".
+    assert "previous map" not in outcome.final_text
 
 
 ###############################################################################
