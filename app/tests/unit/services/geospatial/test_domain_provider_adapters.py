@@ -1,5 +1,5 @@
 from __future__ import annotations
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import pytest
 import asyncio
 from tests.conftest import run_async_in_thread
@@ -668,8 +668,9 @@ def test_nasa_gibs_shows_the_newest_published_day_of_a_window(
 
 
 ###############################################################################
-def test_nasa_gibs_undated_request_says_todays_frame_is_still_filling() -> None:
+def test_nasa_gibs_undated_request_shows_the_newest_finished_day() -> None:
     today = datetime.now(UTC).date().isoformat()
+    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
     daily_xml = WMTS_XML.replace("2026-06-18</Default>", f"{today}</Default>").replace(
         "2026-06-10/2026-06-18/P8D", f"2026-06-10/{today}/P1D"
     )
@@ -680,7 +681,9 @@ def test_nasa_gibs_undated_request_says_todays_frame_is_still_filling() -> None:
         )
     )
 
-    assert PARTIAL_LATEST_DAY_NOTE in response.warnings
+    assert response.observation_time == yesterday
+    assert response.payload["render"]["time"] == yesterday
+    assert PARTIAL_LATEST_DAY_NOTE not in response.warnings
 
 
 ###############################################################################

@@ -233,6 +233,17 @@ class NASAGIBSProvider(GeospatialProvider):
         static_layer = not layer.time_extent and not layer.default_time
         if static_layer:
             request_time = None
+        elif request_time is None:
+            # Today's daily frame is still being collected and renders black
+            # where the satellite has not passed, so "current" is yesterday.
+            today = datetime.now(UTC).date()
+            if (layer.default_time or "")[:10] == today.isoformat() and (
+                layer.time_extent or ""
+            ).endswith("/P1D"):
+                newest = today - timedelta(days=1)
+                request_time = datetime(
+                    newest.year, newest.month, newest.day, tzinfo=UTC
+                )
         if render is not None and request_time is not None:
             render = render.model_copy(update={"time": request_time.date().isoformat()})
         warnings = list(layer.warnings)
@@ -276,10 +287,6 @@ class NASAGIBSProvider(GeospatialProvider):
                     f"is {coverage['latest_available_date']}, "
                     f"{coverage['days_behind']} days ago. {PARTIAL_LATEST_DAY_NOTE}"
                 )
-            elif (layer.default_time or "")[:10] == datetime.now(
-                UTC
-            ).date().isoformat() and (layer.time_extent or "").endswith("/P1D"):
-                warnings.append(PARTIAL_LATEST_DAY_NOTE)
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
