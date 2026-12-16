@@ -5,6 +5,7 @@ runtimes/**
 data/logs/**
 !data/logs/.gitkeep
 data/vectors/**
+data/database-settings.json*
 !data/vectors/.gitkeep
 app/client/node_modules/
 app/client/dist/
