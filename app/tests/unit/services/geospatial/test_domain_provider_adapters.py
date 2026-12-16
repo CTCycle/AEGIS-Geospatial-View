@@ -4,7 +4,10 @@ import pytest
 import asyncio
 from tests.conftest import run_async_in_thread
 from server.domain.geospatial.providers import ProviderRequest
-from server.services.geospatial.providers.nasa_gibs import NASAGIBSProvider
+from server.services.geospatial.providers.nasa_gibs import (
+    PARTIAL_LATEST_DAY_NOTE,
+    NASAGIBSProvider,
+)
 from server.services.geospatial.providers.base import ProviderUnavailableError
 from typing import Any
 from server.services.geospatial.rainviewer import (
@@ -641,6 +644,43 @@ def test_nasa_gibs_rejects_an_end_before_the_start() -> None:
                 )
             )
         )
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("end", "frame"),
+    [("2026-06-30T00:00:00Z", "2026-06-18"), ("2026-06-11T00:00:00Z", "2026-06-10")],
+)
+def test_nasa_gibs_shows_the_newest_published_day_of_a_window(
+    end: str, frame: str
+) -> None:
+    response = run_async_in_thread(
+        _gibs_provider().fetch(
+            ProviderRequest(
+                capability_id="MODIS_Terra_NDVI_8Day",
+                time=datetime(2026, 6, 1, tzinfo=UTC),
+                params={"end_time_iso": end},
+            )
+        )
+    )
+
+    assert response.observation_time == frame
+
+
+###############################################################################
+def test_nasa_gibs_undated_request_says_todays_frame_is_still_filling() -> None:
+    today = datetime.now(UTC).date().isoformat()
+    daily_xml = WMTS_XML.replace("2026-06-18</Default>", f"{today}</Default>").replace(
+        "2026-06-10/2026-06-18/P8D", f"2026-06-10/{today}/P1D"
+    )
+
+    response = run_async_in_thread(
+        _gibs_provider(daily_xml).fetch(
+            ProviderRequest(capability_id="MODIS_Terra_NDVI_8Day")
+        )
+    )
+
+    assert PARTIAL_LATEST_DAY_NOTE in response.warnings
 
 
 ###############################################################################

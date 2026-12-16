@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 import re
 from typing import Literal
 from xml.etree import ElementTree
@@ -215,6 +215,19 @@ class NASAGIBSProvider(GeospatialProvider):
                     "The end time is before the start time; give a start no later "
                     "than the end."
                 )
+            # One frame stands for a window: show its newest finished day, not
+            # its oldest. A midnight end excludes the day it opens, and today
+            # is still being collected.
+            newest = min(
+                (end - timedelta(microseconds=1)).date(),
+                datetime.now(UTC).date() - timedelta(days=1),
+            )
+            if layer.default_time:
+                newest = min(newest, date.fromisoformat(layer.default_time[:10]))
+            if newest > start.date():
+                request_time = datetime(
+                    newest.year, newest.month, newest.day, tzinfo=UTC
+                )
         # A layer without a time dimension is a static product: a requested date
         # cannot select anything, so it is neither shown nor reported as observed.
         static_layer = not layer.time_extent and not layer.default_time
@@ -263,6 +276,10 @@ class NASAGIBSProvider(GeospatialProvider):
                     f"is {coverage['latest_available_date']}, "
                     f"{coverage['days_behind']} days ago. {PARTIAL_LATEST_DAY_NOTE}"
                 )
+            elif (layer.default_time or "")[:10] == datetime.now(
+                UTC
+            ).date().isoformat() and (layer.time_extent or "").endswith("/P1D"):
+                warnings.append(PARTIAL_LATEST_DAY_NOTE)
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
