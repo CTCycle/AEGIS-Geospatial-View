@@ -1,6 +1,6 @@
 # Testing And Quality
 
-Last updated: 2026-10-29
+Last updated: 2026-12-16
 
 ## Python Quality Gates
 
@@ -94,9 +94,6 @@ does not promote a completion-path gate.
 - Maintain `npm run build` success in `app/client`.
 - Keep relevant frontend tests passing.
 - Update E2E coverage for user-visible workflow changes.
-- Parser tests must cover complete contracts, valid intentional ambiguity,
-  sparse/default-only `contract_incomplete` failures, the 75/30-second budgets,
-  bounded schema correction, and field-specific clarification questions.
 - Model-readiness tests must cover supported, unsupported, and missing
   capability metadata plus catalog failures. Keep Settings metadata-only; do
   not send inference requests to determine readiness.
@@ -131,8 +128,7 @@ acknowledgment handler. Live runs use the configured model and providers without
 silent substitution; absent credentials, unsupported coverage, or no usable
 browser are recorded as limitations or blocked evidence rather than passes. A
 decryptable credential or successful model-catalog request is not completion-
-path proof. The 20-row provider/parser/map matrix remains unverified until the
-selected provider/model completes that exact live path.
+path proof.
 
 ## Scope Expectations
 

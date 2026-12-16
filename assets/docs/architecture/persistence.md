@@ -1,6 +1,6 @@
 # Persistence
 
-Last updated: 2026-10-21
+Last updated: 2026-12-16
 
 ## SQLite-only relational storage
 
@@ -32,7 +32,7 @@ flowchart TD
     DB[SQLiteRepository]
     ENGINE[SQLite engine and sessionmaker]
     MIG[SQLite FileLock and Alembic]
-    SEED[Credential, model, runtime, and reference seeding]
+    SEED[Credential, model, and runtime settings seeding]
     RUNTIME[RuntimeSettingsRepository]
     REPOS[Domain repositories]
     SERVICES[Services and application runtimes]
@@ -153,12 +153,9 @@ so replay retains the causal terminal state.
 
 ## Reference catalog policy
 
-Startup orchestration belongs under `app/server/services/catalog/startup.py`.
-It invokes the repository seeder after migrations complete.
-
 - static reference data belongs under `data/catalog/reference`;
 - loading and parsing belongs under `app/server/services/catalog/loader.py`;
-- relational writes belong under `app/server/repositories/catalog/`.
+- reference data is read from those files and is not copied into the database.
 
 ## Frontend persistence
 

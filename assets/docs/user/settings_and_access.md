@@ -1,6 +1,6 @@
 # Settings And Access
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Geospatial Access
 
@@ -19,7 +19,7 @@ providers stay manual.
 5. Review the selected-model summary for tool calling, structured output, vision,
    and the source of the tool-support metadata.
 6. For local mode, manage Ollama URL, check connection, refresh models, or pull a model.
-7. Provider credentials and the Ollama URL save automatically after a short pause; return to chat when ready.
+7. The Ollama URL saves automatically after a short pause; provider keys are stored only with **Save key**. Return to chat when ready.
 8. When `DeepSeek`, `OpenCode Zen`, or `OpenCode Go` is selected in model filters or as the agent model, AEGIS loads the compatible models from the configured provider account.
 9. OpenCode catalogs expose the live intersection of the published model table and the provider account. AEGIS supports OpenAI-compatible Chat Completions and Responses models; Anthropic Messages, provider-specific Gemini transports, and unknown protocols remain visible as disabled selections with an explanation.
 10. If a dynamic cloud catalog cannot be loaded, Settings keeps its provider filter active and shows the provider-specific error instead of a generic empty-state message.
@@ -95,8 +95,8 @@ SQLite is the only database backend currently implemented. Changing the
 application data root or process-level service configuration still requires a
 server restart.
 
-Agent Runtime contains 31 controls covering execution budgets, failure
-recovery, timeouts and retries, and advanced limits. Their defaults and the
+Agent Runtime contains 35 controls covering execution budgets, failure
+recovery, timeouts and retries, advanced limits, and vision inspection. Their defaults and the
 complete field inventory are documented in
 [`runtime/configuration.md`](../runtime/configuration.md). Agent-only changes
 take effect for new runs without restarting AEGIS. A new run receives the

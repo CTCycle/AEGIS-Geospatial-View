@@ -1,11 +1,11 @@
 # Validation
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 The ordered long-term campaign is documented in the
 [comprehensive validation strategy](../../validation/strategy.md). The current
 application-foundations hand-off is the
-Tier 1 validation record;
+[Tier 1 validation record](../../validation/tier1_application_foundations.md);
 its statuses are intentionally separate from this document's provider and
 ingestion contracts.
 
@@ -28,7 +28,7 @@ Focused coverage includes:
 - timeout, retry, and circuit-breaker behavior
 - provider payload normalization
 - geospatial API contracts
-- camera detail and missing-key behavior
+- camera normalization and missing-key behavior
 - agentic selection and policy gates
 - hazard legends, freshness labels, and safe failure states
 
@@ -74,7 +74,7 @@ The validator is the canonical provider smoke matrix. It contains exactly one
 declarative case for every provider factory entry and classifies each case as
 public, credentialed, configured-source, or configuration-dependent. Missing
 credentials or sources are `SKIP`; transport failures, provider error payloads,
-and malformed semantic payloads are `FAIL`. Reports should be retained by the scheduled workflow without including secrets; locally, scripts write run output under the unversioned `assets/QA/`.
+and malformed semantic payloads are `FAIL`. Reports should be retained by the manually dispatched `geospatial-live-smoke.yml` workflow without including secrets; locally, scripts write run output under the unversioned `assets/QA/`.
 
 Live validation classifies upstream timeouts, rate limits, malformed responses,
 and missing credentials as provider availability failures. A failed provider

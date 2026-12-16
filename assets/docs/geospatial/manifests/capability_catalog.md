@@ -1,6 +1,6 @@
 # Capability Catalog
 
-Last updated: 2026-11-11
+Last updated: 2026-12-16
 
 ## Purpose
 
@@ -19,12 +19,13 @@ This file is the reviewable inventory of geospatial capabilities implemented by 
 | `wikidata` | geocoder-linked place population, area, elevation, and official website | public, keyless CC0 entity data |
 | `pvgis` | solar irradiation and photovoltaic estimates | public |
 | `rainviewer` | precipitation radar tiles | public |
+| `soilgrids` | soil properties and coverage | public |
 | `tomtom` | optional live traffic | credentialed |
 | `openfreemap` | public MapLibre basemap styles | public |
 | `mobility_database` | local GTFS and GTFS-Realtime feed metadata catalog | public |
 | `census` | U.S. geometry and demographic joins | public with optional key for some APIs |
 | `eurostat` | EU/EEA demographic and market indicators | public |
-| `arcgis` | ArcGIS imagery and feature services | credentialed |
+| `arcgis` | ArcGIS imagery and feature services | public |
 | `data_europa` | European open-data discovery | public |
 | `geoss` | European geospatial discovery metadata | public |
 | `google_maps` | optional commercial mapping services | credentialed |
@@ -128,4 +129,4 @@ the observed field range.
 | `get_weather_forecast` | fetch weather forecast | Open-Meteo |
 | `get_air_quality_forecast` | fetch air-quality forecast | Open-Meteo |
 | `get_nearby_poi` | fetch nearby points of interest | Overpass |
-| `apply_map_plan` | prepare a candidate map from validated evidence or a provider descriptor | provider-neutral layer routing |
+| `wikidata_place_facts` | population, area, elevation, and official website of a place | Wikidata |

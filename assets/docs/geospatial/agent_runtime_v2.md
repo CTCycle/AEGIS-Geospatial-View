@@ -1,6 +1,6 @@
 # AEGIS native-agent harness reference
 
-Last updated: 2026-10-21
+Last updated: 2026-12-16
 
 AEGIS keeps one orchestrating agent.  Planning, scheduling, validation, and
 checkpointing are ordinary typed Python services; no LangGraph/LangChain agent
@@ -28,7 +28,7 @@ checkpointable run model:
 
 - `ConversationState` is durable conversation state and contains directives,
   summary, goal/route/constraints, resolved locations, evidence references,
-  unresolved questions, and the committed map session.
+  pending clarification, the task ledger, and the committed map session.
 - `AgentRunState` is per-execution state: budgets, counters, canonical call
   fingerprints, route, completion requirements, dynamic tool exposure reasons,
   observations, iteration traces, context allocations, and stopping reason.
@@ -45,8 +45,8 @@ Tool calls are fingerprinted from a canonical JSON representation, so a
 successful equivalent call is replayed without external execution and repeated
 failing calls are suppressed. Transport retries remain bounded at the provider
 boundary; semantic recovery returns an observation to the model. The loop
-applies bounded iterations, model/tool/transition limits, profile-specific
-deadlines, and a five-minute hard ceiling. Tool argument/domain validation
+applies bounded iterations, model/tool/transition limits, and configurable
+profile-specific run deadlines. Tool argument/domain validation
 remains in application code and occurs before a handler is called.
 
 ## Context and evidence
@@ -60,7 +60,8 @@ obligations; the model owns semantic action ordering while the application
 boundary owns authorization, validation, persistence, and completion checks.
 The native action surface is location resolution, capability discovery and
 description, capability execution, provider-layer discovery, evidence
-inspection/transformation, and map preparation. Map preparation is not visible
+inspection/transformation, geospatial measurement, conversation-history search,
+and map preparation. Map preparation is not visible
 completion until a matching MapLibre `map.render_ack` is accepted.
 
 ## Observability

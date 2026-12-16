@@ -1,16 +1,16 @@
 # Frontend Architecture
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Route-Level Pages
 
 - `GeospatialPageComponent` at `/`
   Main chat and map workspace.
 - `CapabilitiesPageComponent` at `/geodata`
-  Manifest-backed geodata catalog.
+  Manifest-backed geodata catalog with text search and a category filter.
 - `SettingsPageComponent` at `/settings`
   Persistent left navigation for Models, Model Providers, Geospatial Access,
-  Application, Map & Search, Data Sources, and Agent Runtime. The public query
+  Application, Map & Search, Data Sources, Agent Runtime, and Database. The public query
   contract remains `tab=<section-id>` for deep links; omitted or invalid values
   resolve to `models`.
 
@@ -35,7 +35,7 @@ Last updated: 2026-12-15
   builds it in the browser from the clicked feature's own properties (including
   the JSON `metadata` property): readable labels, units from provider metadata,
   formatted times and one http(s) source link. The server sends no separate
-  details
+  details. Clicking a point cluster zooms into it.
 
 ## Agent Run Interaction
 
@@ -109,7 +109,6 @@ Reusable component examples include:
 
 - `map-preview.component.*`
 - `chat-message.component.*`
-- `settings-icon-action.component.*`
 - `settings-modal-shell.component.*`
 - `settings-api-key-field.component.*`
 - `settings-warning-banner.component.ts` (attribute selector on the existing
@@ -138,8 +137,9 @@ including sanitized task, tool, timing, error-summary, and trace information.
 Raw provider payloads and model reasoning are not rendered there. Optional Keys
 opens `/settings?tab=geospatial-access` and Agent model opens `/settings`.
 
-The map has no header row: a location chip, Alerts, and Hide map overlay the
-canvas. The composer owns the run's Stop control.
+The map has no header row: a location chip overlays the canvas, and History,
+Alerts, Map tools, Layers, and Hide/Show map sit in the workspace toolbar rail.
+The composer owns the run's Stop control.
 
 ## Routing Rule
 

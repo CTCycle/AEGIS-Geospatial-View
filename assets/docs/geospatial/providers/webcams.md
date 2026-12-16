@@ -1,6 +1,6 @@
 # Webcams
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Scope
 
@@ -17,7 +17,7 @@ Rules:
 - Send the key from backend provider code using `x-windy-api-key`.
 - Preview image URL tokens expire and must be refreshed when loading the page.
 - Do not embed live feeds unless the provider explicitly allows embedding.
-- When embedding is disallowed or unknown, render metadata, allowed preview images, stale state, and official links only.
+- When embedding is disallowed or unknown, render metadata, stale state, and official links only.
 - Missing credentials must surface as an unavailable capability with its reason.
 
 ## Public Camera Templates
@@ -35,7 +35,6 @@ These templates remain disabled until feed URL, attribution, license, embedding 
 
 ## Rendering Rules
 
-- Camera dots render only for permitted, renderable camera layers.
-- Low-zoom clusters preserve count, provider, stale, and access-needed state.
-- Popups show camera name, provider, stale state, preview when allowed, and official-link fallback.
-- Expired previews are refreshed through the provider path.
+- Camera dots render only for permitted, renderable camera layers (`camera-points`, unclustered).
+- Clicking a dot opens the shared map details panel with the camera name, provider,
+  stale state, and a link to the official page. Preview images are not displayed.

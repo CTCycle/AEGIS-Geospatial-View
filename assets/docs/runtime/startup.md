@@ -1,6 +1,6 @@
 # Startup
 
-Last updated: 2026-12-07
+Last updated: 2026-12-16
 
 ## Local Development Via Launcher
 
@@ -37,7 +37,7 @@ precedence over the value in `settings/.env` for the launched backend. A relativ
 process override is supplied, the launcher uses the environment-file value; a
 blank value keeps the default `data/runtime` root.
 
-The menu is grouped into clear sections. Setup options install or update dependencies, rebuild the frontend independently, and initialize the database explicitly. Maintenance options run the test suite,
+The menu is grouped into clear sections. Setup options install or update dependencies, rebuild the frontend independently, initialize the database explicitly, and run the test suite. Maintenance options
 remove logs, clear caches, and uninstall local dependencies. Cleanup previews
 enumerate the exact paths, then remove them in a deterministic, deepest-first
 order. Locked, inaccessible, and reparse-point paths are reported; cleanup does

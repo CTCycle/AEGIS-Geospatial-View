@@ -1,6 +1,6 @@
 # Statistical And Ingestion Sources
 
-Last updated: 2026-08-02
+Last updated: 2026-12-16
 
 ## Downloadable And Ingestion-Oriented Sources
 
@@ -14,10 +14,10 @@ Use for airport, heliport, and seaplane base reference data through downloadable
 
 ### ArcGIS REST Services
 
-Use for public and credentialed ArcGIS FeatureServer or MapServer layers.
+Use for public ArcGIS FeatureServer or MapServer layers.
 
 - Prefer FeatureServer query endpoints with `f=geojson` for vector-friendly layers.
-- Configure `ARCGIS_API_KEY` only for private or credentialed portals.
+- The adapter sends no credential, so private portals are not supported.
 - Validate `maxRecordCount`, geometry support, and attribution before adding a manifest.
 
 ### U.S. Census Bureau

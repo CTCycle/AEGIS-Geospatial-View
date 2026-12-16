@@ -1,6 +1,6 @@
 # Runtime Modes
 
-Last updated: 2026-10-22
+Last updated: 2026-12-16
 
 ## Supported Modes
 
@@ -10,7 +10,6 @@ Last updated: 2026-10-22
 - Frontend: built Angular SPA served by the FastAPI backend on the same origin
   (Angular dev server only for frontend development)
 - Application launch: start_on_windows.bat; setup and maintenance menu: setup_and_maintenance.ps1
-  Ctrl+C
 - Portable runtimes are expected under `runtimes/`
 
 ### Automated Test Runtime

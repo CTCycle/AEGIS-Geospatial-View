@@ -1,6 +1,6 @@
 # Native Geospatial Agent Harness
 
-Last updated: 2026-11-10
+Last updated: 2026-12-16
 
 ## Summary
 
@@ -39,7 +39,7 @@ decide which semantic history to discard.
 Durable state is separated from the model view:
 
 - `ConversationState` owns revisioned conversation directives, summary, goal,
-  committed map state, durable evidence references, unresolved questions, and
+  committed map state, durable evidence references, pending clarification, and
   the conversation task ledger (see *Conversation task ledger and reuse*).
 - `AgentRunState` owns one run's route, completion obligations, resolved
   locations, candidate capabilities, observations, counters, deadlines, and
@@ -589,7 +589,7 @@ and bounded rendering checks. The acknowledgment becomes a render observation
 and resumes the same bounded run: only a verified ready observation promotes
 the candidate to the committed map, while a failed observation leaves the
 last-known-good map untouched and gives the model a correction opportunity.
-Three render attempts are allowed by default, with duplicate failed action
+Five render attempts are allowed by default, with duplicate failed action
 fingerprints rejected and a finalization-only response after exhaustion.
 
 ### Basemap and viewport control

@@ -1,6 +1,6 @@
 # Execution And Data Flow
 
-Last updated: 2026-11-09
+Last updated: 2026-12-16
 
 ## Layering
 
@@ -40,7 +40,7 @@ flowchart LR
     SERVICES --> REPOS[Repositories]
     REPOS --> DB[(SQLiteRepository)]
     START[app_lifespan] --> INIT[database initializer]
-    INIT --> SEED[manifest and catalog startup]
+    INIT --> SEED[credential, model, and runtime settings seeding]
     SEED --> REPOS
 ```
 
@@ -52,7 +52,8 @@ steering, cancelling, or acknowledging a run.
 
 Chat requests flow through:
 
-1. `chat.py` validates the request and conversation identity.
+1. `realtime.py` accepts `run.start` on the conversation WebSocket, and the
+   realtime service validates the command and conversation identity.
 2. `ChatRuntime` supplies the composed native orchestrator and repositories.
 3. `NativeAgentOrchestrator` hydrates `ConversationState`, history, directives,
    map memory, and relevant evidence summaries. History is read once per turn
@@ -83,9 +84,6 @@ transport projections omit those fields. Completion separately checks execution,
 validity, relevance, and requested spatial/temporal coverage. Preparing a map or
 loading a raster source cannot substitute for those checks. Unknown raster
 visibility remains unsatisfied and enters the existing bounded render recovery.
-
-See the 2026-09-30 implementation report
-for validation and remaining live-render/benchmark limitations.
 
 There is one application execution path. It has no legacy/shadow/native mode
 switch:
@@ -134,8 +132,8 @@ task-owned filters at the execution boundary.
 
 `ConversationState` is the revisioned durable state for a conversation. It
 contains active directives, summary, goal/route/constraints, resolved
-locations, evidence references, committed map session, and unresolved
-questions.
+locations, evidence references, committed map session, pending clarification,
+and the conversation task ledger.
 
 `AgentRunState` is the mutable state for one run and is JSON-checkpointable.
 `AgentContextView` is ephemeral. `AgentEvidence` is durable external data, and
@@ -238,8 +236,8 @@ browser verifies it. For realtime runs:
    and resumes the model for a revised action; a ready render atomically
    promotes the candidate and resumes the run for a tools-disabled final
    answer (or for any remaining completion requirement); and
-6. after three bounded render attempts, one finalization-only model call
-   explains the failure and the run terminates as
+6. after the bounded render attempts (`max_render_attempts`, default five),
+   one finalization-only model call explains the failure and the run terminates as
    `render_recovery_exhausted`.
 
 The last committed map remains active while a candidate is pending. Failed,

@@ -1,6 +1,6 @@
 # State Preservation
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Overview
 
@@ -64,9 +64,10 @@ Otherwise the app falls back to `defaultAppState()`.
 Settings section selection is URL-owned rather than session-storage-owned. The
 `tab` query parameter deep-links to any Settings section (`models`,
 `model-providers`, `geospatial-access`, `application`, `map-search`,
-`data-sources`, or `agent-runtime`); missing and invalid values resolve to
-`models`. Runtime form drafts remain local to the active Settings page until an
-explicit save commits them through the runtime settings API.
+`data-sources`, `agent-runtime`, or `database`); missing and invalid values
+resolve to `models`. Runtime settings autosave through the runtime settings
+API; provider key drafts and database edits stay local until explicitly saved
+or applied.
 
 Late completion payloads with older context revisions are discarded. Numeric
 backend chat-session identifiers are neither restored nor transmitted.

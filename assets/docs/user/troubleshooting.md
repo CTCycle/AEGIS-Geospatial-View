@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Last updated: 2026-09-09
+Last updated: 2026-12-16
 
 ## Basics
 
@@ -9,7 +9,6 @@ Last updated: 2026-09-09
 - No response or failed request: verify backend and frontend are running.
 - Local model issues: confirm the Ollama URL and run connection check in Settings.
 - Missing expected model: refresh the model list or pull the model in Ollama settings.
-- Unexpected state after auth failures: the app clears persisted state on 401 or 403 for safety.
 - Missing geospatial integration: add the required provider key or use an available open-data alternative.
 - A cloud provider catalog error: check the provider-specific source status in
   Settings. DeepSeek, OpenCode Zen, and OpenCode Go catalogs are fetched on
@@ -22,8 +21,9 @@ Last updated: 2026-09-09
   does not substitute another model or silently replay a deterministic plan.
 - A map says it is prepared but is not visible: preparation is intentionally
   separate from browser acknowledgement. Check the realtime render status and
-  `map.render_ack`; a 90-second acknowledgement timeout retains the last
-  committed map and marks the candidate `render_timeout`.
+  `map.render_ack`; an acknowledgement timeout (120 seconds by default,
+  adjustable in Settings → Agent Runtime) retains the last committed map and
+  marks the candidate `render_timeout`.
 
 ## Operational Notes
 

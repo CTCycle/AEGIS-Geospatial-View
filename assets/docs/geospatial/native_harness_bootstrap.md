@@ -1,6 +1,6 @@
 # Native AEGIS harness status and completion plan
 
-Last updated: 2026-10-21
+Last updated: 2026-12-16
 
 ## Purpose
 
@@ -100,7 +100,9 @@ describe_geospatial_capability       model-facing
 execute_geospatial_capability        model-facing
 inspect_evidence                      model-facing
 transform_evidence                    model-facing
+measure_geospatial                    model-facing
 apply_map_plan                        model-facing
+search_conversation_history           model-facing (with a history repository)
 ```
 
 `ToolRegistry.register`, `expose`, and `get` are the only registry APIs.
@@ -131,7 +133,7 @@ cursors, bounded descriptors, and evidence persistence.
   finalization call (or continue for remaining requirements). Failed
   acknowledgments preserve the last-known-good map, discard the candidate, and
   resume the model for correction.
-- Three render attempts are allowed by default. Failed action fingerprints are
+- Five render attempts are allowed by default. Failed action fingerprints are
   invalidated and exact failed repetition is rejected as non-progress.
   Exhaustion produces one finalization-only response and the terminal reason
   `render_recovery_exhausted`.

@@ -1,6 +1,6 @@
 # Configuration
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Environment file
 
@@ -63,7 +63,7 @@ When a database has no runtime-settings row, initialization seeds built-in
 defaults. Runtime settings are never imported from or read from a JSON fallback.
 
 The `agent_execution` runtime block owns the complete native-agent deadline
-policy and exposes 32 editable fields. Defaults are grouped as follows:
+policy and exposes 35 editable fields. Defaults are grouped as follows:
 
 - Execution budgets: `initial_run_seconds=300`, `simple_seconds=450`,
   `complex_seconds=600`, `simple_max_model_calls=12`,
@@ -90,6 +90,8 @@ policy and exposes 32 editable fields. Defaults are grouped as follows:
   per-call output cap for every model, clamped to the model's published
   maximum). Reasoning models spend this budget on thinking first; an empty
   reply that hit the cap fails the run with a message pointing to this setting.
+- Vision inspection: `vision_policy=disabled` (`disabled`, `always`,
+  `on_failure`, or `final_check`) and `vision_max_calls=2` (1-8).
 
 Smaller provider/model limits still win. Every cap above is editable in Settings
 and the ceilings are generous (for example 1000 iterations, 2000 tool calls,

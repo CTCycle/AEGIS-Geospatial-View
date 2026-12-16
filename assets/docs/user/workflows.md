@@ -1,6 +1,6 @@
 # Workflows
 
-Last updated: 2026-11-10
+Last updated: 2026-12-16
 
 ## Core Journeys
 
@@ -56,11 +56,43 @@ messages or warnings; they are not treated as successful empty map results.
 - chat-first geospatial orchestration
 - interactive map payload preview with overlay controls
 - lightweight zoom controls and chat zoom commands
-- manifest-backed geodata overview
+- searchable geodata catalog with a category filter
 - session persistence within the same tab
 - optional provider-key workflows
 - one selectable agent model for extraction, orchestration, tools, and responses
 - durable run progress with steering while a request is active
+
+## Data Layers And Analysis
+
+Ask for these in plain language:
+
+- Disaster alerts (GDACS): earthquakes, tropical cyclones, floods, volcanoes,
+  droughts, and wildfires as reported points with alert level and severity. The
+  default is the last 7 days; a dated range can span up to 366 days.
+- Administrative boundaries (geoBoundaries): country, region, province, and
+  finer polygons for one country.
+- Surface water (JRC Global Surface Water, 1984-2024): where water occurred and
+  how that changed. These are map images, so no areas or percentages can be read
+  from them.
+- Solar potential (PVGIS): photovoltaic estimates for a location. Panel tilt and
+  azimuth are optimised unless you give them.
+- MODIS Terra and Aqua true-colour imagery. An undated request shows the newest
+  finished day.
+- Geometry operations on retrieved data: polygon area, buffer zones, spatial
+  joins (within, intersecting, or within a distance), and polygon overlay
+  (intersection, union, difference, clip). For example, “Show cafés within 1 km
+  of the Colosseum.”
+
+## Explore The Map And Catalog
+
+- Click a map feature to open its details, with units and a source link when the
+  provider supplies them. Press Escape to close. Click a point cluster to zoom
+  into it.
+- While a request runs, a temporary status row at the bottom of the chat shows
+  the current step until the answer starts.
+- The History sidebar lists recent sessions.
+- On Geodata (`/geodata`), search by name, provider, coverage, or purpose,
+  filter by category, and use Reset to clear both.
 
 ## Discover conditions across an area
 

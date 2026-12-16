@@ -1,6 +1,6 @@
 # Layout And Navigation
 
-Last updated: 2026-11-10
+Last updated: 2026-12-16
 
 ## Desktop Viewport Contract
 
@@ -72,18 +72,20 @@ chat composer.
   context progress, and full-width status footer
 - `/settings`
   persistent Models, Model Providers, Geospatial Access, Application,
-  Map & Search, Data Sources, and Agent Runtime navigation; a scrollable model row list,
+  Map & Search, Data Sources, Agent Runtime, and Database navigation; a scrollable model row list,
   inline provider credentials, local Ollama controls, and typed runtime forms
 - `/geodata`
-  grouped manifest-backed capability tables
+  grouped manifest-backed capability tables with text search and a category
+  filter
 
 ## Navigation Hierarchy
 
 - top-level Operations Bar routes: Search (`/`), Geodata (`/geodata`), and
   Settings (`/settings`)
 - Settings section query values: `models`, `model-providers`,
-  `geospatial-access`, `application`, `map-search`, `data-sources`, and
-  `agent-runtime`; missing and invalid values normalize to `models`.
+  `geospatial-access`, `application`, `map-search`, `data-sources`,
+  `agent-runtime`, and `database`; missing and invalid values normalize to
+  `models`.
 - Settings section transitions use router history so browser Back/Forward restores
   the previous panel. Leaving Settings returns to the workspace without
   carrying its query parameters.

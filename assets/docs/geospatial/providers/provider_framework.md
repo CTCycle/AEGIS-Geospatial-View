@@ -1,6 +1,6 @@
 # Provider Framework
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Provider Adapter Location
 
@@ -57,7 +57,7 @@ Adapters return normalized `ProviderResponse` objects with:
 - warnings
 - stale state
 - provider ID
-- result status: `ok`, `valid_empty`, or `stale`
+- result status: `ok`, `valid_empty`, `partial`, or `stale`
 - result type: `features`, `raster`, `metadata`, or `unknown`
 
 Adapters that support live layer discovery additionally expose:
@@ -74,7 +74,7 @@ These methods return normalized provider layer descriptors. NASA GIBS parses WMS
 - The Nominatim adapter reuses fresh geocode results for up to one hour, including valid empty results. The conversational resolver has its own search and reverse cache and spaces outgoing requests at least one second apart. Shared deployments must account for the per-application limit in the [OpenStreetMap Foundation public Nominatim policy](https://operations.osmfoundation.org/policies/nominatim/).
 - TIGERweb boundary queries request up to 2,000 records. If TIGERweb reports a transfer limit or omits that flag and the result reaches the request cap, boundary and ACS join responses carry a partial status and a coverage warning. `totalResults` counts the returned records. Narrow the request area to support complete geographic counts or aggregations.
 - Eurostat's JSON-stat endpoint supplies statistical values independently of NUTS geometry. A live metadata check does not materialize the geometry join required for choropleth rendering.
-- Provider results include attribution and source-health metadata when available.
+- Provider results include attribution when available.
 - The map details panel is built in the browser from each feature's own GeoJSON
   properties, so providers show up in it by putting readable scalar properties
   (and a `url`/`source_url`, plus `metadata.units` for units) on their features.

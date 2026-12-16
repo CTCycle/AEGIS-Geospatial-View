@@ -1,6 +1,6 @@
 # Backend API
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Mounting
 
@@ -16,7 +16,8 @@ Defined in `app/server/api/geospatial.py`:
 - `GET /api/geospatial/capabilities`
   Returns `GeospatialCatalogResponse`.
 - `GET /api/geospatial/tiles/{capability_id}/{z}/{x}/{y}.png`
-  Proxies manifest-backed raster tiles.
+  Proxies manifest-backed raster tiles. An optional `time` query selects the
+  frame of a dated layer.
 - `GET /api/geospatial/sample/{capability_id}?lon&lat&z&time`
   Returns `GeospatialRasterSampleResponse`: the `metadata.legend` entry whose
   colour is nearest to the proxied tile pixel at the coordinate (zoom clamped
@@ -28,6 +29,8 @@ Defined in `app/server/api/geospatial.py`:
   Proxies TomTom tiles.
 - `GET /api/geospatial/providers/account-setup`
   Returns provider account-setup metadata.
+- `POST /api/geospatial/render-captures`
+  Stores a browser map screenshot for vision inspection of a run.
 
 Capability availability and provider execution use the same
 `GeospatialCredentialResolver`. It reads the active encrypted SQLite credential,
@@ -53,6 +56,8 @@ Defined in `app/server/api/chat.py`:
   Reads persisted settings.
 - `PATCH /api/chat/settings`
   Updates settings and credentials.
+- `POST /api/chat/attachments`
+  Uploads an image for a conversation's next message.
 - `POST /api/chat/models/ollama/refresh`
   Refreshes local Ollama models.
 - `POST /api/chat/models/ollama/pull`
@@ -99,6 +104,7 @@ Supported `operation.kind` values:
 
 - `map_session`
 - `direct_answer`
+- `capability_catalog`
 - `clarification`
 - `rejection`
 - `error`
@@ -107,6 +113,7 @@ Supported `operation.status` values:
 
 - `success`
 - `partial`
+- `pending`
 - `failed`
 
 A run can also be read over HTTP:
@@ -145,12 +152,31 @@ Native tool execution, evidence persistence, progress events, and final
 response construction are owned by `NativeAgentOrchestrator`, `AgentLoop`,
 and the typed tool registry/executor.
 
+## Application Settings Routes
+
+Defined in `app/server/api/settings.py`:
+
+- `GET /api/settings/runtime` and `PATCH /api/settings/runtime`
+  Read and update the typed runtime-settings blocks.
+- `GET /api/settings/database` and `PUT /api/settings/database`
+  Read and switch the active SQLite database.
+- `POST /api/settings/database/test`
+  Checks a candidate database file without activating it.
+
 ## Conversation Run Routes
 
 Defined in `app/server/api/conversations.py`:
 
 - `POST /api/conversations`
   Creates a durable conversation shell.
+- `GET /api/conversations`
+  Lists conversations with their latest run. Optional `query`, `limit`
+  (1-50, default 20), and `cursor`.
+- `GET /api/conversations/{conversation_id}`
+  Returns the public conversation snapshot.
+- `GET /api/conversations/{conversation_id}/runs/{run_id}/trace`
+  Returns a paged run trace (`after_sequence`, `cursor`, `limit` up to 200,
+  `run_version`, `include_internal`).
 - `GET /api/conversations/{conversation_id}/realtime` (WebSocket)
   Opens the interactive `aegis.realtime.v1` protocol. The client sends
   `session.resume`, `run.start`, `run.steer`, and `run.cancel` envelopes; the

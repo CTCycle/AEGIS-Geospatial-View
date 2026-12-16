@@ -1,6 +1,6 @@
 # Project Overview
 
-Last updated: 2026-11-11
+Last updated: 2026-12-16
 
 ## Purpose
 
@@ -86,6 +86,8 @@ conversation-scoped `agent_evidence` store rather than model messages.
 
 - `geospatial/agentic_search.md`
   Chat-to-tool orchestration model for geospatial requests.
+- `geospatial/agent_runtime_v2.md`
+  Native agent state boundary, scheduling, safety, context, and observability.
 
 #### Manifests
 
@@ -160,7 +162,7 @@ conversation-scoped `agent_evidence` store rather than model messages.
 - `user/workflows.md`
   Core end-user journeys, chat patterns, and key features.
 - `user/settings_and_access.md`
-  Unified Models, Model Providers, and Geospatial Access settings controls.
+  Settings sections, model and provider configuration, geospatial access, and controls.
 - `user/troubleshooting.md`
   Troubleshooting basics and operational notes for end users.
 

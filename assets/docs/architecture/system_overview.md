@@ -1,6 +1,6 @@
 # System Overview
 
-Last updated: 2026-10-21
+Last updated: 2026-12-16
 
 ## Scope
 
@@ -13,8 +13,8 @@ AEGIS Geospatial View is a two-tier application:
 - Frontend: Angular 22 standalone SPA in `app/client/src`
 - Backend: FastAPI application in `app/server`
 
-The backend exposes `/api` routes for chat turns, conversation runs,
-geospatial capabilities, and map search. The frontend consumes those routes and
+The backend exposes `/api` routes for conversations and runs, chat models and
+settings, geospatial capabilities, and application settings. The frontend consumes those routes and
 renders the chat-and-map workspace. Chat turns start and stream through the
 versioned WebSocket at `/api/conversations/{conversation_id}/realtime`; run
 state can also be read by run ID. Durable run events
@@ -30,19 +30,15 @@ flowchart TD
     G --> R[RuntimeRegistry]
     G --> K[CredentialResolver]
     G --> X[GeospatialApiService]
-    A --> S[SearchRuntime]
     A --> H[ChatRuntime]
-    S -->|shared| C
-    S -->|shared| P
-    S -->|shared| K
     H -->|shared| G
     X --> K
 ```
 
-The composition root builds one shared geospatial runtime per process. Search,
-chat, provider discovery, rendering, and credential status receive the same
-capability registry, provider registry, runtime registry, API service, and
-database-backed credential resolver.
+The composition root builds one shared geospatial runtime per process. Chat,
+provider discovery, and rendering receive the same capability registry,
+provider registry, runtime registry, API service, and database-backed
+credential resolver.
 
 ## Entry Points
 
@@ -60,7 +56,7 @@ database-backed credential resolver.
 - synchronizes the relational schema and seeds required local data
 - loads typed application runtime settings
 - builds one shared geospatial runtime, including its validated catalog snapshot
-- composes search and chat runtimes
+- composes the chat runtime
 - validates persisted model settings, canonical provider and credential fields,
   and credential decryptability without requesting live model metadata
 - runs capability validation against the shared geospatial catalog snapshot
@@ -79,7 +75,9 @@ Implemented service integrations include:
 - Overpass
 - Overture Maps, OpenAddresses, OurAirports, Natural Earth, and local open-data snapshots
 - NASA GIBS
-- NASA FIRMS, NOAA, USGS, FEMA, Census, Eurostat, EEA, and ESA
+- NASA FIRMS, NOAA, USGS, EMSC, GDACS, FEMA, Census, Eurostat, EEA, and ESA
+- geoBoundaries, JRC Global Surface Water, and ArcGIS REST
+- GBIF, SoilGrids, Wikidata, and OpenTripMap
 - OpenAQ
 - Open-Meteo
 - PVGIS

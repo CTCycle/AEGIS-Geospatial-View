@@ -1,6 +1,6 @@
 # Quick Start
 
-Last updated: 2026-09-16
+Last updated: 2026-12-16
 
 ## What The Application Does
 
@@ -10,7 +10,8 @@ AEGIS Geospatial View is a chat-driven geospatial workspace. The user describes 
 
 - Workspace (`/`)
 - Geodata (`/geodata`)
-- Settings (`/settings`) with Models, Model Providers, and Geospatial Access tabs
+- Settings (`/settings`) with Models, Model Providers, Geospatial Access,
+  Application, Map & Search, Data Sources, Agent Runtime, and Database sections
 
 ## Quick Start Journey
 
