@@ -168,6 +168,13 @@ class CatalogToolHandler:
                 "location": location,
             }
             candidates = self.capability_registry.shortlist(**constraints)
+            if not candidates and catalog_discovery:
+                # Catalog entries describe subjects, so a named place must not
+                # hide the sources that cover it.
+                subjects = _without_names(query_values, state.user_message)
+                if subjects and subjects != query_values:
+                    constraints["queries"] = subjects
+                    candidates = self.capability_registry.shortlist(**constraints)
             if not candidates and not catalog_discovery:
                 diagnostics = self._empty_diagnostics(constraints, state)
         if state.excluded_capability_ids:
@@ -412,6 +419,19 @@ class CatalogToolHandler:
                 duration_ms=max(0, int((time.perf_counter() - started) * 1000)),
             ),
         )
+
+
+###############################################################################
+def _without_names(queries: list[str], message: str) -> list[str]:
+    """Drop the words the user wrote as proper names, mostly places."""
+    names = {
+        word.casefold() for word in re.findall(r"\w+", message)[1:] if word[0].isupper()
+    }
+    trimmed = (
+        " ".join(word for word in query.split() if word.casefold() not in names)
+        for query in queries
+    )
+    return [query for query in trimmed if query]
 
 
 ###############################################################################

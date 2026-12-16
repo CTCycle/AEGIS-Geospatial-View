@@ -106,6 +106,48 @@ def test_discovery_cursor_returns_a_stable_bounded_page() -> None:
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("message", "query", "expected"),
+    [
+        (
+            "What population data is available for Switzerland?",
+            "population data switzerland",
+            "wikidata_place_facts",
+        ),
+        ("What Netflix data is available?", "netflix data", None),
+    ],
+)
+def test_catalog_inventory_is_not_emptied_by_a_place_name(
+    message: str, query: str, expected: str | None
+) -> None:
+    handler = CatalogToolHandler(
+        capability_registry=CapabilityRegistry(),
+        runtime_registry=_RuntimeRegistry(),  # type: ignore[arg-type]
+    )
+    state = AgentRunState(
+        request_id="request-place-inventory",
+        conversation_id="conversation-place-inventory",
+        phase=AgentPhase.BUILD_TOOL_CONTEXT,
+        user_message=message,
+        route=CapabilityRoute(
+            primary_domain=CapabilityDomain.PROVIDER_DISCOVERY,
+            task_mode="execute",
+            presentation="text",
+            location_mode="none",
+            capability_queries=[query],
+            operation="discover_available_map_data",
+        ),
+    )
+
+    result = asyncio.run(handler.discover(CapabilityDiscoveryInput(limit=12), state))
+
+    assert result.data is not None
+    found = {item["id"] for item in result.data["capabilities"]}
+    assert expected in found if expected else not found
+
+
+###############################################################################
+###############################################################################
 def test_catalog_inventory_does_not_apply_execution_operation_or_point_scope() -> None:
     registry = _CapabilityRegistry()
     handler = CatalogToolHandler(
