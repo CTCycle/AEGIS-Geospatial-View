@@ -38,7 +38,20 @@ from server.services.agent.tool_registry import (
 from server.services.geospatial.capability_registry import CapabilityRegistry
 from server.services.geospatial.runtime_registry import RuntimeRegistry
 from server.services.agent.location_resolver import LocationResolver, find_macro_region
-from server.services.geospatial.providers.base import ProviderUnavailableError
+from server.services.geospatial.providers.base import (
+    ProviderTimeoutError,
+    ProviderUnavailableError,
+)
+from server.domain.realtime import RealtimeRenderAckPayload
+from server.repositories.agent_run_events import AgentRunEventRepository
+from server.repositories.agent_runs import AgentRunRepository
+from server.repositories.schemas.models import Base, ConversationRecord
+from server.services.agent_runs.events import RunEventPublisher
+from server.services.agent_runs.render_completion import RenderCompletionService
+import sqlalchemy
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from types import SimpleNamespace
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1138,12 +1151,245 @@ async def test_a_target_whose_source_failed_does_not_block_the_other_map(
     assert result.stopped_reason == "awaiting_render", calls
     assert state.unavailable_targets == ["asia"]
     assert uncovered_route_targets(state) == ["Asia"]
+    # The render acknowledgement accepts the map of the place that has data.
+    assert CompletionEvaluator.data_checks(state)["retrievable_data_retrieved"]
     assert state.prepared_map_session is not None
     # The browser is not asked to show, or frame, the place with no data.
     contract = presentation_contract(state, state.prepared_map_session)
     assert contract is not None
     assert contract.findings == []
     assert [target.ref for target in contract.targets] == ["europe"]
+
+
+###############################################################################
+def _render_service() -> tuple[RenderCompletionService, str, str]:
+    engine = sqlalchemy.create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+        future=True,
+    )
+    backend = SimpleNamespace(session=sessionmaker(bind=engine, future=True))
+    Base.metadata.create_all(engine)
+    with backend.session() as session:
+        session.add(ConversationRecord(id="dataset-lost", title="Render"))
+        session.commit()
+    events = AgentRunEventRepository(backend)  # type: ignore[arg-type]
+    runs = AgentRunRepository(backend, event_repository=events)  # type: ignore[arg-type]
+    run = runs.create_run("dataset-lost", "request", "request")
+    service = RenderCompletionService(
+        run_repository=runs,
+        event_publisher=RunEventPublisher(events),
+        resume_mode=True,
+    )
+    return service, "dataset-lost", run.run_id
+
+
+###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", ["unavailable", "first_timeout", "stalled", "stalled_ranking"]
+)
+async def test_a_dataset_whose_only_source_failed_does_not_block_the_other_map(
+    failure: str,
+) -> None:
+    class PoiSourceDown(DiscoveryProvider):
+        async def fetch(self, provider: str, request: Any) -> ProviderResponse:
+            if request.capability_id == "overpass_poi_amenities":
+                if failure == "unavailable":
+                    raise ProviderUnavailableError("unavailable")
+                raise ProviderTimeoutError("timed out")
+            return await super().fetch(provider, request)
+
+    class Resolver:
+        async def resolve_location_signals(
+            self, *args: Any, **kwargs: Any
+        ) -> ResolvedLocation:
+            return ResolvedLocation(
+                label="Zurich, Switzerland",
+                latitude=47.37,
+                longitude=8.54,
+                bbox=[8.45, 47.32, 8.63, 47.43],
+                location_type="city",
+            )
+
+    model = _ScriptedProvider(
+        [
+            _call(
+                "route",
+                "route_request",
+                {
+                    "primary_domain": "data_retrieval",
+                    "task_mode": "execute",
+                    "presentation": "map",
+                    "location_mode": "target",
+                    "target_refs": ["Zurich"],
+                    "capability_queries": ["restaurants", "weather"],
+                    "operation": "show",
+                    # A ranking the stalled run never derives must not block
+                    # the map of the retrieved data either.
+                    **(
+                        {
+                            "analysis": {
+                                "kind": "rank",
+                                "metric": "precipitation_sum_mm",
+                                "top_k": 1,
+                            }
+                        }
+                        if failure == "stalled_ranking"
+                        else {}
+                    ),
+                },
+            ),
+            _call(
+                "resolve",
+                "resolve_geospatial_location",
+                {"query": "Zurich", "target_id": "Zurich"},
+            ),
+        ]
+        + (
+            []
+            if failure.startswith("stalled")
+            else [
+                _call(
+                    "poi",
+                    "execute_geospatial_capability",
+                    {"capability_id": "overpass_poi_amenities"},
+                )
+            ]
+        )
+        + (
+            # A failed source re-opens discovery; a first timeout keeps it.
+            [_call("discover", "discover_geospatial_capabilities", {"limit": 12})]
+            if failure == "unavailable"
+            else []
+        )
+        + [
+            _call(
+                "weather",
+                "execute_geospatial_capability",
+                {"capability_id": "openmeteo_weather_forecast"},
+            ),
+        ]
+        + (
+            # The model never tries the restaurant source nor plans the map:
+            # it keeps answering in text until the run gives up on it.
+            [LLMResult(content="I could not find restaurant data.")] * 6
+            if failure.startswith("stalled")
+            else [
+                _call(
+                    "map",
+                    "apply_map_plan",
+                    {
+                        "actions": [
+                            {
+                                "action": "add_evidence_layer",
+                                "capability_id": "openmeteo_weather_forecast",
+                                "evidence_ref": "evidence-1",
+                            }
+                        ],
+                    },
+                )
+            ]
+        )
+        + [
+            LLMResult(content="The weather is shown; restaurant data is unavailable."),
+        ]
+    )
+    state = AgentRunState(
+        request_id="dataset-lost",
+        conversation_id="dataset-lost",
+        phase=AgentPhase.RECEIVE_REQUEST,
+        user_message="Find restaurants around Zurich and show the weather there.",
+        context_hydrated=True,
+    )
+    loop = make_loop(model, PoiSourceDown(), Resolver())
+    result = await loop.run(
+        AgentLoopRequest(
+            provider="scripted",
+            model="scripted",
+            state=state,
+            budget=AgentExecutionBudget(total_seconds=15, hard_max_seconds=15),
+        )
+    )
+    calls = [(r.call_id, r.status, r.error) for r in result.tool_results]
+    assert result.stopped_reason == "awaiting_render", (result.final_text, calls)
+    candidate = state.prepared_map_session
+    assert candidate is not None
+
+    service, conversation_id, run_id = _render_service()
+    service.prepare(
+        run_id=run_id,
+        run_version=1,
+        response_payload={
+            "map_session": candidate.model_dump(mode="json"),
+            "completion_contract": state.completion_contract.model_dump(mode="json")
+            if state.completion_contract
+            else None,
+            "goal": state.goal.model_dump(mode="json") if state.goal else None,
+            "conversation_state": {"conversation_id": conversation_id, "revision": 0},
+            "execution_trace": {"checkpoint": state.checkpoint()},
+        },
+    )
+    ack = await service.acknowledge(
+        conversation_id,
+        RealtimeRenderAckPayload(
+            run_id=run_id,
+            run_version=1,
+            map_session_id=candidate.session_id,
+            collection_revision=candidate.overlay_collection.revision,
+            status="ready",
+            viewport_bounds=candidate.bounds,
+            checks={
+                "required_sources_loaded": True,
+                "required_layers_present": True,
+                "viewport_valid": True,
+            },
+            overlay_results=[
+                {
+                    "overlay_id": instance.instance_id,
+                    "source_present": True,
+                    "layer_present": True,
+                    "loaded": True,
+                    "visibility_matches": True,
+                    "rendered_feature_count": 2,
+                }
+                for instance in candidate.overlay_collection.instances
+            ],
+        ),
+    )
+    if failure == "first_timeout":
+        # The source may still answer a retry: the map cannot settle without it.
+        assert ack.presentation_status == "pending"
+        assert ack.observation is not None
+        assert ack.observation.failure_code == "render_validation_failed"
+        assert "required_data_retrieved" in (ack.observation.failure_summary or "")
+        return
+
+    # Nothing can still supply restaurants: the weather map is shown, and the
+    # resumed run reports the request as only partly answered.
+    assert ack.presentation_status == "ready", ack.observation
+    assert state.lost_data_obligations == ["restaurants"]
+    assert not CompletionEvaluator.data_checks(state)["required_data_retrieved"]
+    checkpoint = service.event_publisher.event_repository.get_latest_checkpoint_state(
+        run_id, run_version=1
+    )
+    assert checkpoint is not None
+    resumed = AgentRunState.from_checkpoint(checkpoint)
+    assert resumed.render_verified
+    outcome = await loop.run(
+        AgentLoopRequest(
+            provider="scripted",
+            model="scripted",
+            state=resumed,
+            budget=AgentExecutionBudget(total_seconds=15, hard_max_seconds=15),
+        )
+    )
+    assert outcome.stopped_reason == "insufficient_evidence"
+    assert outcome.failure_category is None
+    assert outcome.state.render_verified
+    assert "Not delivered: restaurants data for Zurich" in outcome.final_text
+    assert "weather data" not in outcome.final_text
 
 
 # --- test_discovery_contracts.py ---

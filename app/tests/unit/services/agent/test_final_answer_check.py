@@ -506,3 +506,33 @@ def test_a_pollutant_name_before_layer_is_not_a_layer_count() -> None:
     text = "Both points are mapped with a graduated PM2.5 layer."
     assert not check_final_answer(text, target_names=[], layer_count=2)
     assert check_final_answer("The map shows 5 layers.", target_names=[], layer_count=2)
+
+
+###############################################################################
+def test_a_place_in_a_model_declared_id_is_not_reported_as_undelivered() -> None:
+    # "Not delivered: roads data for Milan; the requested milan."
+    state = AgentRunState(
+        phase=AgentPhase.RECEIVE_REQUEST,
+        request_id="r",
+        conversation_id="c",
+        user_message="Compare.",
+    )
+    state.goal = AgentGoal(
+        goal="Compare.",
+        task_mode="execute",
+        presentation="map",
+        operation="request_provider_data",
+        location_mode="target",
+        obligations=[
+            RequestObligation(
+                id="analysis:milan",
+                kind="analysis",
+                target_ids=["Milan"],
+                variable="comparison",
+            )
+        ],
+    )
+
+    outcome = build_completion_summary(state, {}).obligations[0]
+
+    assert outcome.label == "the requested comparison"

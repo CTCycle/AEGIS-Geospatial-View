@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from functools import cached_property
 from typing import Any, Protocol
 
@@ -798,11 +798,19 @@ class CapabilityRegistry:
         ]
 
     # -------------------------------------------------------------------------
-    def servable_queries(self, queries: Sequence[str]) -> list[str]:
+    def servable_queries(
+        self,
+        queries: Sequence[str],
+        *,
+        runtime_registry: RuntimeEligibility | None = None,
+        excluded_ids: Collection[str] = (),
+    ) -> list[str]:
         """Return the queries at least one catalog capability could cover.
 
         A paraphrase no manifest names ("sky clarity viewing conditions")
-        can never be satisfied, so it must not become an obligation.
+        can never be satisfied, so it must not become an obligation. With a
+        runtime registry only enabled, accessible capabilities outside
+        ``excluded_ids`` count: the ones a run could still execute.
         """
 
         snapshot = self._ensure_snapshot()
@@ -815,6 +823,14 @@ class CapabilityRegistry:
                 snapshot.tools,
             )
             for item in collection
+            if (capability_id := str(item.get("id") or "")) not in excluded_ids
+            and (
+                runtime_registry is None
+                or (
+                    runtime_registry.is_enabled(capability_id)
+                    and runtime_registry.access_available(capability_id)
+                )
+            )
         ]
         return [
             query

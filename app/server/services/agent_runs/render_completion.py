@@ -195,9 +195,14 @@ class RenderCompletionService:
                         )
                     )
                 ):
-                    requirement.status = (
-                        "satisfied" if checks[requirement.name] else "pending"
+                    # Data that can no longer be retrieved does not hold up
+                    # the map of what was; the run still reports it missing.
+                    check = (
+                        "retrievable_data_retrieved"
+                        if requirement.name == "required_data_retrieved"
+                        else requirement.name
                     )
+                    requirement.status = "satisfied" if checks[check] else "pending"
         render_requirements_payload = [
             item.model_dump(mode="json") for item in render_requirements
         ]

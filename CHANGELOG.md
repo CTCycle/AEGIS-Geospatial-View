@@ -3,6 +3,14 @@
 All notable changes to AEGIS Geospatial View. Versions follow
 [Semantic Versioning](https://semver.org/). Releases are source-only.
 
+## Unreleased
+
+### Fixes
+
+- When one of two requested datasets cannot be retrieved, the other is now shown
+  on the map and the answer names what is missing.
+- The list of undelivered items no longer names the place as a missing item.
+
 ## 1.1.0 - 2026-12-16
 
 ### New features

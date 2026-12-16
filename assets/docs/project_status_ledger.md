@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-16
 
+## 2026-12-16 · Partial map for combined requests (after 1.1.0)
+
+Fixes the withheld partial map recorded in the 1.1.0 live evaluation below. When a run can retrieve nothing more (a failed source, or a stalled or exhausted loop), the server maps the data it has, ends the run as `insufficient_evidence` and names what is missing. An analysis that needed the missing data is reported as not delivered.
+
+| Check | Result |
+|---|---|
+| Backend unit suite | 1,865 passed |
+| Ruff, format, Pyright | Passed |
+| Live, OpenCode Go / DeepSeek V4.1 Flash, Overpass made unreachable | "Restaurants and weather, Zurich" and "air pollution and roads, Milan" each drew the retrieved point and named the missing data |
+
+**Not checked.** The full live evaluation and browser suite were not rerun. The label fix is covered by a unit test only. In one earlier Zurich attempt the model kept describing capabilities and never requested data, so there was nothing to map.
+
 ## 2026-12-16 · Release 1.1.0 validation
 
 Source release. Checks ran on Windows with the repository's own virtual environment and Node runtime, on a copy of an existing database and on empty data directories.

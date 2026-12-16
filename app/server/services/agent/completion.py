@@ -457,13 +457,13 @@ class CompletionEvaluator:
             and len(data_targets) >= 2
         )
 
-        def covered(field: str) -> bool:
+        def covered(field: str, *, skip_lost: bool = True) -> bool:
             if per_target:
                 # Each requested place needs its own in-scope evidence; one
                 # matching place must not vouch for the others.
                 # A place whose source failed has no evidence to scope; it
                 # still counts as missing data below.
-                lost = [] if field == "data_valid" else lost_route_targets(state)
+                lost = lost_route_targets(state) if skip_lost else []
                 return all(
                     _target_has_scoped_evidence(state, target, eligible, field)
                     for target in data_targets
@@ -478,11 +478,24 @@ class CompletionEvaluator:
             # registry still permits further distinct sources for analysis.
             return bool(matched) and (not required or required <= matched)
 
-        all_targets_covered = not uncovered_route_targets(
+        uncovered_targets = uncovered_route_targets(state)
+        uncovered_obligations = uncovered_data_obligations(state)
+        # Whatever is still missing can no longer be retrieved in this run:
+        # its place's source or every source of its dataset failed for good.
+        missing_settled = lost_route_targets(
             state
-        ) and not uncovered_data_obligations(state)
+        ) == uncovered_targets and lost_data_obligations(state) == (
+            uncovered_obligations
+        )
         return {
-            "required_data_retrieved": covered("data_valid") and all_targets_covered,
+            "required_data_retrieved": covered("data_valid", skip_lost=False)
+            and not uncovered_targets
+            and not uncovered_obligations,
+            # The map may show the retrieved data once nothing missing can
+            # still arrive; the run itself stays short of full success.
+            "retrievable_data_retrieved": covered("data_valid")
+            and missing_settled
+            and any(assessment.data_valid for _result, assessment in eligible),
             "spatial_scope_applied": covered("spatial_scope_satisfied"),
             "temporal_scope_applied": covered("temporal_scope_satisfied"),
         }
@@ -994,6 +1007,19 @@ def lost_route_targets(state: AgentRunState) -> list[str]:
             location_ref_matches(target, name, name)
             for name in state.unavailable_targets
         )
+    ]
+
+
+###############################################################################
+def lost_data_obligations(state: AgentRunState) -> list[str]:
+    """Uncovered datasets no source can still supply, so they cannot hold up the map."""
+
+    if state.route is None:
+        return []
+    return [
+        query
+        for query in uncovered_data_obligations(state)
+        if query in state.lost_data_obligations
     ]
 
 
@@ -1880,7 +1906,11 @@ def _obligation_label(obligation: RequestObligation) -> str:
         return f"{subject} for {places}" if places else subject
     if obligation.id == "analysis:geometry:derived":
         return "the requested geometry operation"
-    return f"the requested {obligation.id.split(':')[-1].replace('_', ' ')}"
+    name = obligation.id.split(":")[-1]
+    if name.casefold() in {target.casefold() for target in obligation.target_ids}:
+        # A model-declared id may end in the place, which names no analysis.
+        name = obligation.variable or "analysis"
+    return f"the requested {name.replace('_', ' ')}"
 
 
 ###############################################################################
@@ -1938,6 +1968,9 @@ def build_completion_summary(
         ):
             findings = [failure.failure_summary]
     uncovered = uncovered_route_targets(state)
+    uncovered_data = uncovered_data_obligations(state)
+    lost_data = lost_data_obligations(state)
+    data_settled = CompletionEvaluator.data_checks(state)["retrievable_data_retrieved"]
     outcomes: list[ObligationOutcome] = []
     # An answer-mode route has no tools to satisfy an obligation with and skips
     # the pre-tool obligation check, so what its model declared decides nothing.
@@ -2015,6 +2048,8 @@ def build_completion_summary(
                 )
             ):
                 status = "failed"
+            elif obligation.kind == "data" and obligation.variable in lost_data:
+                status = "failed"
             else:
                 target_uncovered = (
                     obligation.kind == "data"
@@ -2023,11 +2058,14 @@ def build_completion_summary(
                         location_ref_matches(target, name, name) for name in uncovered
                     )
                 )
-                status = (
-                    "met"
-                    if checks.get(requirement, False) and not target_uncovered
-                    else "unmet"
+                # With the rest lost for good, a retrieved dataset is
+                # delivered even though the whole request is not.
+                retrieved = checks.get(requirement, False) or (
+                    obligation.kind == "data"
+                    and data_settled
+                    and obligation.variable not in uncovered_data
                 )
+                status = "met" if retrieved and not target_uncovered else "unmet"
             result = (
                 None
                 if obligation.kind == "location"
@@ -2340,6 +2378,7 @@ __all__ = [
     "needs_numeric_values",
     "requested_transform_unmet",
     "follow_up_location_keys",
+    "lost_data_obligations",
     "lost_route_targets",
     "uncovered_map_targets",
     "uncovered_data_obligations",

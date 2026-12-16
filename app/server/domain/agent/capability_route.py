@@ -1116,6 +1116,9 @@ class AgentRunState(BaseModel):
     # Targets for which a source itself failed for good: a map may go ahead
     # without them, though their data stays reported as missing.
     unavailable_targets: list[str] = Field(default_factory=lambda: list[str]())
+    # Requested datasets no enabled, accessible and not-failed source covers:
+    # like unavailable targets, they cannot hold up the map of the others.
+    lost_data_obligations: list[str] = Field(default_factory=lambda: list[str]())
     route_corrections: int = Field(default=0, ge=0)
     # At most one revision per run: old route, new route and the evidence that
     # showed the first interpretation could not be executed.

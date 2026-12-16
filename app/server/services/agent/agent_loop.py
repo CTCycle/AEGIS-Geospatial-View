@@ -116,12 +116,14 @@ from server.services.agent.completion import (
     imagery_only_note,
     key_names_variable,
     layer_edit_count,
+    lost_data_obligations,
     lost_route_targets,
     map_layer_counts,
     needs_numeric_values,
     prior_evidence_numbers,
     requested_transform_unmet,
     served_source_labels,
+    uncovered_data_obligations,
     uncovered_route_targets,
     unmarked_route_targets,
 )
@@ -569,6 +571,30 @@ class AgentLoop:
                 )
                 state.termination_reason = "goal_satisfied"
                 return self._outcome(state, final_text, "goal_satisfied", request)
+            if (
+                state.render_verified
+                and state.prepared_map_session is None
+                and (
+                    # The server mapped the evidence of a stalled run.
+                    state.evidence_map_recovered
+                    or self._pending_native_requirements(state)
+                    == ["required_data_retrieved"]
+                )
+                and CompletionEvaluator.data_checks(state)["retrievable_data_retrieved"]
+            ):
+                # The verified map shows everything that could be retrieved;
+                # no further step can supply the rest. The answer's disclosure
+                # names what was not delivered.
+                final_text = await self._finalize_verified_render(
+                    request, provider, messages
+                )
+                await self._emit_completion_decision(
+                    request, reason="insufficient_evidence", status="terminal"
+                )
+                state.termination_reason = "insufficient_evidence"
+                return self._outcome(
+                    state, final_text, "insufficient_evidence", request
+                )
 
             # A render acknowledgement resumes the same checkpoint.  Continue
             # from the next unconsumed iteration instead of resetting the
@@ -739,6 +765,9 @@ class AgentLoop:
             )
             if outcome is not None:
                 return outcome
+        stalled = await self._stalled_map_outcome(request)
+        if stalled is not None:
+            return stalled
         final_text = await self._finalize_iteration_exhaustion(
             request,
             provider,
@@ -890,6 +919,9 @@ class AgentLoop:
                 await self._checkpoint(request)
                 await self._emit_iteration_completed(request, "continue")
                 if iteration + 1 >= state.max_iterations:
+                    stalled = await self._stalled_map_outcome(request)
+                    if stalled is not None:
+                        return stalled
                     final_text = await self._finalize_iteration_exhaustion(
                         request, provider, messages
                     )
@@ -996,12 +1028,19 @@ class AgentLoop:
             if stop is not None:
                 if await self._continue_after_no_progress(request, messages, stop):
                     return None
+                if stop[0] == "no_progress":
+                    stalled = await self._stalled_map_outcome(request)
+                    if stalled is not None:
+                        return stalled
                 await self._emit_completion_decision(
                     request, reason=stop[0], status="terminal"
                 )
                 state.termination_reason = stop[0]
                 return self._outcome(state, stop[1], stop[0], request)
             if await self._unproductive_step_detected(request, messages):
+                stalled = await self._stalled_map_outcome(request)
+                if stalled is not None:
+                    return stalled
                 final_text = await self._finalize_iteration_exhaustion(
                     request, provider, messages, stop_reason="no_progress"
                 )
@@ -1018,6 +1057,9 @@ class AgentLoop:
                 return self._outcome(state, final_text, reason, request)
             await self._emit_iteration_completed(request, "continue")
             if iteration + 1 >= state.max_iterations:
+                stalled = await self._stalled_map_outcome(request)
+                if stalled is not None:
+                    return stalled
                 final_text = await self._finalize_iteration_exhaustion(
                     request, provider, messages
                 )
@@ -1085,6 +1127,10 @@ class AgentLoop:
                 if final_text and not recovery_results:
                     state.deferred_answer = final_text
                 return None
+            if stop[0] == "no_progress":
+                stalled = await self._stalled_map_outcome(request)
+                if stalled is not None:
+                    return stalled
             if final_text and stop[0] not in {
                 "awaiting_render",
                 "clarification_required",
@@ -1130,6 +1176,9 @@ class AgentLoop:
             messages.append({"role": "assistant", "content": final_text})
         await self._emit_iteration_completed(request, "continue")
         if iteration + 1 >= state.max_iterations:
+            stalled = await self._stalled_map_outcome(request)
+            if stalled is not None:
+                return stalled
             final_text = await self._finalize_iteration_exhaustion(
                 request, provider, messages
             )
@@ -4421,7 +4470,34 @@ class AgentLoop:
         if refreshed is not None:
             results.append(refreshed)
         self._record_unserved_sources(state)
+        self._record_lost_data_obligations(state)
         return results
+
+    # -------------------------------------------------------------------------
+    def _record_lost_data_obligations(self, state: AgentRunState) -> None:
+        """Note requested datasets no source the run may still execute covers.
+
+        A dataset counts as covered only through a capability's manifest, so
+        once every capability whose manifest names it is disabled, lacks
+        access or failed for good, it can never be retrieved in this run.
+        Once lost, a dataset stays lost (a stalled run settles the rest).
+        """
+
+        uncovered = uncovered_data_obligations(state) if state.route else []
+        servable = (
+            self.capability_router.capability_registry.servable_queries(
+                uncovered,
+                runtime_registry=self.capability_router.runtime_registry,
+                excluded_ids=state.excluded_capability_ids,
+            )
+            if uncovered
+            else []
+        )
+        state.lost_data_obligations = [
+            query
+            for query in uncovered
+            if query in state.lost_data_obligations or query not in servable
+        ]
 
     # -------------------------------------------------------------------------
     def _record_unserved_sources(self, state: AgentRunState) -> None:
@@ -5209,6 +5285,8 @@ class AgentLoop:
         request: AgentLoopRequest,
         route: CapabilityRoute,
         state: AgentRunState,
+        *,
+        stalled: bool = False,
     ) -> list[ToolResult]:
         """Map retrieved evidence when the model stalls with only the map left.
 
@@ -5216,6 +5294,12 @@ class AgentLoop:
         the data is complete.  The next action is then unambiguous: show the
         run's evidence.  It runs once per run through the normal typed map
         boundary, so every map-plan validation still applies.
+
+        A ``stalled`` run is ending with nothing further retrievable: every
+        still-missing place and dataset is settled as lost.  When that loses
+        requested data, no derived result can be computed from it either, so
+        the retrieved evidence itself is mapped.  The answer still reports
+        every unmet requirement.
         """
 
         if (
@@ -5226,14 +5310,31 @@ class AgentLoop:
             or self.tool_registry.get("apply_map_plan") is None
         ):
             return []
+        if stalled:
+            # The run retrieves nothing more: whatever is missing is lost.
+            state.lost_data_obligations = uncovered_data_obligations(state)
+            state.unavailable_targets = list(
+                dict.fromkeys(
+                    [*state.unavailable_targets, *uncovered_route_targets(state)]
+                )
+            )
+        inputs_lost = stalled and bool(
+            lost_data_obligations(state) or lost_route_targets(state)
+        )
         pending = set(self._pending_native_requirements(state))
-        lost = lost_route_targets(state)
-        if lost and lost == uncovered_route_targets(state):
-            # Nothing can still supply the missing places: map what was retrieved.
+        if CompletionEvaluator.data_checks(state)["retrievable_data_retrieved"]:
+            # Nothing can still supply the missing data: map what was retrieved.
             pending.discard("required_data_retrieved")
+        if inputs_lost:
+            # A result derived from lost data cannot exist: show what was retrieved.
+            pending -= {"result_locations_derived", "measurement_computed"}
         if not pending or not pending <= {"map_candidate_prepared", "render_verified"}:
             return []
-        layers = self._recoverable_evidence_layers(state, route)
+        layers = self._recoverable_evidence_layers(state, route) or (
+            self._recoverable_evidence_layers(state, route, raw=True)
+            if inputs_lost
+            else []
+        )
         if not layers:
             return []
         state.evidence_map_recovered = True
@@ -5265,11 +5366,15 @@ class AgentLoop:
     # -------------------------------------------------------------------------
     @staticmethod
     def _recoverable_evidence_layers(
-        state: AgentRunState, route: CapabilityRoute
+        state: AgentRunState, route: CapabilityRoute, *, raw: bool = False
     ) -> list[tuple[str, str]]:
-        """Evidence the run itself produced that a map should show."""
+        """Evidence the run itself produced that a map should show.
 
-        if route.requires_geometry:
+        ``raw`` selects the retrieved layers even where the route asks for a
+        derived result.
+        """
+
+        if route.requires_geometry and not raw:
             # The derived geometry the map must show (regions clipped to
             # buffers), not the raw inputs it was computed from.
             geometry = geometry_result(state)
@@ -5292,7 +5397,7 @@ class AgentLoop:
                 None,
             )
             return [(geometry.evidence_refs[0], capability_id)] if capability_id else []
-        if route.analysis is not None:
+        if route.analysis is not None and not raw:
             # A ranking is shown through its derived, located result set.
             derived = next(
                 (
@@ -6198,6 +6303,36 @@ class AgentLoop:
         )
 
     # -------------------------------------------------------------------------
+    async def _stalled_map_outcome(
+        self, request: AgentLoopRequest
+    ) -> AgentLoopOutcome | None:
+        """Map the retrieved evidence of a run that can retrieve nothing more."""
+
+        state = request.state
+        try:
+            recovered = state.route is not None and bool(
+                await self._recover_evidence_map(
+                    request, state.route, state, stalled=True
+                )
+            )
+        except ExecutionBudgetExceeded, TimeoutError:
+            recovered = False
+        if not recovered or state.prepared_map_session is None:
+            return None
+        # The server prepared the map; the render acknowledgement resumes
+        # the run, which then reports what was not delivered.
+        await self._emit_completion_decision(
+            request, reason="awaiting_render", status="terminal"
+        )
+        state.termination_reason = "awaiting_render"
+        return self._outcome(
+            state,
+            "The map is being prepared from the evidence already retrieved.",
+            "awaiting_render",
+            request,
+        )
+
+    # -------------------------------------------------------------------------
     async def _exhausted_outcome(
         self,
         request: AgentLoopRequest,
@@ -6209,25 +6344,9 @@ class AgentLoop:
 
         state = request.state
         text: str | None = None
-        try:
-            recovered = state.route is not None and bool(
-                await self._recover_evidence_map(request, state.route, state)
-            )
-        except ExecutionBudgetExceeded, TimeoutError:
-            recovered = False
-        if recovered and state.prepared_map_session is not None:
-            # The data was complete and only the map was missing; the server
-            # prepared it, and the render acknowledgement finalizes the run.
-            await self._emit_completion_decision(
-                request, reason="awaiting_render", status="terminal"
-            )
-            state.termination_reason = "awaiting_render"
-            return self._outcome(
-                state,
-                "The map is being prepared from the evidence already retrieved.",
-                "awaiting_render",
-                request,
-            )
+        stalled_map = await self._stalled_map_outcome(request)
+        if stalled_map is not None:
+            return stalled_map
         if (
             state.route is not None
             and state.route.task_mode == "answer"
@@ -6290,7 +6409,17 @@ class AgentLoop:
         pending = AgentLoop._pending_native_requirements(state)
         if not pending:
             return text
-        unresolved = unresolved_route_targets(state)
+        # Name what is missing: unresolved places, places and datasets whose
+        # sources failed for good.
+        unresolved = list(
+            dict.fromkeys(
+                [
+                    *unresolved_route_targets(state),
+                    *lost_route_targets(state),
+                    *lost_data_obligations(state),
+                ]
+            )
+        )
         note = (
             f"Not completed: {describe_requirements(pending)}"
             + (f" ({', '.join(unresolved)})" if unresolved else "")

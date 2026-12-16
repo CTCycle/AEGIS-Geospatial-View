@@ -1124,9 +1124,19 @@ def _map_plan_semantic_validator(
                 for ref in result.evidence_refs
             }
             located_refs = derived_refs | follow_up_refs | ranked_refs
-            if action.evidence_ref not in located_refs and not (
-                action.evidence_ref in raster_refs
-                and any(item.evidence_ref in located_refs for item in evidence_actions)
+            # A stalled run that lost requested data derives nothing more: the
+            # server maps the retrieved evidence and the answer discloses the
+            # unmet analysis.
+            settled = state.evidence_map_recovered and not derived_refs
+            if (
+                not settled
+                and action.evidence_ref not in located_refs
+                and not (
+                    action.evidence_ref in raster_refs
+                    and any(
+                        item.evidence_ref in located_refs for item in evidence_actions
+                    )
+                )
             ):
                 errors.append(
                     "Analysis maps must use located derived evidence or data queried at a resolved result point; for valid_empty use fit_location without an evidence layer."

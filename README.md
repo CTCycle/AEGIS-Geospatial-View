@@ -64,7 +64,7 @@ Known limits at 1.1.0:
 
 - **Models.** Release checks ran on OpenCode Go (`deepseek-v4.1-flash`). Local Ollama models vary widely, and a small one can contradict the map it just drew. The agent requires native tool calling and structured output.
 - **Reliability.** Results depend on public providers that rate-limit, time out, or return errors (Overpass, EEA, FEMA relay and some raster tiles are the least reliable). Agent runs are not deterministic: the same prompt can succeed on one attempt and need a retry or a rephrase on another.
-- **Combined requests.** When one of two requested datasets cannot be retrieved for a place, the answer reports what it has and the map is not updated.
+- **Combined requests.** In 1.1.0, when one of two requested datasets cannot be retrieved for a place, the answer reports what it has and the map is not updated. Fixed after 1.1.0 (see the [changelog](CHANGELOG.md)).
 - **Coverage.** Some catalog entries need credentials (Open Charge Map, OpenAQ, TomTom, NASA FIRMS and others); those were not exercised against live data. Antimeridian handling is provider-dependent, and multi-layer comparisons are only made when units and time windows are verifiably comparable.
 - **Platform.** Windows only; no Docker, Linux or macOS launcher. Narrow viewports below about 1024 px are not a supported layout.
 
