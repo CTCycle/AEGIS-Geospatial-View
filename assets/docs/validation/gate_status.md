@@ -1,6 +1,8 @@
 # Native Agent Validation Gate Ledger
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
+
+Current tool-by-tool coverage is in the [project status ledger](../project_status_ledger.md) under "2026-12-15 · Agent and catalog validation". The entries below are earlier gate records.
 
 ## 2026-12-07 pre-release audit (`develop@84523a3b`)
 

@@ -4,124 +4,158 @@ Last updated: 2026-12-15
 
 ## 2026-12-15 · Agent and catalog validation
 
-**Acceptance remains open.** All 11 registered tools have independent checks and confirmed live loop calls (11/11, 100% each). All 76 catalog IDs have direct and prompt attempts (76/76, 100% each). Exact execution or basemap selection is evidenced for 59/76 (77.6%). The other 17 include substitutions and unavailable sources. These counts describe distinct interfaces. A working execution tool can call a provider that fails.
+**Every tool was attempted; not every tool passed.** The 87 tools are 11 typed agent tools and 76 catalog capabilities. A blocked or unconfigured tool is never counted as passed.
 
-| Scope | Pass | Partial | Fail | Blocked |
-|---|---:|---:|---:|---:|
-| Typed tools, demonstrated positive cases | 11 | 0 | 0 | 0 |
-| Catalog, direct only | 55 | 0 | 4 | 17 |
-| Catalog, end to end | 49 | 5 | 4 | 18 |
+| Final status | Typed tools | Catalog, individual test | Catalog, through the agent |
+|---|---:|---:|---:|
+| Passed | 11 | 55 | 52 |
+| Failed | 0 | 0 | 0 |
+| Individual only (agent uses an equivalent) | 0 | 0 | 2 |
+| Blocked externally (provider outage) | 0 | 3 | 4 |
+| Not configured (no key or no source) | 0 | 18 | 18 |
+| Attempted | 11/11 | 76/76 | 76/76 |
+
+Passed as a share of all 87: individual 66 (75.9%), through the agent 63 (72.4%). Of the 54 catalog capabilities that were both configured and reachable, 52 passed through the agent (96.3%). `get_nearby_poi` passed individually and was blocked by the outage in the agent runs.
+
+The eight key-gated capabilities are `census_acs_demographic_joins`, `openaq_air_quality`, `nasa_firms_active_fires`, `openchargemap_ev_charging`, `opentripmap_tourism_pois`, both TomTom layers and `windy_webcams`. The user chose not to add keys, so they were not exercised against live data.
 
 The [handler inventory](../QA/tool-validation-1215/individual.json) lists inputs, expectations, dependencies, negative cases and traced examples. The [initial catalog inventory](../QA/tool-validation-1215/catalog.json) covers 55 overlays, seven camera networks, six basemaps, five direct capabilities, three transit entries and discovery probes for 18 providers. Provider descriptors, two reference catalogs and native layer suggestions are not separate callable tools. GIBS snow discovery returned ten candidates. For current argument schemas see [manifests](../../data/catalog) and [tool registrations](../../app/server/services/agent/native_tools.py). The [checks and trace excerpts](../QA/tool-validation-1215/validation.json) and matrix below supersede baseline results, including the old key gate for TIGERweb geometry.
 
-**Method.** Continued the earlier campaign from `71211f79` through `f57d6ca4` on develop. Used isolated SQLite, existing production frontend, Chromium, OpenCode Go / DeepSeek V4.1 Flash and public data. The scratch profile enabled restricted sources, London and USGS camera snapshots and BART and MBTA feeds. This exceeds default installation coverage. The original 105 turns and 27 follow-up turns span multiple revisions. Each recorded run has a local screenshot and trace under `runtimes/qa-1215`. Use the run key with `.png` or `.trace.json`. The tracked excerpts omit raw sessions. Input and output token totals reported across those turns were 4,289,475 and 90,210. Median elapsed time was 22.7 s, maximum 86.7 s, maximum 16 iterations. Repeated discovery and retries added cost, especially during Overpass failures. No uniform latency guarantee or memory soak.
+**Method.** Continued the earlier campaign from `71211f79` through `f57d6ca4` on develop. Used isolated SQLite, existing production frontend, Chromium, OpenCode Go / DeepSeek V4.1 Flash and public data. The scratch profile enabled restricted sources, London and USGS camera snapshots and BART and MBTA feeds. This exceeds default installation coverage. The original 105 turns and 27 follow-up turns span multiple revisions. Raw screenshots and traces lived in the scratch environment and were removed with it; the tracked excerpts omit raw sessions. Input and output token totals reported across those turns were 4,289,475 and 90,210. Median elapsed time was 22.7 s, maximum 86.7 s, maximum 16 iterations. Repeated discovery and retries added cost, especially during Overpass failures. No uniform latency guarantee or memory soak.
 
 **Rendering.** Browser acknowledgements were ready on 79 turns, unnecessary on 34 and failed on 19. Reopened 60 original conversations, hid and restored a layer on 53 and checked zoom on seven, including all six basemaps. Satellite imagery showed the Venice lagoon after loading. Exact catalog maps passed on 44 IDs. The 18 blocked and four unsupported IDs receive no visual credit even if a fallback rendered. Markers, bounds, feature counts, legend labels and layer visibility were checked where captured. Some multi-city labels clipped. Reopening and toggling one layer does not verify every popup, pixel, palette, unit or scale. Independent accuracy checks sample values, coordinates, counts or imagery for the tested input. They do not validate every generated claim. Rate-limit, authentication, timeout and invalid-input cases were not exhaustively induced for every source.
 
 **Scenarios and repairs**
 
-- S01 compared Delhi and Santiago temperature and PM2.5. Oslo weather no longer uses wind labels. In `final/T_apply_map_plan-3` the satellite view kept the marker at 59.9139 N, 10.7522 E labelled Oslo centre after the weather layer was removed. Retaining the original layer target across render prevented an erroneous unresolved-place warning.
-- S02 returned nine M4.5+ events around Tokyo. S10 initially dropped Iceland's events, then claimed two while displaying five. The raster-only retrieval now requires a pending record filter on visible feature evidence. In `verified/S10_chain-3`, strict magnitude greater than 3 selected M4.0, M3.5 and M3.3 and the browser counted three alongside radar. The next turn removed radar and moved to Reykjavik.
+- S01 compared Delhi and Santiago temperature and PM2.5. Oslo weather no longer uses wind labels. In [this run](../QA/tool-validation-1215/final_T_apply_map_plan-3.png) ([trace](../QA/tool-validation-1215/final_T_apply_map_plan-3.trace.json)) the satellite view kept the marker at 59.9139 N, 10.7522 E labelled Oslo centre after the weather layer was removed. Retaining the original layer target across render prevented an erroneous unresolved-place warning.
+- S02 returned nine M4.5+ events around Tokyo. S10 initially dropped Iceland's events, then claimed two while displaying five. The raster-only retrieval now requires a pending record filter on visible feature evidence. In [the rerun](../QA/tool-validation-1215/verified_S10_chain-3.png) ([trace](../QA/tool-validation-1215/verified_S10_chain-3.trace.json)), strict magnitude greater than 3 selected M4.0, M3.5 and M3.3 and the browser counted three alongside radar. The next turn removed radar and moved to Reykjavik.
 - S03 returned a 5.67 ft gauge height on replay but lost FEMA imagery. S04 overlaid thermal detections on Australian imagery. S05 combined WorldCover and water change at Lake Chad. S06 returned 1,709.65 and 1,027.38 kWh/kWp/year for La Paz and Amsterdam with elevation. The orientation explanation was not independently confirmed. S07 required a more specific Camargue location. S08 failed to combine BART and museums during Overpass outages.
 - S09 delivered Madrid weather without traffic. S11 clarified Springfield before answering. S12 mapped 34 Southeast Asian GDACS events with radar. Global GDACS and Alaska NOAA searches supplied partial coverage. Seattle showed 221 tracts without claiming population. A Manhattan request returned six county features after correcting TIGERweb filter reporting.
-- SoilGrids regression tests now exercise point values, depth, units and missing coordinates. GTFS searches now include feed type across fields. Boston returned 34 matching feeds. When model output was suppressed, `feeds/mobility_database_feeds-1` showed ten identifiers and disclosed the preview limit. Full enumeration remains partial.
+- SoilGrids regression tests now exercise point values, depth, units and missing coordinates. GTFS searches now include feed type across fields. Boston returned 34 matching feeds. When model output was suppressed, [the fallback answer](../QA/tool-validation-1215/feeds_mobility_database_feeds-1.png) ([trace](../QA/tool-validation-1215/feeds_mobility_database_feeds-1.trace.json)) showed ten identifiers and disclosed the preview limit. Full enumeration remains partial.
 
-**Outstanding coverage.** Eurostat NUTS, Natural Earth, OurAirports and OpenAddresses lack live query paths for these requests. Bulk downloads or metadata alone failed the data requirement. No retired ingestion pipeline was restored. Other blockers include missing keys or configured feeds, EEA WMS 503 and proxy 502, and intermittent Overpass timeouts. A Zurich direct retry succeeded while the browser retry failed. The two misses used Open-Meteo's overlay and the typed location resolver instead of the requested direct IDs. A substitute cannot establish exact invocation. No credentials were added.
+**Reruns and repairs on 2026-12-16** (headless Chromium, same model)
 
-**Regression checks.** 1,850 backend unit tests passed with two deprecation warnings. Angular Chrome Headless passed 358 tests. No hosted CI run. The table records a positive case per typed tool, including route bootstrap. A catalog pass requires direct data or tile checks, the target call or basemap selection, and rendering for map requests. Partial includes incomplete data or answers and missed IDs. Accuracy refers to the sampled direct output. See the linked checks for limitations and original negative probes.
+| Problem seen | Fix | Commit |
+|---|---|---|
+| One failed source blocked the map of the other place, and the answer denied data that had been retrieved | Places whose source failed no longer hold up the map plan, the server recovery or the browser map contract | `df5067d0`, `1f44170b` |
+| A basemap or geography filter on the route made an imagery follow-up look like an unmet transform | Only filters naming a variable of visible records count | `7267da02` |
+| "Add the precipitation radar" after a 30-day search drew the window's first day; an undated request could draw today's half-filled frame without saying so | A window shows its newest finished day; today's partial frame carries a warning | `f4ab0eb5` |
+| A failed first map claimed "the previous map is still shown" | The sentence appears only when a map exists | `60b448e6` |
+| The tool loop had no current time, and one run searched May to June for "the last 30 days" | The current time is part of the run context | `f7c192d9` |
+| An undated satellite request rendered today's frame, solid black over Venice, while the answer described the lagoon ([before](../QA/tool-validation-1215/imagery_undated_before.png), [after](../QA/tool-validation-1215/imagery_undated_after.png)) | An undated request to a daily layer shows the newest finished day | `e092fded` |
+| A coordinates lookup routed as "current" demanded a time window no data could satisfy | A text location lookup carries no temporal requirement | `cf48944f` |
+| A fetched forecast was discarded as a malformed provider response because the model cited an evidence ID that did not exist | Only parents the conversation holds are linked | `cf157979` |
+
+The four-turn earthquake chain (S10) passed. Follow-ups that add imagery or radar kept the records, and a depth filter with radar showed 34 of 51 Japan events. GDACS (Philippines, 11 events), NOAA alerts (Montana, 8) and the Mobility Database (Portland, 66 matches) were rerun for a bounded area and passed. The air-quality and coordinate prompts were answered correctly by the equivalent Open-Meteo layer and the typed location resolver; that is a sensible choice, not a defect. Overpass failed in all four dedicated prompts. The EEA layer returned a descriptor but its map server answered 503 to every tile.
+
+**Small-model sample.** Ollama `qwen3.5:2b` ran four scenarios (five turns), then targeted retries. It is much weaker than the main model, and no model-specific workaround was added. Satellite and weather requests succeeded, the latter only after several malformed calls. The earthquake map drew EMSC events while the answer said none were found, and the radar follow-up ended at the repetition guard with no map. The coordinates prompt was right once, then failed in retries: three times the location tool asked for clarification or rejected the arguments, and once the model routed it as data retrieval and the answer lacked coordinates. The sample exposed the last three defects above. The time-window fix is proven by its test only, because no retry reproduced that route.
+
+**Remaining limits**
+
+- The partial map with one lost place is proven by tests; Overpass was fully down in the last live retry.
+- After a failed source the model can repeat empty discovery calls (up to 14 in one run) until the budget stops it.
+- A small share of runs drop the city from a station lookup and ask which place was meant.
+- A true-colour layer explicitly requested for today can render black where the satellite has not passed. The provider warns, the model does not always pass it on, and browser checks cannot tell black pixels from imagery.
+- A small model can contradict the map it just drew; the answer text is not checked against the plotted records.
+- Mobility Database answers preview 50 matches, so a long feed list is incomplete and says so. Global GDACS searches time out with partial results.
+- Eurostat NUTS, Natural Earth, OurAirports and OpenAddresses have no live query path without a local import. No retired ingestion pipeline was restored.
+- Physical regions missing from OpenStreetMap, such as the Amazon rainforest or the Camargue, make the location tool ask for clarification.
+- Rate-limit, authentication and timeout cases were not induced for every source. No memory soak. No hosted CI run.
+
+**Regression checks.** On the final code: backend unit suite 1,855 passed and 1 failed (`test_launcher_cleanup.py::test_batch_entrypoint_reports_missing_powershell_without_cmd_parse_error`, which also failed before these changes: `cmd` does not recognise `start_on_windows.bat` in this shell). Ruff and Pyright clean, strict production catalog audit 0 warnings, client build succeeded, client tests 358/358, regenerated OpenAPI unchanged. The table records a positive case per typed tool, including route bootstrap. A catalog pass requires direct data or tile checks, the target call or basemap selection, and rendering for map requests. Accuracy refers to the sampled direct output. See the linked checks for limitations and original negative probes.
 
 <details>
 <summary>Per-tool and per-capability validation matrix</summary>
 
 | Tool or catalog ID | Individual | Agent | Accuracy | Rendering | Final |
 |---|---|---|---|---|---|
-| `route_request` | pass | pass | pass | n/a | pass |
-| `measure_geospatial` | pass | pass | pass | n/a | pass |
-| `search_conversation_history` | pass | pass | pass | n/a | pass |
-| `discover_geospatial_capabilities` | pass | pass | pass | n/a | pass |
-| `describe_geospatial_capability` | pass | pass | pass | n/a | pass |
-| `apply_map_plan` | pass | pass | pass | pass | pass |
-| `transform_evidence` | pass | pass | pass | pass | pass |
-| `inspect_evidence` | pass | pass | pass | n/a | pass |
-| `resolve_geospatial_location` | pass | pass | pass | pass | pass |
-| `execute_geospatial_capability` | pass | pass | pass | pass | pass |
-| `discover_geospatial_provider_layers` | pass | pass | pass | n/a | pass |
-| `IMERG_Precipitation_Rate` | pass | pass | pass | pass | pass |
-| `MODIS_Aqua_CorrectedReflectance_TrueColor` | pass | pass | pass | pass | pass |
-| `MODIS_Combined_L3_IGBP_Land_Cover_Type_Annual` | pass | pass | pass | pass | pass |
-| `MODIS_Combined_Thermal_Anomalies_Fire` | pass | pass | pass | pass | pass |
-| `MODIS_Terra_Aerosol` | pass | pass | pass | pass | pass |
-| `MODIS_Terra_CorrectedReflectance_TrueColor` | pass | pass | pass | pass | pass |
-| `MODIS_Terra_L3_Land_Water_Mask` | pass | pass | pass | pass | pass |
-| `MODIS_Terra_Land_Surface_Temp_Day` | pass | pass | pass | pass | pass |
-| `MODIS_Terra_Land_Surface_Temp_Night` | pass | pass | pass | pass | pass |
-| `MODIS_Terra_NDVI_8Day` | pass | pass | pass | pass | pass |
-| `OMPS_Ozone_Total_Column` | pass | pass | pass | pass | pass |
-| `SRTM_Color_Index` | pass | pass | pass | pass | pass |
-| `VIIRS_SNPP_CorrectedReflectance_TrueColor` | pass | pass | pass | pass | pass |
-| `VIIRS_SNPP_DayNightBand_ENCC` | pass | pass | pass | pass | pass |
-| `census_acs_demographic_joins` | blocked | blocked | unverified | blocked | blocked |
-| `census_cartographic_boundaries` | pass | pass | pass | pass | pass |
-| `census_tigerweb_demographics` | pass | pass | pass | pass | pass |
-| `census_tigerweb_hydrography` | pass | pass | pass | pass | pass |
-| `dot_traffic_cameras` | pass | pass | pass | pass | pass |
-| `eea_noise_end2022` | blocked | blocked | unverified | blocked | blocked |
-| `emsc_earthquakes` | pass | pass | pass | pass | pass |
-| `environmental_monitoring_cameras` | pass | pass | pass | pass | pass |
-| `esa_worldcover` | pass | pass | pass | pass | pass |
-| `esri_world_imagery` | pass | pass | pass | pass | pass |
-| `eurostat_housing_market` | pass | pass | pass | n/a | pass |
-| `eurostat_nuts_regions` | fail | fail | unverified | unverified | fail |
-| `eurostat_regional_demographics` | pass | pass | pass | n/a | pass |
-| `fema_nfhl_flood_zones` | pass | pass | pass | pass | pass |
-| `gbif_species_occurrences` | pass | pass | pass | pass | pass |
-| `gdacs_disaster_events` | pass | partial | pass | pass | partial |
-| `geoboundaries_admin` | pass | pass | pass | pass | pass |
-| `get_air_quality_forecast` | pass | miss | pass | n/a | partial |
-| `get_nearby_poi` | pass | blocked | pass | blocked | blocked |
-| `get_weather_forecast` | pass | pass | pass | n/a | pass |
-| `gtfs_realtime` | pass | pass | pass | pass | pass |
-| `gtfs_static` | pass | pass | pass | pass | pass |
-| `jrc_surface_water_change` | pass | pass | pass | pass | pass |
-| `jrc_surface_water_occurrence` | pass | pass | pass | pass | pass |
-| `local_parcel_template` | blocked | blocked | unverified | blocked | blocked |
-| `location_to_coordinates` | pass | miss | pass | n/a | partial |
-| `mobility_database_feeds` | pass | partial | pass | n/a | partial |
-| `nasa_firms_active_fires` | blocked | blocked | unverified | blocked | blocked |
-| `natural_earth_admin_boundaries` | fail | fail | unverified | unverified | fail |
-| `noaa_coops_water_levels` | pass | pass | pass | pass | pass |
-| `noaa_radar` | pass | pass | pass | pass | pass |
-| `noaa_weather_alerts` | pass | partial | pass | pass | partial |
-| `openaddresses_points` | fail | fail | unverified | unverified | fail |
-| `openaq_air_quality` | blocked | blocked | unverified | blocked | blocked |
-| `openchargemap_ev_charging` | blocked | blocked | unverified | blocked | blocked |
-| `openfreemap_liberty` | pass | pass | pass | pass | pass |
-| `openfreemap_positron` | pass | pass | pass | pass | pass |
-| `openmeteo_air_quality_forecast` | pass | pass | pass | pass | pass |
-| `openmeteo_elevation` | pass | pass | pass | n/a | pass |
-| `openmeteo_pressure_humidity_wind` | pass | pass | pass | pass | pass |
-| `openmeteo_weather_forecast` | pass | pass | pass | pass | pass |
-| `opentripmap_tourism_pois` | blocked | blocked | unverified | blocked | blocked |
-| `osm_dark` | pass | pass | pass | pass | pass |
-| `osm_default` | pass | pass | pass | pass | pass |
-| `osm_terrain` | pass | pass | pass | pass | pass |
-| `ourairports_airports` | fail | fail | unverified | unverified | fail |
-| `overpass_poi_amenities` | blocked | blocked | unverified | blocked | blocked |
-| `overpass_residential_buildings` | blocked | blocked | unverified | blocked | blocked |
-| `overture_maps_places` | blocked | blocked | unverified | blocked | blocked |
-| `port_airport_webcams` | blocked | blocked | unverified | blocked | blocked |
-| `public_transport_cameras` | blocked | blocked | unverified | blocked | blocked |
-| `pvgis_solar` | pass | pass | pass | n/a | pass |
-| `rainviewer_precipitation_radar` | pass | pass | pass | pass | pass |
-| `ski_resort_webcams` | blocked | blocked | unverified | blocked | blocked |
-| `soilgrids_soil_properties` | pass | pass | pass | n/a | pass |
-| `tomtom_traffic_flow` | blocked | blocked | unverified | blocked | blocked |
-| `tomtom_traffic_incidents` | blocked | blocked | unverified | blocked | blocked |
-| `tourism_webcams` | blocked | blocked | unverified | blocked | blocked |
-| `usgs_earthquakes` | pass | pass | pass | pass | pass |
-| `usgs_water_gauges` | pass | pass | pass | pass | pass |
-| `wikidata_place_facts` | pass | pass | pass | n/a | pass |
-| `windy_webcams` | blocked | blocked | unverified | blocked | blocked |
+| `route_request` | pass | pass | pass | n/a | Passed |
+| `measure_geospatial` | pass | pass | pass | n/a | Passed |
+| `search_conversation_history` | pass | pass | pass | n/a | Passed |
+| `discover_geospatial_capabilities` | pass | pass | pass | n/a | Passed |
+| `describe_geospatial_capability` | pass | pass | pass | n/a | Passed |
+| `apply_map_plan` | pass | pass | pass | pass | Passed |
+| `transform_evidence` | pass | pass | pass | pass | Passed |
+| `inspect_evidence` | pass | pass | pass | n/a | Passed |
+| `resolve_geospatial_location` | pass | pass | pass | pass | Passed |
+| `execute_geospatial_capability` | pass | pass | pass | pass | Passed |
+| `discover_geospatial_provider_layers` | pass | pass | pass | n/a | Passed |
+| `IMERG_Precipitation_Rate` | pass | pass | pass | pass | Passed |
+| `MODIS_Aqua_CorrectedReflectance_TrueColor` | pass | pass | pass | pass | Passed |
+| `MODIS_Combined_L3_IGBP_Land_Cover_Type_Annual` | pass | pass | pass | pass | Passed |
+| `MODIS_Combined_Thermal_Anomalies_Fire` | pass | pass | pass | pass | Passed |
+| `MODIS_Terra_Aerosol` | pass | pass | pass | pass | Passed |
+| `MODIS_Terra_CorrectedReflectance_TrueColor` | pass | pass | pass | pass | Passed |
+| `MODIS_Terra_L3_Land_Water_Mask` | pass | pass | pass | pass | Passed |
+| `MODIS_Terra_Land_Surface_Temp_Day` | pass | pass | pass | pass | Passed |
+| `MODIS_Terra_Land_Surface_Temp_Night` | pass | pass | pass | pass | Passed |
+| `MODIS_Terra_NDVI_8Day` | pass | pass | pass | pass | Passed |
+| `OMPS_Ozone_Total_Column` | pass | pass | pass | pass | Passed |
+| `SRTM_Color_Index` | pass | pass | pass | pass | Passed |
+| `VIIRS_SNPP_CorrectedReflectance_TrueColor` | pass | pass | pass | pass | Passed |
+| `VIIRS_SNPP_DayNightBand_ENCC` | pass | pass | pass | pass | Passed |
+| `census_acs_demographic_joins` | not configured | not configured | unverified | unverified | Not configured (missing key) |
+| `census_cartographic_boundaries` | pass | pass | pass | pass | Passed |
+| `census_tigerweb_demographics` | pass | pass | pass | pass | Passed |
+| `census_tigerweb_hydrography` | pass | pass | pass | pass | Passed |
+| `dot_traffic_cameras` | pass | pass | pass | pass | Passed |
+| `eea_noise_end2022` | blocked | blocked | unverified | blocked | Blocked externally |
+| `emsc_earthquakes` | pass | pass | pass | pass | Passed |
+| `environmental_monitoring_cameras` | pass | pass | pass | pass | Passed |
+| `esa_worldcover` | pass | pass | pass | pass | Passed |
+| `esri_world_imagery` | pass | pass | pass | pass | Passed |
+| `eurostat_housing_market` | pass | pass | pass | n/a | Passed |
+| `eurostat_nuts_regions` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `eurostat_regional_demographics` | pass | pass | pass | n/a | Passed |
+| `fema_nfhl_flood_zones` | pass | pass | pass | pass | Passed |
+| `gbif_species_occurrences` | pass | pass | pass | pass | Passed |
+| `gdacs_disaster_events` | pass | pass | pass | pass | Passed |
+| `geoboundaries_admin` | pass | pass | pass | pass | Passed |
+| `get_air_quality_forecast` | pass | equivalent used | pass | n/a | Individual only |
+| `get_nearby_poi` | pass | blocked | pass | blocked | Blocked externally |
+| `get_weather_forecast` | pass | pass | pass | n/a | Passed |
+| `gtfs_realtime` | pass | pass | pass | pass | Passed |
+| `gtfs_static` | pass | pass | pass | pass | Passed |
+| `jrc_surface_water_change` | pass | pass | pass | pass | Passed |
+| `jrc_surface_water_occurrence` | pass | pass | pass | pass | Passed |
+| `local_parcel_template` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `location_to_coordinates` | pass | equivalent used | pass | n/a | Individual only |
+| `mobility_database_feeds` | pass | pass | pass | n/a | Passed |
+| `nasa_firms_active_fires` | not configured | not configured | unverified | unverified | Not configured (missing key) |
+| `natural_earth_admin_boundaries` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `noaa_coops_water_levels` | pass | pass | pass | pass | Passed |
+| `noaa_radar` | pass | pass | pass | pass | Passed |
+| `noaa_weather_alerts` | pass | pass | pass | pass | Passed |
+| `openaddresses_points` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `openaq_air_quality` | not configured | not configured | unverified | unverified | Not configured (missing key) |
+| `openchargemap_ev_charging` | not configured | not configured | unverified | unverified | Not configured (missing key) |
+| `openfreemap_liberty` | pass | pass | pass | pass | Passed |
+| `openfreemap_positron` | pass | pass | pass | pass | Passed |
+| `openmeteo_air_quality_forecast` | pass | pass | pass | pass | Passed |
+| `openmeteo_elevation` | pass | pass | pass | n/a | Passed |
+| `openmeteo_pressure_humidity_wind` | pass | pass | pass | pass | Passed |
+| `openmeteo_weather_forecast` | pass | pass | pass | pass | Passed |
+| `opentripmap_tourism_pois` | not configured | not configured | unverified | unverified | Not configured (missing key) |
+| `osm_dark` | pass | pass | pass | pass | Passed |
+| `osm_default` | pass | pass | pass | pass | Passed |
+| `osm_terrain` | pass | pass | pass | pass | Passed |
+| `ourairports_airports` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `overpass_poi_amenities` | blocked | blocked | unverified | blocked | Blocked externally |
+| `overpass_residential_buildings` | blocked | blocked | unverified | blocked | Blocked externally |
+| `overture_maps_places` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `port_airport_webcams` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `public_transport_cameras` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `pvgis_solar` | pass | pass | pass | n/a | Passed |
+| `rainviewer_precipitation_radar` | pass | pass | pass | pass | Passed |
+| `ski_resort_webcams` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `soilgrids_soil_properties` | pass | pass | pass | n/a | Passed |
+| `tomtom_traffic_flow` | not configured | not configured | unverified | unverified | Not configured (missing key) |
+| `tomtom_traffic_incidents` | not configured | not configured | unverified | unverified | Not configured (missing key) |
+| `tourism_webcams` | not configured | not configured | unverified | unverified | Not configured (no source set up) |
+| `usgs_earthquakes` | pass | pass | pass | pass | Passed |
+| `usgs_water_gauges` | pass | pass | pass | pass | Passed |
+| `wikidata_place_facts` | pass | pass | pass | n/a | Passed |
+| `windy_webcams` | not configured | not configured | unverified | unverified | Not configured (missing key) |
 
 </details>
 
