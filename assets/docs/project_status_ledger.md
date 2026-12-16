@@ -1,6 +1,6 @@
 # Project Status Ledger
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## 2026-12-15 · Agent and catalog validation
 
