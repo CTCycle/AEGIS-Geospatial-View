@@ -2654,10 +2654,14 @@ def _ground_marker_request(
         and not route.capability_queries
         and not route.explicit_capability_ids
     )
-    if not coordinate_pin and (
-        _affirmative_terms(user_message)
-        & (_PLACE_SEARCH_DATA_TERMS | _LOCATION_MAP_DATA_TERMS)
-    ) - target_words:
+    if (
+        not coordinate_pin
+        and (
+            _affirmative_terms(user_message)
+            & (_PLACE_SEARCH_DATA_TERMS | _LOCATION_MAP_DATA_TERMS)
+        )
+        - target_words
+    ):
         return route, None
     message_key = normalize_target_key(user_message)
     if not all(
