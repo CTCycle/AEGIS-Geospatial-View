@@ -4895,7 +4895,12 @@ def test_a_route_filter_the_source_ignored_stays_unmet_until_a_transform() -> No
     assert not _evidence_analysis_required(value)
     # A radar overlay alone cannot satisfy a depth filter on visible quakes.
     layer = SimpleNamespace(
-        visible=True, descriptor={"evidence_ref": "quakes", "result_type": "features"}
+        visible=True,
+        descriptor={
+            "evidence_ref": "quakes",
+            "result_type": "features",
+            "variables": ["magnitude", "depth"],
+        },
     )
     value.active_map_session = SimpleNamespace(  # type: ignore[assignment]
         overlay_collection=SimpleNamespace(instances=[layer])
@@ -4905,6 +4910,10 @@ def test_a_route_filter_the_source_ignored_stays_unmet_until_a_transform() -> No
         result("execute_geospatial_capability", {"result_type": "raster"})
     )
     assert _evidence_analysis_required(value)
+    # An option of the added imagery is not a filter on those records.
+    value.goal = value.goal.model_copy(update={"filters": {"basemap": "satellite"}})
+    assert not requested_transform_unmet(value)
+    value.goal = value.goal.model_copy(update={"filters": {"max_depth_km": 30}})
     value.tool_results.append(result("transform_evidence", {"record_count": 3}))
     assert not requested_transform_unmet(value)
     value.tool_results.append(

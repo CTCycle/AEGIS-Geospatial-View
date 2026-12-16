@@ -819,15 +819,21 @@ def requested_transform_unmet(state: AgentRunState) -> bool:
             ):
                 return True
             retrieved_types.add(str(json_object(result.data).get("result_type")))
-    # Adding imagery cannot filter records already shown on the map.
+    # Adding imagery cannot filter records already shown on the map. Only a
+    # filter on one of their variables is about them; the rest, such as a
+    # basemap or layer option, describe the imagery.
     return bool(
         retrieved_types == {"raster"}
-        and route_filters
         and state.active_map_session
         and any(
             layer.visible
             and layer.descriptor.get("evidence_ref") in state.evidence_refs
             and layer.descriptor.get("result_type") == "features"
+            and any(
+                key_names_variable(key, str(variable))
+                for key in route_filters
+                for variable in json_array(layer.descriptor.get("variables"))
+            )
             for layer in state.active_map_session.overlay_collection.instances
         )
     )
