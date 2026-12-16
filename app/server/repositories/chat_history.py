@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from server.common.time import as_utc
 from server.common.typing import is_json_object
 
 from datetime import UTC, datetime
@@ -388,7 +389,9 @@ class ChatHistoryRepository:
             "conversation_id": row.conversation_id,
             "role": row.role,
             "turn_index": row.turn_index,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "created_at": as_utc(row.created_at).isoformat()
+            if row.created_at
+            else None,
             "excerpt": excerpt,
         }
 

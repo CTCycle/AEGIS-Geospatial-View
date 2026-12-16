@@ -1,5 +1,7 @@
 from __future__ import annotations
+from datetime import datetime, timedelta
 from types import SimpleNamespace
+from typing import cast
 import pytest
 import sqlalchemy
 import asyncio
@@ -37,7 +39,7 @@ from server.api.realtime import (
     metrics_router as realtime_metrics_router,
     router as realtime_router,
 )
-from server.contracts.events import RunEventType
+from server.contracts.events import RunEventCreate, RunEventType
 from server.domain.realtime import REALTIME_SUBPROTOCOL, RealtimeServerMessage
 from server.repositories.agent_steering import AgentSteeringRepository
 from server.services.agent_runs.metrics import RealtimeMetrics
@@ -249,6 +251,8 @@ def conversations_api_client() -> TestClient:
     publisher = RunEventPublisher(AgentRunEventRepository(backend))
     app = FastAPI()
     app.include_router(conversations_router, prefix=FASTAPI_API_PREFIX)
+    app.state.conversation_repository = conversation_repository
+    app.state.run_repository = run_repository
     app.state.run_lifecycle_service = RunLifecycleService(
         conversation_repository=conversation_repository,
         run_repository=run_repository,
@@ -297,6 +301,57 @@ def test_create_conversation_returns_persisted_conversation(
     assert snapshot_payload["memory_snapshot"] == {}
     assert snapshot_payload["map_session"] is None
     assert snapshot_payload["active_run"] is None
+
+
+###############################################################################
+def test_persisted_timestamps_are_returned_as_utc(
+    conversations_api_client: TestClient,
+) -> None:
+    state = cast(FastAPI, conversations_api_client.app).state
+    repository = state.conversation_repository
+    history = state.conversation_snapshot_service.history_service.repo
+    events = state.run_lifecycle_service.event_publisher.event_repository
+    older = repository.create_conversation("Older")
+    conversation = repository.create_conversation("Newer")
+    history.append_message(
+        conversation_id=conversation.id, role="user", content="Show Rome"
+    )
+    run = state.run_repository.create_run(conversation.id, "request", "request")
+    stored = events.append_event(
+        RunEventCreate(
+            conversation_id=conversation.id,
+            run_id=run.run_id,
+            run_version=1,
+            type=RunEventType.PROGRESS,
+            payload={"stage": "completed"},
+        )
+    )
+    base = "/api/conversations"
+    detail = f"{base}/{conversation.id}"
+
+    listed = conversations_api_client.get(base, params={"limit": 1}).json()
+    snapshot = conversations_api_client.get(detail).json()
+    run_status = conversations_api_client.get(f"{detail}/runs/{run.run_id}").json()
+    trace = conversations_api_client.get(f"{detail}/runs/{run.run_id}/trace").json()
+    next_page = conversations_api_client.get(
+        base, params={"limit": 1, "cursor": listed["next_cursor"]}
+    ).json()
+
+    summary = listed["conversations"][0]
+    for value in (
+        summary["created_at"],
+        summary["updated_at"],
+        summary["latest_run"]["created_at"],
+        snapshot["messages"][0]["created_at"],
+        run_status["created_at"],
+        trace["events"][0]["timestamp"],
+        stored.model_dump(mode="json")["timestamp"],
+    ):
+        assert datetime.fromisoformat(value).utcoffset() == timedelta(0), value
+    assert {
+        summary["conversation_id"],
+        next_page["conversations"][0]["conversation_id"],
+    } == {conversation.id, older.id}
 
 
 ###############################################################################
