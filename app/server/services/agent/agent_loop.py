@@ -5647,14 +5647,18 @@ class AgentLoop:
             requirements.append("capabilities_discovered")
         elif text_evidence_inspection_only:
             requirements.append("evidence_inspected")
-        temporal_scope_needed = per_target_temporal or bool(
-            route_has_temporal_scope
-            and temporal_scope
-            and (
-                temporal_scope.get("mode") != "none"
-                or temporal_scope.get("start_time_iso") is not None
-                or temporal_scope.get("end_time_iso") is not None
-                or temporal_scope.get("reference_time_iso") is not None
+        # A place's coordinates carry no data a time window could be checked in.
+        temporal_scope_needed = not text_location_resolution_only and (
+            per_target_temporal
+            or bool(
+                route_has_temporal_scope
+                and temporal_scope
+                and (
+                    temporal_scope.get("mode") != "none"
+                    or temporal_scope.get("start_time_iso") is not None
+                    or temporal_scope.get("end_time_iso") is not None
+                    or temporal_scope.get("reference_time_iso") is not None
+                )
             )
         )
         if route.task_mode == "execute" and temporal_scope_needed:

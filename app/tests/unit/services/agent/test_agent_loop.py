@@ -24,6 +24,7 @@ from server.domain.agent.capability_route import (
     AgentGoal,
     AgentPhase,
     AgentRunState,
+    AgentTemporalScope,
     CapabilityRoute,
     CompletionContract,
     RenderObservation,
@@ -1215,6 +1216,8 @@ def test_text_coordinate_resolution_does_not_require_provider_evidence() -> None
         location_mode="target",
         operation="resolve_location",
         target_refs=["Colosseum, Rome"],
+        # A router may label the lookup "current"; no data can satisfy that.
+        temporal_scope=AgentTemporalScope(mode="current"),
     )
 
     AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
