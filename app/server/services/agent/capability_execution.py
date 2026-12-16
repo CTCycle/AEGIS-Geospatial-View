@@ -532,6 +532,18 @@ class CapabilityExecutionService:
         if repository is None:
             return None
         try:
+            # A reference the model invented must not discard fetched data:
+            # link only parents this conversation actually holds.
+            parents = [
+                ref
+                for ref in request.evidence_refs
+                if await asyncio.to_thread(
+                    repository.get_summary,
+                    ref,
+                    conversation_id=context.conversation_id,
+                )
+                is not None
+            ]
             record = await create_evidence_async(
                 repository,
                 conversation_id=context.conversation_id,
@@ -547,12 +559,12 @@ class CapabilityExecutionService:
                     "fetched_at": response.fetched_at.isoformat(),
                     "result_type": response.result_type,
                     "observation_time": response.observation_time,
-                    "parent_evidence_refs": list(request.evidence_refs),
+                    "parent_evidence_refs": parents,
                     # The bound request this evidence answers; the reuse gate
                     # matches later calls against it.
                     "request": request_key(request),
                 },
-                parent_evidence_ids=list(request.evidence_refs),
+                parent_evidence_ids=parents,
             )
             return str(getattr(record, "evidence_id", "")).strip() or None
         except Exception as exc:

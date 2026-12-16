@@ -678,3 +678,44 @@ async def test_a_named_layer_or_an_equivalent_without_the_date_stays_empty() -> 
     unserved, _ = await _run_dated(also_empty, "Show recent true color imagery")
     assert unserved.status == "valid_empty"
     assert unserved.metadata.capability_id == "cap"
+
+
+###############################################################################
+class _StrictEvidence:
+    """Rejects unknown parents, as the real repository does."""
+
+    def __init__(self) -> None:
+        self.parents: list[str] | None = None
+
+    # -------------------------------------------------------------------------
+    def get_summary(self, evidence_id: str, **_: Any) -> object | None:
+        return object() if evidence_id == "evidence_known" else None
+
+    # -------------------------------------------------------------------------
+    def create(self, **kwargs: Any) -> Any:
+        parents = kwargs["parent_evidence_ids"]
+        if any(ref != "evidence_known" for ref in parents):
+            raise ValueError("Parent evidence references must belong here.")
+        self.parents = parents
+        return type("Record", (), {"evidence_id": "evidence_new"})()
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_an_invented_evidence_ref_does_not_discard_fetched_data() -> None:
+    providers = _Providers({"primary": _ok("primary")})
+    service = _service(providers, fallback_ids=[])
+    store = _StrictEvidence()
+    service.evidence_repository = store  # type: ignore[assignment]
+
+    result = await service.execute_capability(
+        ExecuteCapabilityInput(
+            capability_id="cap",
+            evidence_refs=["resolved_oslo", "evidence_known"],
+        ),
+        ToolExecutionContext(conversation_id="c"),
+    )
+
+    assert result.status == "success"
+    assert result.evidence_refs == ["evidence_new"]
+    assert store.parents == ["evidence_known"]
