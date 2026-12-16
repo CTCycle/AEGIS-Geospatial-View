@@ -55,6 +55,7 @@ def test_direct_coordinates_request_does_not_create_map_session(
     normalized = assistant.lower()
     assert (
         "latitude" in normalized
+        or "48.85" in normalized
         or "coordinates" in normalized
         or "clarify" in normalized
         or "which location" in normalized

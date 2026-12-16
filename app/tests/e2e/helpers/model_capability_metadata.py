@@ -3,10 +3,19 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from playwright.sync_api import Page
+from playwright.sync_api import APIResponse, Page
 
 DEFAULT_LANE_PROVIDER = "opencode-go"
 DEFAULT_LANE_MODEL = "deepseek-v4.1-flash"
+
+
+###############################################################################
+def _json_object(response: APIResponse) -> dict[str, Any]:
+    try:
+        body = response.json()
+    except TypeError, ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
 
 
 ###############################################################################
@@ -18,19 +27,15 @@ def selected_model_tool_support_metadata(
     settings_response = page.request.get(
         f"{base_url}/api/chat/settings", timeout=10_000
     )
-    catalog_response = page.request.get(f"{base_url}/api/chat/models", timeout=10_000)
-    try:
-        settings = settings_response.json()
-    except TypeError, ValueError:
-        settings = {}
-    try:
-        catalog = catalog_response.json()
-    except TypeError, ValueError:
-        catalog = {}
-
-    settings = settings if isinstance(settings, dict) else {}
-    catalog = catalog if isinstance(catalog, dict) else {}
+    settings = _json_object(settings_response)
     provider = settings.get("agent_model_provider")
+    # Gateway providers list their models only when the provider is named.
+    catalog_response = page.request.get(
+        f"{base_url}/api/chat/models",
+        params={"provider": provider} if isinstance(provider, str) else None,
+        timeout=30_000,
+    )
+    catalog = _json_object(catalog_response)
     model_name = settings.get("agent_model_name")
     models = [
         model

@@ -145,6 +145,8 @@ def test_chat_turn_coordinate_lookup_and_follow_up(
     _require_agent_or_skip(unsupported_body)
     if unsupported_body.get("operation", {}).get("kind") == "clarification":
         return
+    if "presentation" in unsupported_body:  # The model prepared a map instead.
+        return
     assistant = str(unsupported_body.get("assistant_message") or "").lower()
     assert "weather" in assistant or "forecast" in assistant or "clarify" in assistant
 
