@@ -68,8 +68,8 @@ diagnostics. Hosted status belongs to the original commit.
   Geodata showed 94 entries and returned 15 NASA layers with the Layers filter.
   A 390 px viewport shows the desktop-only gate. Keyboard and browser
   accessibility checks are representative, with assistive technology still
-  unverified. Screenshots, trace and browser XML are under the ignored
-  `assets/QA/pre-release-20261207-84523a3b/` evidence folder.
+  unverified. Screenshots, traces and browser XML from that run were local
+  scratch and are not retained.
 
 ### Release gates still open
 
