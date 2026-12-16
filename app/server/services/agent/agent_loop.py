@@ -116,11 +116,13 @@ from server.services.agent.completion import (
     imagery_only_note,
     key_names_variable,
     layer_edit_count,
+    lost_route_targets,
     map_layer_counts,
     needs_numeric_values,
     prior_evidence_numbers,
     requested_transform_unmet,
     served_source_labels,
+    uncovered_route_targets,
     unmarked_route_targets,
 )
 from server.services.agent.policy_engine import (
@@ -171,6 +173,10 @@ _PROVIDER_FAILURE_TYPES = frozenset(
 
 # Transient source failures that earn one retry before the target is failed.
 _TRANSIENT_FAILURE_TYPES = frozenset({"timeout", "rate_limit"})
+# Failures of the source itself, which no rewording of the call would fix.
+_SOURCE_FAILURE_TYPES = frozenset(
+    {"provider_unavailable", "provider_malformed_response", "authentication"}
+)
 
 # Tools whose successful results are evidence worth listing in a fallback.
 _EVIDENCE_TOOLS = frozenset(
@@ -4523,6 +4529,16 @@ class AgentLoop:
                 )
             ):
                 capability_id = result.metadata.capability_id
+                if (
+                    target
+                    and target not in state.unavailable_targets
+                    and result.error is not None
+                    and (
+                        transient_exhausted
+                        or result.error.error_type in _SOURCE_FAILURE_TYPES
+                    )
+                ):
+                    state.unavailable_targets.append(target)
                 if capability_id and capability_id not in state.excluded_capability_ids:
                     state.excluded_capability_ids.append(capability_id)
                 # Re-open the discovery boundary after a provider/capability
@@ -5182,6 +5198,10 @@ class AgentLoop:
         ):
             return []
         pending = set(self._pending_native_requirements(state))
+        lost = lost_route_targets(state)
+        if lost and lost == uncovered_route_targets(state):
+            # Nothing can still supply the missing places: map what was retrieved.
+            pending.discard("required_data_retrieved")
         if not pending or not pending <= {"map_candidate_prepared", "render_verified"}:
             return []
         layers = self._recoverable_evidence_layers(state, route)

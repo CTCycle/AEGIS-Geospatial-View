@@ -53,6 +53,7 @@ from server.domain.agent.tool_result import (
 from server.services.agent.capability_execution import _provider_params
 from server.services.agent.completion import layer_edit_count, presentation_contract
 from server.services.agent.completion import (
+    uncovered_route_targets,
     CompletionEvaluator,
     ledger_outcomes,
     requested_transform_unmet,
@@ -1040,6 +1041,104 @@ async def test_retrieved_data_is_mapped_when_the_model_map_plan_is_invalid() -> 
         item.capability_id == "usgs_earthquakes"
         for item in state.prepared_map_session.overlay_collection.instances
     )
+
+
+###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize("plans_the_map", [True, False])
+async def test_a_target_whose_source_failed_does_not_block_the_other_map(
+    plans_the_map: bool,
+) -> None:
+    class OneSourceDown(DiscoveryProvider):
+        async def fetch(self, provider: str, request: Any) -> ProviderResponse:
+            if provider != "usgs":
+                raise ProviderUnavailableError("unavailable")
+            return await super().fetch(provider, request)
+
+    def execute(call_id: str, capability_id: str, place: str) -> LLMResult:
+        return _call(
+            call_id,
+            "execute_geospatial_capability",
+            {"capability_id": capability_id, "location_ref": place},
+        )
+
+    model = _ScriptedProvider(
+        [
+            _call(
+                "route",
+                "route_request",
+                {
+                    "primary_domain": "data_retrieval",
+                    "task_mode": "execute",
+                    "presentation": "map",
+                    "location_mode": "target",
+                    "target_refs": ["Europe", "Asia"],
+                    "capability_queries": ["earthquake"],
+                    "operation": "show",
+                    "temporal_scope": {"mode": "current", "granularity": "week"},
+                },
+            ),
+            _call(
+                "europe",
+                "resolve_geospatial_location",
+                {"query": "Europe", "target_id": "Europe"},
+            ),
+            _call(
+                "asia",
+                "resolve_geospatial_location",
+                {"query": "Asia", "target_id": "Asia"},
+            ),
+            execute("found", "usgs_earthquakes", "europe"),
+            execute("lost", "emsc_earthquakes", "asia"),
+        ]
+        + (
+            [
+                _call(
+                    "map",
+                    "apply_map_plan",
+                    {
+                        "actions": [
+                            {
+                                "action": "add_evidence_layer",
+                                "capability_id": "usgs_earthquakes",
+                                "evidence_ref": "evidence-1",
+                            },
+                            {
+                                "action": "set_viewport",
+                                "strategy": "fit_evidence",
+                                "evidence_refs": ["evidence-1"],
+                            },
+                        ],
+                    },
+                )
+            ]
+            if plans_the_map
+            # The model gives up in text instead of planning the map.
+            else [LLMResult(content="No data source can supply it.")] * 4
+        )
+    )
+    state = AgentRunState(
+        request_id="lost-target",
+        conversation_id="lost-target",
+        phase=AgentPhase.RECEIVE_REQUEST,
+        user_message="Map this week's earthquakes in Europe and in Asia.",
+        context_hydrated=True,
+    )
+
+    result = await make_loop(model, OneSourceDown()).run(
+        AgentLoopRequest(
+            provider="scripted",
+            model="scripted",
+            state=state,
+            budget=AgentExecutionBudget(total_seconds=15, hard_max_seconds=15),
+        )
+    )
+
+    calls = [(r.call_id, r.status, r.error) for r in result.tool_results]
+    assert result.stopped_reason == "awaiting_render", calls
+    assert state.unavailable_targets == ["asia"]
+    assert uncovered_route_targets(state) == ["Asia"]
+    assert state.prepared_map_session is not None
 
 
 # --- test_discovery_contracts.py ---

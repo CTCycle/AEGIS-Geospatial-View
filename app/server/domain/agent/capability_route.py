@@ -1113,6 +1113,9 @@ class AgentRunState(BaseModel):
     failed_data_targets: dict[str, str] = Field(
         default_factory=lambda: dict[str, str]()
     )
+    # Targets for which a source itself failed for good: a map may go ahead
+    # without them, though their data stays reported as missing.
+    unavailable_targets: list[str] = Field(default_factory=lambda: list[str]())
     route_corrections: int = Field(default=0, ge=0)
     # At most one revision per run: old route, new route and the evidence that
     # showed the first interpretation could not be executed.

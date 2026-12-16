@@ -461,9 +461,13 @@ class CompletionEvaluator:
             if per_target:
                 # Each requested place needs its own in-scope evidence; one
                 # matching place must not vouch for the others.
+                # A place whose source failed has no evidence to scope; it
+                # still counts as missing data below.
+                lost = [] if field == "data_valid" else lost_route_targets(state)
                 return all(
                     _target_has_scoped_evidence(state, target, eligible, field)
                     for target in data_targets
+                    if target not in lost
                 )
             matched = {
                 result.metadata.capability_id
@@ -971,6 +975,20 @@ def uncovered_route_targets(state: AgentRunState) -> list[str]:
     ):
         return []
     return _uncovered_targets(state, targets)
+
+
+###############################################################################
+def lost_route_targets(state: AgentRunState) -> list[str]:
+    """Uncovered targets whose source failed, so they cannot hold up the map."""
+
+    return [
+        target
+        for target in uncovered_route_targets(state)
+        if any(
+            location_ref_matches(target, name, name)
+            for name in state.unavailable_targets
+        )
+    ]
 
 
 ###############################################################################
@@ -1978,7 +1996,7 @@ def build_completion_summary(
                 and target is not None
                 and any(
                     location_ref_matches(target, name, name)
-                    for name in state.failed_data_targets
+                    for name in [*state.failed_data_targets, *lost_route_targets(state)]
                 )
             ):
                 status = "failed"
@@ -2307,6 +2325,7 @@ __all__ = [
     "needs_numeric_values",
     "requested_transform_unmet",
     "follow_up_location_keys",
+    "lost_route_targets",
     "uncovered_map_targets",
     "uncovered_data_obligations",
     "uncovered_route_targets",

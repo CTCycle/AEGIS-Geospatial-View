@@ -46,6 +46,7 @@ from server.services.agent.completion import (
     requirement_for_location,
     uncovered_map_targets,
     uncovered_route_targets,
+    lost_route_targets,
 )
 from server.services.agent.map_plan_service import MapPlanService
 from server.services.agent.tool_definitions import (
@@ -1144,20 +1145,22 @@ def _map_plan_semantic_validator(
             "set_viewport does not mark them."
         )
     contract = state.completion_contract
-    if (
-        contract is not None
-        and contract.evidence_required
-        and uncovered_route_targets(state)
-    ):
+    lost = lost_route_targets(state)
+    pending = [item for item in uncovered_route_targets(state) if item not in lost]
+    if contract is not None and contract.evidence_required and pending:
         errors.append(
             "Retrieve data with execute_geospatial_capability for every requested target "
             "before preparing the map. Targets still missing data: "
-            + ", ".join(uncovered_route_targets(state))
+            + ", ".join(pending)
             + ". Earlier evidence for a target counts once it is confirmed for "
             "that target; otherwise execute the capability for it."
         )
     if contract is not None and contract.evidence_required and evidence_actions:
-        missing = uncovered_map_targets(state, _plan_layer_refs(request, state))
+        missing = [
+            item
+            for item in uncovered_map_targets(state, _plan_layer_refs(request, state))
+            if item not in lost
+        ]
         if missing:
             errors.append(
                 "The map must show a layer for every compared target. Missing: "
