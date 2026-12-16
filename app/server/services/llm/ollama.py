@@ -48,11 +48,15 @@ class _OllamaLibraryParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self._active_model: str | None = None
+        self._in_description = False
         self._chunks: list[str] = []
         self.entries: dict[str, str] = {}
 
     # -------------------------------------------------------------------------
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "p":
+            self._in_description = self._active_model is not None
+            return
         if tag != "a":
             return
         attr_map = {key: value for key, value in attrs}
@@ -67,7 +71,7 @@ class _OllamaLibraryParser(HTMLParser):
 
     # -------------------------------------------------------------------------
     def handle_data(self, data: str) -> None:
-        if self._active_model is None:
+        if not self._in_description:
             return
         text = data.strip()
         if text:
@@ -75,16 +79,15 @@ class _OllamaLibraryParser(HTMLParser):
 
     # -------------------------------------------------------------------------
     def handle_endtag(self, tag: str) -> None:
-        if tag != "a" or self._active_model is None:
+        # The first paragraph of a card is its description; tags and counts follow it.
+        if tag not in {"a", "p"} or self._active_model is None:
             return
-        merged = " ".join(self._chunks).strip()
-        normalized = " ".join(merged.split())
-        if normalized.lower().startswith(self._active_model.lower()):
-            normalized = normalized[len(self._active_model) :].strip(" -:•")
+        normalized = " ".join(" ".join(self._chunks).split())
         self.entries[self._active_model] = (
             normalized or f"Ollama library model {self._active_model}"
         )
         self._active_model = None
+        self._in_description = False
         self._chunks = []
 
 
@@ -453,7 +456,7 @@ class OllamaProvider(LLMProvider):
     # -------------------------------------------------------------------------
     def list_library_models(self) -> list[ModelDescriptor]:
         try:
-            html = self._get_text("https://registry.ollama.ai/library")
+            html = self._get_text("https://ollama.com/library")
             parser = _OllamaLibraryParser()
             parser.feed(html)
         except Exception as exc:

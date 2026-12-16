@@ -428,3 +428,29 @@ def test_winerror_10013_is_safe_and_not_retryable() -> None:
         _PermissionDenied("provider secret should never be retained"),
         "Provider request failed.",
     )
+
+
+###############################################################################
+def test_library_listing_keeps_only_each_card_description(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requested: list[str] = []
+    page = """
+    <ul><li><a href="/library/llama3.1">
+      <h2><span>llama3.1</span></h2><p>A model from Meta.</p>
+      <div><span>tools</span><span>8b</span><p>1M Pulls</p></div>
+    </a></li></ul>
+    """
+
+    def fake_get_text(_self: OllamaProvider, url: str) -> str:
+        requested.append(url)
+        return page
+
+    monkeypatch.setattr(OllamaProvider, "_get_text", fake_get_text)
+
+    models = OllamaProvider(base_url="http://localhost:11434").list_library_models()
+
+    assert requested == ["https://ollama.com/library"]
+    assert [(model.name, model.description) for model in models] == [
+        ("llama3.1", "A model from Meta.")
+    ]
