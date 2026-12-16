@@ -39,6 +39,7 @@ def test_native_context_projection_carries_canonical_state_and_observations() ->
     assert "CANONICAL_NATIVE_CONTEXT" in context
     assert "Exclude motorways." in context
     assert "inspect_evidence" in context
+    assert '"current_time_utc":"' in context
     assert messages[-1] == {"role": "user", "content": "Show rainfall around Lugano."}
 
 

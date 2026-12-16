@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import json
 from typing import Any, cast
 
@@ -131,6 +132,9 @@ def build_native_context_messages(
     """Build the bounded model-visible projection from canonical run state."""
 
     state_view = {
+        # Without it the model invents the dates of "today" or "the last 30 days"
+        # whenever the route declared no window.
+        "current_time_utc": datetime.now(UTC).isoformat(timespec="minutes"),
         "active_directives": active_directives,
         "task_state": task_state,
         "map_memory": map_memory,
