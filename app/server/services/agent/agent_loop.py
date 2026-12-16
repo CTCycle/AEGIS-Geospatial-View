@@ -2305,8 +2305,7 @@ class AgentLoop:
         )
 
     # -------------------------------------------------------------------------
-    @staticmethod
-    def _evidence_summary(state: AgentRunState) -> str:
+    def _evidence_summary(self, state: AgentRunState) -> str:
         """List what the run established when no model synthesis is available."""
 
         lines = [
@@ -2316,7 +2315,7 @@ class AgentLoop:
                 if result.metadata.provider_id
                 else ""
             )
-            + (AgentLoop._forecast_values(result) or AgentLoop._record_values(result))
+            + (self._forecast_values(result) or self._record_values(result))
             for result in state.tool_results
             if result.status in {"success", "partial", "valid_empty"}
             and result.tool_name in _EVIDENCE_TOOLS
@@ -2325,9 +2324,39 @@ class AgentLoop:
                 needs_numeric_values(state) and result.metadata.result_type == "raster"
             )
         ]
-        if not lines:
-            return ""
-        return "Results gathered so far:\n" + "\n".join(lines[-8:])
+        sections = (
+            ("Results gathered so far:", lines[-8:]),
+            ("Sources that match but cannot be used:", self._blocked_sources(state)),
+        )
+        return "\n\n".join(
+            "\n".join((title, *entries)) for title, entries in sections if entries
+        )
+
+    # -------------------------------------------------------------------------
+    def _blocked_sources(self, state: AgentRunState) -> list[str]:
+        """Name the gated sources discovery found when no data was retrieved."""
+
+        if any(
+            result.tool_name == "execute_geospatial_capability"
+            and result.status in {"success", "partial"}
+            for result in state.tool_results
+        ):
+            return []
+        registry = self.capability_router.capability_registry
+        blocked: dict[str, str] = {}
+        for result in state.tool_results:
+            if result.tool_name != "discover_geospatial_capabilities":
+                continue
+            diagnostics = json_object(json_object(result.data).get("diagnostics"))
+            for item in json_array(diagnostics.get("unavailable")):
+                entry = json_object(item)
+                identifier = str(entry.get("capability_id") or "")
+                capability = registry.get_capability(identifier) or {}
+                reason = str(entry.get("reason") or "").rstrip(".")
+                blocked[identifier] = (
+                    f"- {capability.get('name') or identifier}: {reason}."
+                )
+        return list(blocked.values())
 
     # -------------------------------------------------------------------------
     async def _emit_finalization_trace(

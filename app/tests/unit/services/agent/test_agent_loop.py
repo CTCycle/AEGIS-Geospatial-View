@@ -210,6 +210,8 @@ class FakeCapabilityRegistry:
     def get_capability(self, capability_id: str) -> dict[str, object] | None:
         if capability_id == "places:hospitals":
             return {"id": capability_id, "provider": "overpass"}
+        if capability_id == "tomtom_traffic_flow":
+            return {"id": capability_id, "name": "TomTom Traffic Flow"}
         return None
 
     # -------------------------------------------------------------------------
@@ -2614,6 +2616,41 @@ async def test_completed_request_lists_gathered_evidence_when_synthesis_fails() 
     assert answer.startswith("Results gathered so far:")
     assert "Rome, Italy: 27.3 °C" in answer
     assert "(source: open_meteo)" in answer
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_fallback_answer_names_sources_that_need_a_credential() -> None:
+    provider = FakeProvider([])
+    request = _exhausted_weather_request(provider)
+    discovery = request.state.tool_results[0].model_copy(
+        update={
+            "call_id": "call-discovery",
+            "tool_name": "discover_geospatial_capabilities",
+            "status": "valid_empty",
+            "summary": "Matching but unavailable.",
+            "data": {
+                "diagnostics": {
+                    "unavailable": [
+                        {
+                            "capability_id": "tomtom_traffic_flow",
+                            "reason": "Configure provider credentials in Settings.",
+                        }
+                    ]
+                }
+            },
+        }
+    )
+    request.state.tool_results[:] = [discovery]
+
+    answer = await _loop(provider)._finalize_completed_request(  # pyright: ignore[reportPrivateUsage]
+        request,
+        provider,
+        [],
+    )
+
+    assert "TomTom Traffic Flow: Configure provider credentials in Settings." in answer
+    assert "tomtom_traffic_flow" not in answer
 
 
 ###############################################################################
