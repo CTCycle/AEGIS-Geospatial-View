@@ -427,7 +427,11 @@ def test_selected_model_tool_support_uses_metadata_without_inference(
     assert evidence["supports_tools"] is supports_tools
     assert request.get.call_args_list == [
         call("http://127.0.0.1:8000/api/chat/settings", timeout=10_000),
-        call("http://127.0.0.1:8000/api/chat/models", timeout=10_000),
+        call(
+            "http://127.0.0.1:8000/api/chat/models",
+            params={"provider": "opencode-go"},
+            timeout=30_000,
+        ),
     ]
     request.post.assert_not_called()
 
