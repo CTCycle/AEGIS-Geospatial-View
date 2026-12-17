@@ -201,7 +201,7 @@ def test_openapi_declares_stable_response_models(monkeypatch) -> None:
         )
         == "#/components/schemas/GeospatialCatalogResponse"
     )
-    assert schema["info"]["version"] == "1.1.0"
+    assert schema["info"]["version"] == "1.1.1"
 
 
 ###############################################################################

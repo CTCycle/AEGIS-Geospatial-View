@@ -1,7 +1,7 @@
 {
   "name": "aegis-client",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "scripts": {
     "prebuild": "node scripts/frontend-state.cjs invalidate-build",
     "start": "ng serve --proxy-config proxy.conf.cjs",

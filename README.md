@@ -31,7 +31,7 @@
 
 AEGIS is a local, single-user geospatial workspace. You describe a place or a dataset in chat; an LLM agent picks tools from a catalog of public data sources, fetches the data, and returns an answer together with a map you can inspect. The screenshot above is a real session: a current-weather request for Turin, answered with the model-based reading and its source and time window.
 
-**Status: 1.1.0, source release.** There is no installer or hosted service. AEGIS runs on Windows and needs an LLM (hosted or local) and internet access to the public data providers. The sections below say what has been validated and what has not.
+**Status: 1.1.1, source release.** There is no installer or hosted service. AEGIS runs on Windows and needs an LLM (hosted or local) and internet access to the public data providers. The sections below say what has been validated and what has not.
 
 ## Search
 
@@ -60,11 +60,10 @@ With a vision-capable model you can also attach a photo and ask for location clu
 
 AEGIS is explicit about failure instead of inventing a result. When a source needs a credential you have not configured (for example EV charging stations via Open Charge Map), it says so and draws no map.
 
-Known limits at 1.1.0:
+Known limits at 1.1.1:
 
 - **Models.** Release checks ran on OpenCode Go (`deepseek-v4.1-flash`). Local Ollama models vary widely, and a small one can contradict the map it just drew. The agent requires native tool calling and structured output.
 - **Reliability.** Results depend on public providers that rate-limit, time out, or return errors (Overpass, EEA, FEMA relay and some raster tiles are the least reliable). Agent runs are not deterministic: the same prompt can succeed on one attempt and need a retry or a rephrase on another.
-- **Combined requests.** In 1.1.0, when one of two requested datasets cannot be retrieved for a place, the answer reports what it has and the map is not updated. Fixed after 1.1.0 (see the [changelog](CHANGELOG.md)).
 - **Coverage.** Some catalog entries need credentials (Open Charge Map, OpenAQ, TomTom, NASA FIRMS and others); those were not exercised against live data. Antimeridian handling is provider-dependent, and multi-layer comparisons are only made when units and time windows are verifiably comparable.
 - **Platform.** Windows only; no Docker, Linux or macOS launcher. Narrow viewports below about 1024 px are not a supported layout.
 
