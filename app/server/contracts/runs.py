@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from server.contracts.events import UtcDatetime
 from server.contracts.geospatial import ClientMapView, MapSession
 from server.domain.agent.conversation import ConversationState
 from server.domain.agent.capability_route import AgentTaskState
@@ -51,7 +51,7 @@ class ConversationMessageSnapshot(BaseModel):
 
     role: Literal["user", "assistant", "system", "tool"]
     content: str
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 ###############################################################################
@@ -83,10 +83,10 @@ class ConversationRunSummary(BaseModel):
     aggregated_request: str
     state: AgentRunState
     request_timezone: str | None = None
-    created_at: datetime | None = None
-    started_at: datetime | None = None
-    completed_at: datetime | None = None
-    cancel_requested_at: datetime | None = None
+    created_at: UtcDatetime | None = None
+    started_at: UtcDatetime | None = None
+    completed_at: UtcDatetime | None = None
+    cancel_requested_at: UtcDatetime | None = None
     error_code: str | None = None
     error_message: str | None = None
     presentation_status: Literal[
@@ -108,8 +108,8 @@ class ConversationSummary(BaseModel):
     context_revision: int = Field(..., ge=0)
     message_count: int = Field(default=0, ge=0)
     last_message_preview: str | None = None
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
+    created_at: UtcDatetime | None = None
+    updated_at: UtcDatetime | None = None
     active_run: ActiveConversationRunSnapshot | None = None
     latest_run: ConversationRunSummary | None = None
 
@@ -140,7 +140,7 @@ class RunTraceEntry(BaseModel):
     run_version: int = Field(..., ge=1)
     type: str
     visibility: Literal["user", "internal"]
-    timestamp: datetime
+    timestamp: UtcDatetime
     kind: str
     task_id: str | None = None
     tool_name: str | None = None
@@ -244,11 +244,11 @@ class AgentRunSnapshot(BaseModel):
     aggregated_request: str
     active_run_version: int
     state: AgentRunState
-    created_at: datetime
+    created_at: UtcDatetime
     request_timezone: str | None = None
-    started_at: datetime | None = None
-    completed_at: datetime | None = None
-    cancel_requested_at: datetime | None = None
+    started_at: UtcDatetime | None = None
+    completed_at: UtcDatetime | None = None
+    cancel_requested_at: UtcDatetime | None = None
     error_code: str | None = None
     error_message: str | None = None
     presentation_status: Literal[
@@ -267,4 +267,4 @@ class AgentRunCancelResponse(BaseModel):
     conversation_id: str
     run_id: str
     state: AgentRunState
-    cancel_requested_at: datetime | None = None
+    cancel_requested_at: UtcDatetime | None = None

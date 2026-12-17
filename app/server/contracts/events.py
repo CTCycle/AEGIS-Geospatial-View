@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from server.common.time import utc_now
+from server.common.time import as_utc, utc_now
+
+# Response timestamps carry an offset; a naive one is read as local time by clients.
+UtcDatetime = Annotated[datetime, AfterValidator(as_utc)]
 
 
 ###############################################################################
@@ -76,7 +79,7 @@ class RunEvent(BaseModel):
     run_id: str
     run_version: int
     type: RunEventType
-    timestamp: datetime
+    timestamp: UtcDatetime
     visibility: RunEventVisibility
     payload: dict[str, Any] = Field(default_factory=lambda: dict[str, Any]())
 

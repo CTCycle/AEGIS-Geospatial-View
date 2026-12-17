@@ -17,6 +17,13 @@ def utc_now_naive() -> datetime:
 
 
 ###############################################################################
+def as_utc(value: datetime) -> datetime:
+    """Restore the UTC marker SQLite drops from the timestamps it stores."""
+
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+###############################################################################
 def parse_retry_after(raw: str | None) -> float | None:
     """Seconds to wait from a Retry-After value: delta-seconds or HTTP-date."""
 
