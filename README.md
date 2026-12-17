@@ -64,7 +64,7 @@ Known limits at 1.1.1:
 
 - **Models.** Release checks ran on OpenCode Go (`deepseek-v4.1-flash`). Local Ollama models vary widely, and a small one can contradict the map it just drew. The agent requires native tool calling and structured output.
 - **Reliability.** Results depend on public providers that rate-limit, time out, or return errors (Overpass, EEA, FEMA relay and some raster tiles are the least reliable). Agent runs are not deterministic: the same prompt can succeed on one attempt and need a retry or a rephrase on another.
-- **Coverage.** Some catalog entries need credentials (Open Charge Map, OpenAQ, TomTom, NASA FIRMS and others); those were not exercised against live data. Antimeridian handling is provider-dependent, and multi-layer comparisons are only made when units and time windows are verifiably comparable.
+- **Coverage.** Some catalog entries need credentials (Open Charge Map, OpenAQ, TomTom, NASA FIRMS and others); those were not exercised against live data. Sources with restricted reuse terms are off unless you opt in with `AEGIS_ALLOW_RESTRICTED_SOURCES=true`; without them, elevation is shown as imagery with no height in metres. Antimeridian handling is provider-dependent, and multi-layer comparisons are only made when units and time windows are verifiably comparable.
 - **Platform.** Windows only; no Docker, Linux or macOS launcher. Narrow viewports below about 1024 px are not a supported layout.
 
 The [project status ledger](assets/docs/project_status_ledger.md) records what was checked for this release.

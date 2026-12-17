@@ -1,6 +1,33 @@
 # Project Status Ledger
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
+
+## 2026-12-17 · Release 1.1.1 validation
+
+Source release with fixes only. Live checks used a copy of an existing database, OpenCode Go / DeepSeek V4.1 Flash and installed Chrome, on Windows.
+
+| Check | Result |
+|---|---|
+| Ruff, format, Pyright, OpenAPI parity, Alembic upgrade and check, strict catalog audit | Passed |
+| Backend unit suite | 1,879 passed |
+| Client state tests, production build, Karma | 19/19, built, 358/358 |
+| Browser end-to-end suite through `run_tests.bat` | 63 passed, 3 failed, 21 skipped; see below |
+| Live evaluation, 38 scenarios | 30 passed, 8 failed, 0 false successes; see below |
+| "Find restaurants around Zurich and show the weather there", 5 runs | 5 passed: weather mapped, missing restaurants named while Overpass was down |
+| "Show me weather" | Asks which place to use; it crashed before |
+| Paging over existing history | 1,601 conversations at three page sizes and 594 runs, each listed once |
+| History panel | Local time, no console errors |
+| Ollama `qwen3.5:2b`, 3 scenarios | 2 passed; the first request timed out while the model loaded |
+
+**Defects found and fixed.** A route could name its domain "mixed", which hid the data tools; routes now name each kind of work. A data request with no place crashed the run. The final answer could blame lookups that never ran. Paging over the API never ended when timestamps were stored in different formats. `run_tests.bat` could test against the user's own data; it now starts its own backend on disposable data and refuses a port already in use. The live-turn test helper skipped on any run error, which hid the crash; it now skips only on model setup or provider failures.
+
+**End-to-end failures.** EEA answered HTTP 503. The two visual comparisons differ from their baselines by the same pixel counts as in 1.1.0; baselines are unchanged. The suite ran before the missing-place fix; the affected chat and ambiguity files were rerun after it with 9 passed, 2 skipped.
+
+**Live evaluation failures.** Overpass was down (hospitals, transit). Three broad "today / this week" prompts expect three data calls and used one or two; a fourth (global heat) hit the Open-Meteo rate limit and said so. The population prompt was answered from the inventory with no data call. "Current weather in Rome" was answered correctly in text without a map; the code before this release behaves the same (a map in 1 of 8 runs on each).
+
+**Not checked.** Key-gated providers, a memory soak, and provider authentication and rate-limit paths.
+
+**Open items.** A steering message waits for the in-flight model call. Weather validity time can be misreported. A 2B local model can drop the place named. The default Nominatim user agent carries a placeholder contact. The launcher's Node-version-mismatch replacement has not been exercised. Numeric elevation needs `AEGIS_ALLOW_RESTRICTED_SOURCES=true`; without it the agent has only relief imagery and says so.
 
 ## 2026-12-16 · Partial map for combined requests (after 1.1.0)
 
@@ -35,8 +62,6 @@ Source release. Checks ran on Windows with the repository's own virtual environm
 **Live evaluation failures.** Overpass was down (hospitals, transit, and both combined requests, where the server withheld the partial map and the answer said so). The population scenario was the defect above; it still counts as failed because an inventory answer fetches no data. Three broad "today / this week" prompts expect at least three data calls and the area scan now uses one; a fourth (rain) asked for imagery not yet published and said so.
 
 **Not checked.** Local Ollama models, key-gated providers, a memory soak, and provider authentication and rate-limit paths.
-
-**Open items from earlier browser audits, not re-verified.** Failure answers can distort the reason; weather validity time can be misreported; autosave can persist a minimum latitude above the maximum; embedding models are selectable as the agent model; a steering message waits for the in-flight model call; a 2B local model can drop the place named. `run_tests.bat` takes ports from `settings/.env` and reuses a running app, so tests can reach the user's own database. The default Nominatim user agent carries a placeholder contact. The launcher's Node-version-mismatch replacement has not been exercised.
 
 ## 2026-12-15 · Agent and catalog validation
 
