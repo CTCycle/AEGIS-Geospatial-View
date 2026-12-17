@@ -19,6 +19,7 @@ from server.services.agent.capability_execution import (
 from server.services.agent.tool_definitions import ExecuteCapabilityInput
 from server.services.geospatial.providers.base import (
     ProviderInvalidQueryError,
+    ProviderLocationRequiredError,
     ProviderTimeoutError,
 )
 from typing import Any, cast
@@ -684,6 +685,12 @@ async def test_provider_statuses_are_normalized(
             ProviderInvalidQueryError("invalid"),
             "semantic_validation",
             "correct_arguments",
+        ),
+        # "Show me weather" names no place: only the user can supply it.
+        (
+            ProviderLocationRequiredError("no point"),
+            "semantic_validation",
+            "request_user_input",
         ),
     ],
 )

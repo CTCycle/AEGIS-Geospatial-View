@@ -11,6 +11,7 @@ import asyncio
 from server.services.geospatial.providers.base import (
     ProviderAuthError,
     ProviderInvalidQueryError,
+    ProviderLocationRequiredError,
     ProviderTimeoutError,
     ProviderMalformedPayloadError,
     ProviderRequest,
@@ -36,6 +37,7 @@ from server.services.geospatial.providers.esa import ESAProvider
 from server.services.geospatial.providers.eurostat import EurostatProvider
 from server.services.geospatial.manifest_loader import GeospatialManifestLoader
 from server.services.geospatial.provider_registry import ProviderRegistry
+from server.services.geospatial.providers.openmeteo import OpenMeteoProvider
 from server.services.geospatial.providers.soilgrids import SoilGridsProvider
 from server.services.geospatial.runtime_registry import RuntimeRegistry
 
@@ -1111,13 +1113,16 @@ def test_soilgrids_samples_bbox_center(
 
 
 ###############################################################################
-def test_soilgrids_requires_a_sampling_location() -> None:
-    with pytest.raises(ProviderInvalidQueryError, match="latitude/longitude or bbox"):
-        asyncio.run(
-            SoilGridsProvider().fetch(
-                ProviderRequest(capability_id="soilgrids_soil_properties")
-            )
-        )
+@pytest.mark.parametrize(
+    ("provider", "capability_id"),
+    [
+        (SoilGridsProvider(), "soilgrids_soil_properties"),
+        (OpenMeteoProvider(), "get_weather_forecast"),
+    ],
+)
+def test_point_providers_require_a_sampling_location(provider, capability_id) -> None:
+    with pytest.raises(ProviderLocationRequiredError):
+        asyncio.run(provider.fetch(ProviderRequest(capability_id=capability_id)))
 
 
 ###############################################################################

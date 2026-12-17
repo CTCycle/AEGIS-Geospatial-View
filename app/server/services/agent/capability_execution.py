@@ -60,6 +60,7 @@ from server.services.geospatial.providers.base import (
     ProviderCircuitOpenError,
     ProviderError,
     ProviderInvalidQueryError,
+    ProviderLocationRequiredError,
     ProviderMalformedPayloadError,
     ProviderRateLimitError,
     ProviderTimeoutError,
@@ -276,6 +277,18 @@ class CapabilityExecutionService:
         try:
             response = _require_data(
                 await self.provider_registry.fetch(provider_id, provider_request)
+            )
+        except ProviderLocationRequiredError:
+            # Only the user can say which place they mean.
+            return self._failure(
+                context=context,
+                capability_id=capability_id,
+                provider_id=provider_id,
+                started=started,
+                error_type="semantic_validation",
+                code="location_required",
+                message="Which place should I use? Name a city, an area or coordinates.",
+                recovery="request_user_input",
             )
         except Exception as exc:
             fallback = await self._fetch_declared_fallback(

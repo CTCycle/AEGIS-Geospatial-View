@@ -79,6 +79,11 @@ class ProviderInvalidQueryError(ProviderError):
 
 
 ###############################################################################
+class ProviderLocationRequiredError(ProviderInvalidQueryError):
+    """Raised when a query needs a place and the request carries none."""
+
+
+###############################################################################
 class ProviderUnsupportedError(ProviderError):
     """Raised when a provider cannot serve the capability at query time at all."""
 

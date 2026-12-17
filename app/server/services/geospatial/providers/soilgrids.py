@@ -103,10 +103,7 @@ class SoilGridsProvider(GeospatialProvider):
                 f"'{property_id}'; choose one of {', '.join(sorted(allowed_quantiles))}."
             )
 
-        try:
-            latitude, longitude = request_center(request)
-        except ValueError as exc:
-            raise ProviderInvalidQueryError(str(exc)) from exc
+        latitude, longitude = request_center(request)
         source_url = f"{SOILGRIDS_QUERY_URL}?" + urlencode(
             {
                 "lon": f"{longitude:.6f}",

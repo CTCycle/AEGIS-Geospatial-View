@@ -6,7 +6,10 @@ from shapely.geometry import Point
 
 from server.services.geospatial.land_mask import LandMask
 from server.services.geospatial.normalizers import first_number
-from server.services.geospatial.providers.base import ProviderRequest
+from server.services.geospatial.providers.base import (
+    ProviderLocationRequiredError,
+    ProviderRequest,
+)
 
 
 ###############################################################################
@@ -18,7 +21,9 @@ def request_center(request: ProviderRequest) -> tuple[float, float]:
     if request.bbox is not None:
         min_lon, min_lat, max_lon, max_lat = request.bbox
         return (min_lat + max_lat) / 2.0, (min_lon + max_lon) / 2.0
-    raise ValueError("Provider request requires latitude/longitude or bbox.")
+    raise ProviderLocationRequiredError(
+        "Provider request requires latitude/longitude or bbox."
+    )
 
 
 ###############################################################################

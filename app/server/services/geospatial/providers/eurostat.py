@@ -12,6 +12,7 @@ from server.services.geospatial.providers._request import request_center
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderInvalidQueryError,
+    ProviderLocationRequiredError,
     ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
@@ -211,7 +212,7 @@ class EurostatProvider(GeospatialProvider):
 def _has_point(request: ProviderRequest) -> bool:
     try:
         request_center(request)
-    except ValueError:
+    except ProviderLocationRequiredError:
         return False
     return True
 

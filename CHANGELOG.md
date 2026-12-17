@@ -13,6 +13,8 @@ All notable changes to AEGIS Geospatial View. Versions follow
 - A request for several kinds of data, such as restaurants and the current
   weather in one city, is always given the data tools it needs. Requests now
   name each kind of work instead of using a single "mixed" label.
+- A data request that names no place, such as "Show me weather", asks which
+  place to use instead of failing.
 - Times in the History panel are shown in local time.
 - Paging through conversations or runs over the API lists each one once.
 

@@ -21,6 +21,7 @@ from server.services.geospatial.providers.base import (
     ProviderAuthError,
     ProviderCircuitOpenError,
     ProviderError,
+    ProviderLocationRequiredError,
     ProviderRequest,
     ProviderResponse,
     ProviderRateLimitError,
@@ -252,7 +253,8 @@ class ProviderRegistry:
                         provider.fetch(request),
                         timeout=remaining,
                     )
-            except ProviderAuthError:
+            except ProviderAuthError, ProviderLocationRequiredError:
+                # Not an outage: neither may open the circuit.
                 raise
             except TimeoutError as exc:
                 last_error = ProviderTimeoutError(f"Provider '{normalized}' timed out.")
