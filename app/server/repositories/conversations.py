@@ -7,10 +7,10 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import exists, func, or_, select, update
 
 from server.domain.agent.conversation import ConversationState
-from server.repositories.database.sqlite import contains_pattern
+from server.repositories.database.sqlite import NewestFirstPage, contains_pattern
 from server.repositories.database.sqlite import SQLiteRepository
 from server.repositories.schemas.models import ChatMessageRecord, ConversationRecord
 
@@ -136,39 +136,23 @@ class ConversationRepository:
         sort_cursor = _decode_conversation_cursor(cursor)
 
         with self._session_factory() as session:
-            base_filters = self._conversation_filters(
-                normalized_query=normalized_query,
-                owner_user_id=owner_user_id,
-                sort_cursor=None,
+            filters = self._conversation_filters(
+                normalized_query=normalized_query, owner_user_id=owner_user_id
             )
             total = int(
                 session.scalar(
-                    select(func.count())
-                    .select_from(ConversationRecord)
-                    .where(*base_filters)
+                    select(func.count()).select_from(ConversationRecord).where(*filters)
                 )
                 or 0
             )
-            filters = list(base_filters)
+            page = NewestFirstPage(ConversationRecord.updated_at, ConversationRecord.id)
             if sort_cursor is not None:
-                cursor_time, cursor_id = sort_cursor
-                filters.append(
-                    or_(
-                        ConversationRecord.updated_at < cursor_time,
-                        and_(
-                            ConversationRecord.updated_at == cursor_time,
-                            ConversationRecord.id < cursor_id,
-                        ),
-                    )
-                )
+                filters.append(page.after(sort_cursor))
             rows = list(
                 session.scalars(
                     select(ConversationRecord)
                     .where(*filters)
-                    .order_by(
-                        ConversationRecord.updated_at.desc(),
-                        ConversationRecord.id.desc(),
-                    )
+                    .order_by(*page.order_by)
                     .limit(bounded_limit + 1)
                 ).all()
             )
@@ -246,7 +230,6 @@ class ConversationRepository:
         *,
         normalized_query: str,
         owner_user_id: str | None,
-        sort_cursor: tuple[datetime, str] | None,
     ) -> list[Any]:
         filters: list[Any] = [
             ConversationRecord.owner_user_id == owner_user_id
@@ -265,17 +248,6 @@ class ConversationRepository:
                 or_(
                     func.lower(ConversationRecord.title).like(pattern, escape="\\"),
                     message_match,
-                )
-            )
-        if sort_cursor is not None:
-            cursor_time, cursor_id = sort_cursor
-            filters.append(
-                or_(
-                    ConversationRecord.updated_at < cursor_time,
-                    and_(
-                        ConversationRecord.updated_at == cursor_time,
-                        ConversationRecord.id < cursor_id,
-                    ),
                 )
             )
         return filters

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 import sqlalchemy
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -249,6 +252,82 @@ def test_conversation_page_searches_original_messages_and_uses_keyset_cursor() -
     assert [item["conversation_id"] for item in searched["conversations"]] == [
         second.id
     ]
+
+
+###############################################################################
+# SQLite writes server defaults as "10:00:00" and bound values as
+# "10:00:00.000000"; one column holds both.
+STORED_TIMES = [
+    "2026-12-01 10:00:00",
+    "2026-12-01 10:00:00",
+    "2026-12-01 10:00:00.000000",
+    "2026-12-01 10:00:00.250000",
+    "2026-12-01 10:00:01",
+    "2026-12-01 10:00:01.000000",
+]
+
+
+###############################################################################
+def _walk(page_at: Callable[[str | None], dict[str, Any]], key: str) -> list[str]:
+    listed: list[str] = []
+    cursor: str | None = None
+    for _ in range(2 * len(STORED_TIMES)):
+        page = page_at(cursor)
+        listed.extend(item[key] for item in next(iter(page.values())))
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return listed
+    raise AssertionError(f"paging never ended: {listed}")
+
+
+###############################################################################
+def test_conversation_pages_list_every_conversation_once() -> None:
+    backend = _backend()
+    conversations = ConversationRepository(backend)
+    created = [conversations.create_conversation(None).id for _ in STORED_TIMES]
+    with backend.engine.begin() as connection:
+        for identifier, stored in zip(created, STORED_TIMES, strict=True):
+            connection.exec_driver_sql(
+                "UPDATE conversations SET updated_at = ? WHERE id = ?",
+                (stored, identifier),
+            )
+
+    listed = _walk(
+        lambda cursor: conversations.list_conversation_page(cursor=cursor, limit=1),
+        "conversation_id",
+    )
+
+    assert sorted(listed) == sorted(created)
+    assert set(listed[:2]) == set(created[4:])
+    assert listed[2] == created[3]
+
+
+###############################################################################
+def test_run_pages_list_every_run_once() -> None:
+    backend = _backend()
+    runs = AgentRunRepository(backend)
+    conversation = ConversationRepository(backend).create_conversation(None)
+    created: list[str] = []
+    for stored in STORED_TIMES:
+        run_id = runs.create_run(conversation.id, "request", "request").run_id
+        created.append(run_id)
+        with backend.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "UPDATE agent_runs SET created_at = ?, state = 'completed', "
+                "active_slot = NULL WHERE id = ?",
+                (stored, run_id),
+            )
+
+    listed = _walk(
+        lambda cursor: runs.list_runs_for_conversation(
+            conversation.id, cursor=cursor, limit=1
+        ),
+        "run_id",
+    )
+
+    assert sorted(listed) == sorted(created)
+    assert set(listed[:2]) == set(created[4:])
+    assert listed[2] == created[3]
 
 
 ###############################################################################

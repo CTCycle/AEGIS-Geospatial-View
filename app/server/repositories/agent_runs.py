@@ -20,10 +20,10 @@ from server.contracts.runs import AgentRunSnapshot, AgentRunState
 from server.contracts.geospatial import MapSession
 from server.domain.agent.capability_route import AgentAnalysisIntent, AgentTaskState
 from server.domain.agent.conversation import ConversationState
-from server.repositories.database.sqlite import contains_pattern
+from server.repositories.database.sqlite import NewestFirstPage, contains_pattern
 from server.repositories.agent_run_events import AgentRunEventRepository
 from server.repositories.database.sqlite import SQLiteRepository
-from sqlalchemy import and_, case, func, or_, select, text, update
+from sqlalchemy import case, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
@@ -443,17 +443,9 @@ class AgentRunRepository:
                     )
                 )
             all_filters = list(filters)
+            page = NewestFirstPage(AgentRunRecord.created_at, AgentRunRecord.id)
             if sort_cursor is not None:
-                cursor_time, cursor_id = sort_cursor
-                filters.append(
-                    or_(
-                        AgentRunRecord.created_at < cursor_time,
-                        and_(
-                            AgentRunRecord.created_at == cursor_time,
-                            AgentRunRecord.id < cursor_id,
-                        ),
-                    )
-                )
+                filters.append(page.after(sort_cursor))
             total = int(
                 session.scalar(
                     select(func.count()).select_from(AgentRunRecord).where(*all_filters)
@@ -464,9 +456,7 @@ class AgentRunRepository:
                 session.scalars(
                     select(AgentRunRecord)
                     .where(*filters)
-                    .order_by(
-                        AgentRunRecord.created_at.desc(), AgentRunRecord.id.desc()
-                    )
+                    .order_by(*page.order_by)
                     .limit(bounded_limit + 1)
                 ).all()
             )
