@@ -1,6 +1,6 @@
 # Runtime Modes
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ## Supported Modes
 
@@ -15,7 +15,7 @@ Last updated: 2026-12-16
 ### Automated Test Runtime
 
 - Orchestrator: `app/tests/run_tests.bat`
-- Starts backend and frontend, then runs pytest and browser validation
+- Starts its own backend on a disposable data directory, and the frontend, then runs pytest and browser validation
 
 ### Native Agent Harness
 

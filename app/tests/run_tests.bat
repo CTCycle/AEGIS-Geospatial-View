@@ -32,6 +32,8 @@ set "STARTED_BACKEND=0"
 set "STARTED_FRONTEND=0"
 set "SKIP_LIVE_SERVERS=0"
 set "SKIP_FRONTEND=0"
+set "REUSE_SERVERS=0"
+set "TEST_DATA_DIR="
 for %%D in ("%RUNTIME_CACHE_DIR%" "%PYTHON_BYTECODE_CACHE_DIR%" "%PYTEST_CACHE_DIR%" "%PYTEST_TEMP_DIR%" "%RUFF_CACHE_DIR%" "%UV_CACHE_DIR%" "%NPM_CACHE_DIR%" "%PIP_CACHE_DIR%" "%COVERAGE_DIR%" "%PLAYWRIGHT_BROWSERS_DIR%") do (
   if not exist "%%~D" mkdir "%%~D"
   if not exist "%%~D" (
@@ -52,6 +54,8 @@ if /i "%STANDARD_TEST_SKIP_LIVE_SERVERS%"=="true" set "SKIP_LIVE_SERVERS=1"
 if "%STANDARD_TEST_SKIP_LIVE_SERVERS%"=="1" set "SKIP_LIVE_SERVERS=1"
 if /i "%STANDARD_TEST_SKIP_FRONTEND%"=="true" set "SKIP_FRONTEND=1"
 if "%STANDARD_TEST_SKIP_FRONTEND%"=="1" set "SKIP_FRONTEND=1"
+if /i "%STANDARD_TEST_REUSE_SERVERS%"=="true" set "REUSE_SERVERS=1"
+if "%STANDARD_TEST_REUSE_SERVERS%"=="1" set "REUSE_SERVERS=1"
 
 if exist "%SETTINGS_ENV%" (
   for /f "usebackq tokens=* delims=" %%L in ("%SETTINGS_ENV%") do (
@@ -118,15 +122,37 @@ echo.
 
 if "%SKIP_LIVE_SERVERS%"=="1" goto run_pytests
 
-set "LIVE_SERVER_PHASE=PASS"
-curl -s --max-time 2 "%APP_TEST_BACKEND_URL%/docs" >nul 2>&1
-if errorlevel 1 (
-  echo [INFO] Starting backend server...
-  start "" /B /D "%BACKEND_WORKDIR%" "%PYTHON_CMD%" -m uvicorn %UVICORN_APP% --host %FASTAPI_HOST% --port %FASTAPI_PORT% --log-level warning --ws-max-size 65536 --ws-ping-interval 15 --ws-ping-timeout 10
-  set "STARTED_BACKEND=1"
+rem Tests change settings and conversations, so an app that is already open is
+rem only used when the caller asks for it.
+set "BACKEND_RUNNING=0"
+set "FRONTEND_RUNNING=0"
+netstat -ano | findstr LISTENING | findstr /C:":%FASTAPI_PORT% " >nul 2>&1
+if not errorlevel 1 set "BACKEND_RUNNING=1"
+netstat -ano | findstr LISTENING | findstr /C:":%UI_PORT% " >nul 2>&1
+if not errorlevel 1 if "%NEED_FRONTEND%"=="1" set "FRONTEND_RUNNING=1"
+if "%REUSE_SERVERS%"=="0" if not "%BACKEND_RUNNING%%FRONTEND_RUNNING%"=="00" (
+  echo [ERROR] Port %FASTAPI_PORT% or %UI_PORT% is already in use.
+  echo [ERROR] Close the running app first, or set STANDARD_TEST_REUSE_SERVERS=true
+  echo [ERROR] to test against it. Tests then change that app's own data.
+  exit /b 1
 )
 
-if "%NEED_FRONTEND%"=="1" (
+set "LIVE_SERVER_PHASE=PASS"
+if "%BACKEND_RUNNING%"=="0" (
+  if not defined AEGIS_DATA_DIR (
+    set "TEST_DATA_DIR=%RUNTIME_CACHE_DIR%\test-runtime\run-tests-%RANDOM%%RANDOM%"
+    mkdir "!TEST_DATA_DIR!"
+    if errorlevel 1 exit /b 1
+    set "AEGIS_DATA_DIR=!TEST_DATA_DIR!"
+  )
+  echo [INFO] Starting backend server with data in "!AEGIS_DATA_DIR!"...
+  start "" /B /D "%BACKEND_WORKDIR%" "%PYTHON_CMD%" -m uvicorn %UVICORN_APP% --host %FASTAPI_HOST% --port %FASTAPI_PORT% --log-level warning --ws-max-size 65536 --ws-ping-interval 15 --ws-ping-timeout 10
+  set "STARTED_BACKEND=1"
+  rem Pytest gives in-process tests a data directory of their own.
+  if defined TEST_DATA_DIR set "AEGIS_DATA_DIR="
+)
+
+if "%NEED_FRONTEND%"=="1" if "%FRONTEND_RUNNING%"=="0" (
   if not exist "%CLIENT_DIR%\node_modules" (
     echo [INFO] Installing frontend dependencies...
     call "%NPM_CMD%" --prefix "%CLIENT_DIR%" install
@@ -147,14 +173,14 @@ if %ATTEMPTS% geq 90 (
 curl -s --max-time 2 "%APP_TEST_BACKEND_URL%/docs" >nul 2>&1
 if errorlevel 1 (
   set /a ATTEMPTS+=1
-  timeout /t 1 /nobreak >nul
+  ping -n 2 127.0.0.1 >nul
   goto wait_loop
 )
 if "%NEED_FRONTEND%"=="1" (
   curl -s --max-time 2 "%APP_TEST_FRONTEND_URL%" >nul 2>&1
   if errorlevel 1 (
     set /a ATTEMPTS+=1
-    timeout /t 1 /nobreak >nul
+    ping -n 2 127.0.0.1 >nul
     goto wait_loop
   )
 )
@@ -171,10 +197,18 @@ if errorlevel 1 (
 
 :cleanup
 if "%STARTED_BACKEND%"=="1" (
-  for /f "tokens=5" %%P in ('netstat -ano ^| findstr LISTENING ^| findstr ":%FASTAPI_PORT%"') do taskkill /PID %%P /F >nul 2>&1
+  for /f "tokens=5" %%P in ('netstat -ano ^| findstr LISTENING ^| findstr /C:":%FASTAPI_PORT% "') do taskkill /PID %%P /F >nul 2>&1
 )
 if "%STARTED_FRONTEND%"=="1" (
-  for /f "tokens=5" %%P in ('netstat -ano ^| findstr LISTENING ^| findstr ":%UI_PORT%"') do taskkill /PID %%P /F >nul 2>&1
+  for /f "tokens=5" %%P in ('netstat -ano ^| findstr LISTENING ^| findstr /C:":%UI_PORT% "') do taskkill /PID %%P /F >nul 2>&1
+)
+if defined TEST_DATA_DIR (
+  rem Windows releases the database files shortly after the backend exits.
+  for /l %%I in (1,1,10) do if exist "%TEST_DATA_DIR%" (
+    rmdir /s /q "%TEST_DATA_DIR%" >nul 2>&1
+    if exist "%TEST_DATA_DIR%" ping -n 2 127.0.0.1 >nul
+  )
+  if exist "%TEST_DATA_DIR%" echo [WARN] Could not delete "%TEST_DATA_DIR%"
 )
 
 echo.

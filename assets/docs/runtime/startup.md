@@ -1,6 +1,6 @@
 # Startup
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ## Local Development Via Launcher
 
@@ -208,6 +208,15 @@ Working path:
 ```cmd
 app\tests\run_tests.bat
 ```
+
+The runner starts its own backend with an empty data directory under
+`runtimes/cache/test-runtime` and deletes it afterwards, so tests never touch
+your settings or conversations. An `AEGIS_DATA_DIR` set in the calling shell is
+used instead and kept. The value in `settings/.env` is ignored.
+
+If the configured backend or UI port is already in use, the runner stops. Close
+the running app, or set `STANDARD_TEST_REUSE_SERVERS=true` to test against it;
+tests then change that app's data.
 
 The cache-cleanup menu option can be run before this command from a clean
 machine state. It clears the canonical cache tree and recognized local cache
