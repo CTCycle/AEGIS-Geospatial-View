@@ -200,7 +200,7 @@ class PolicyEngine:
         if tool.definition.name == "execute_geospatial_capability":
             if not route_allows_capability_execution(route):
                 return False
-        if not tool.domains or CapabilityDomain.MIXED in tool.domains:
+        if not tool.domains:
             return True
         route_domains = {route.primary_domain, *route.secondary_domains}
         special_tools = {

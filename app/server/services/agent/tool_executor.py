@@ -14,7 +14,6 @@ from pydantic import BaseModel, ValidationError
 
 from server.common.logging_handlers import log_unexpected_failure
 from server.common.typing import is_json_object
-from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.reliability import (
     AgentExecutionBudget,
@@ -629,12 +628,7 @@ class ToolExecutor:
                 state.route.primary_domain,
                 *state.route.secondary_domains,
             }
-            if (
-                CapabilityDomain.MIXED not in route_domains
-                and tool.domains
-                and CapabilityDomain.MIXED not in tool.domains
-                and not tool.domains.intersection(route_domains)
-            ):
+            if tool.domains and not tool.domains.intersection(route_domains):
                 return False, "Tool is outside the validated capability route.", {}
         capability_id = getattr(arguments, "capability_id", None)
         if capability_id and capability_id in state.excluded_capability_ids:

@@ -2046,8 +2046,7 @@
           "routing",
           "map_rendering",
           "map_state",
-          "provider_discovery",
-          "mixed"
+          "provider_discovery"
         ],
         "title": "CapabilityDomain"
       },

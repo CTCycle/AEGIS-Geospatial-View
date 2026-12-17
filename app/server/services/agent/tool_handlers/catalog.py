@@ -55,7 +55,8 @@ class CatalogToolHandler:
     ) -> ToolResult:
         started = time.perf_counter()
         diagnostics: dict[str, Any] | None = None
-        route_domains = {CapabilityDomain.MIXED}
+        # An empty set searches every domain.
+        route_domains: set[CapabilityDomain] = set()
         route = state.route
         catalog_discovery = (
             route is not None and route.operation == "discover_available_map_data"
@@ -65,7 +66,7 @@ class CatalogToolHandler:
             if route_domains == {CapabilityDomain.PROVIDER_DISCOVERY}:
                 # A question about a source ("what parameters does it take?")
                 # is about any catalog entry, whatever domain it serves.
-                route_domains = {CapabilityDomain.MIXED}
+                route_domains = set()
         location = (
             next(iter(state.location_refs.values()))
             if len(state.location_refs) == 1

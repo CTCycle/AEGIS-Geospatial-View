@@ -196,7 +196,7 @@ def test_tool_executor_normalizes_observed_discovery_alias() -> None:
 
 
 ###############################################################################
-def test_mixed_domain_tool_is_authorized_for_a_mixed_map_data_route() -> None:
+def test_tool_without_domains_is_authorized_for_a_map_data_route() -> None:
     async def handler(arguments: _Input, _state: AgentRunState) -> dict[str, Any]:
         return {"value": arguments.value}
 
@@ -204,7 +204,7 @@ def test_mixed_domain_tool_is_authorized_for_a_mixed_map_data_route() -> None:
     registry.register(
         _tool(
             handler,
-            domains=frozenset({CapabilityDomain.MIXED}),
+            domains=frozenset(),
         )
     )
     state = _state()
@@ -218,7 +218,7 @@ def test_mixed_domain_tool_is_authorized_for_a_mixed_map_data_route() -> None:
 
     result = asyncio.run(
         ToolExecutor(tool_registry=registry).execute_tool(
-            LLMToolCall(id="mixed-route", name="test_tool", arguments={"value": 3}),
+            LLMToolCall(id="any-domain", name="test_tool", arguments={"value": 3}),
             state,
             _budget(),
         )

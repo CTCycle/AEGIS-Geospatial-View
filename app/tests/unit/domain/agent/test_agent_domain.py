@@ -579,3 +579,34 @@ def test_route_prompt_reserves_map_presentation_for_map_requests() -> None:
         "Use text for values and facts; map or both only when requested"
         in CAPABILITY_ROUTE_SYSTEM_PROMPT
     )
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("saved", "expected"),
+    [
+        (("mixed", []), ("data_retrieval", [])),
+        (
+            ("mixed", ["data_retrieval", "spatial_analysis"]),
+            ("data_retrieval", ["spatial_analysis"]),
+        ),
+        (
+            ("mixed", ["map_rendering", "place_search"]),
+            ("data_retrieval", ["map_rendering", "place_search"]),
+        ),
+        (("place_search", ["mixed"]), ("place_search", ["data_retrieval"])),
+    ],
+)
+def test_saved_mixed_route_names_its_domains(
+    saved: tuple[str, list[str]], expected: tuple[str, list[str]]
+) -> None:
+    route = CapabilityRoute.model_validate(
+        {
+            "primary_domain": saved[0],
+            "secondary_domains": saved[1],
+            "task_mode": "execute",
+            "presentation": "map",
+        }
+    )
+
+    assert (route.primary_domain, route.secondary_domains) == expected

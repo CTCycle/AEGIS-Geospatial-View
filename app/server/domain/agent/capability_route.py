@@ -13,7 +13,7 @@ from server.common.identifiers import (
     normalize_target_key,
     parse_coordinate_pair,
 )
-from server.common.typing import json_object
+from server.common.typing import json_array, json_object
 from server.contracts.geospatial import MapSession
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.decision import (
@@ -131,6 +131,28 @@ class CapabilityRoute(BaseModel):
             "presentation (shown on the map) or identification (name a place)."
         ),
     )
+
+    # -------------------------------------------------------------------------
+    @model_validator(mode="before")
+    @classmethod
+    def _name_mixed_domains(cls, value: object) -> object:
+        """Read the retired "mixed" domain, still found in saved conversations.
+
+        A request of several kinds names each one: "mixed" always included
+        provider data, and its other kinds are the secondary domains.
+        """
+
+        route = json_object(value)
+        stated = [
+            route.get("primary_domain"),
+            *json_array(route.get("secondary_domains")),
+        ]
+        if "mixed" not in stated or not all(isinstance(d, str) for d in stated):
+            return value
+        data = CapabilityDomain.DATA_RETRIEVAL.value
+        domains = [data if domain == "mixed" else domain for domain in stated]
+        first, *others = dict.fromkeys(domains)
+        return {**route, "primary_domain": first, "secondary_domains": others}
 
     # -------------------------------------------------------------------------
     @field_validator("clarification_options")

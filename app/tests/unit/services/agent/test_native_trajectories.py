@@ -2399,7 +2399,7 @@ def _registration(
         ),
         input_model=input_model,
         handler=handler,
-        domains=frozenset({CapabilityDomain.MIXED}),
+        domains=frozenset(),
         phases=frozenset({phase}),
         visibility=visibility,  # type: ignore[arg-type]
         prerequisites=prerequisites,

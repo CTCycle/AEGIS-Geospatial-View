@@ -945,9 +945,10 @@ class CapabilityRegistry:
             if not _has_explicit_execution_contract(item):
                 continue
             declared_domains = _declared_domains(item)
-            if requested_domains and CapabilityDomain.MIXED not in requested_domains:
-                if not declared_domains.intersection(requested_domains):
-                    continue
+            if requested_domains and not declared_domains.intersection(
+                requested_domains
+            ):
+                continue
             contract = normalized_execution_contract(item)
             if not _contract_supports(
                 contract,

@@ -10,6 +10,10 @@ All notable changes to AEGIS Geospatial View. Versions follow
 - When one of two requested datasets cannot be retrieved, the other is now shown
   on the map and the answer names what is missing.
 - The list of undelivered items no longer names the place as a missing item.
+- A request for several kinds of data, such as restaurants and the current
+  weather in one city, is always given the data tools it needs. Requests now
+  name each kind of work instead of using a single "mixed" label.
+- Times in the History panel are shown in local time.
 
 ## 1.1.0 - 2026-12-16
 

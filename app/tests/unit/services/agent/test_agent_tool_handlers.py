@@ -186,7 +186,7 @@ def test_catalog_inventory_does_not_apply_execution_operation_or_point_scope() -
     assert registry.last_shortlist_kwargs["queries"] == []
     assert registry.last_shortlist_kwargs["operation"] is None
     assert registry.last_shortlist_kwargs["scope_kind"] is None
-    assert registry.last_shortlist_kwargs["domains"] == {CapabilityDomain.MIXED}
+    assert registry.last_shortlist_kwargs["domains"] == set()
 
 
 ###############################################################################

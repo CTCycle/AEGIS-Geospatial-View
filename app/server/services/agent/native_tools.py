@@ -89,7 +89,7 @@ from server.contracts.geospatial import ExecutionExtent
 
 _MODEL_PHASE = frozenset({AgentPhase.BUILD_TOOL_CONTEXT})
 _ROUTE_PHASE = frozenset({AgentPhase.ROUTE_REQUEST})
-_MIXED = frozenset({CapabilityDomain.MIXED})
+_ANY_DOMAIN: frozenset[CapabilityDomain] = frozenset()
 _DATA = frozenset({CapabilityDomain.DATA_RETRIEVAL, CapabilityDomain.SPATIAL_ANALYSIS})
 _MAP = frozenset({CapabilityDomain.MAP_RENDERING, CapabilityDomain.MAP_STATE})
 
@@ -248,7 +248,7 @@ def register_agent_tools(
                 RouteRequestInput.model_json_schema()
             ),
             handler=_route_handler,
-            domains=_MIXED,
+            domains=_ANY_DOMAIN,
             phases=_ROUTE_PHASE,
             visibility="internal",
             prerequisites=frozenset(),
@@ -280,7 +280,7 @@ def register_agent_tools(
             ),
             input_model=CapabilityDiscoveryInput,
             handler=catalog.discover,
-            domains=_MIXED,
+            domains=_ANY_DOMAIN,
             phases=_MODEL_PHASE,
             visibility="model",
             prerequisites=frozenset(
@@ -312,7 +312,7 @@ def register_agent_tools(
             ),
             input_model=DescribeCapabilityInput,
             handler=catalog.describe,
-            domains=_MIXED,
+            domains=_ANY_DOMAIN,
             phases=_MODEL_PHASE,
             visibility="model",
             prerequisites=frozenset(
@@ -331,7 +331,7 @@ def register_agent_tools(
             ),
             input_model=ExecuteCapabilityToolInput,
             handler=_execute_capability_handler(capability_execution),
-            domains=_MIXED,
+            domains=_ANY_DOMAIN,
             phases=_MODEL_PHASE,
             visibility="model",
             prerequisites=frozenset(
@@ -408,7 +408,7 @@ def register_agent_tools(
             ),
             input_model=MeasureGeospatialInput,
             handler=MeasureToolHandler().measure,
-            domains=_MIXED,
+            domains=_ANY_DOMAIN,
             phases=_MODEL_PHASE,
             visibility="model",
             prerequisites=frozenset({"route", "location", "measurement_relevant"}),
@@ -458,7 +458,7 @@ def register_agent_tools(
                 ),
                 input_model=SearchConversationHistoryInput,
                 handler=history.search_conversation_history,
-                domains=_MIXED,
+                domains=_ANY_DOMAIN,
                 phases=_MODEL_PHASE,
                 visibility="model",
                 prerequisites=frozenset({"route", "history_recall_required"}),

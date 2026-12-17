@@ -15,4 +15,3 @@ class CapabilityDomain(StrEnum):
     MAP_RENDERING = "map_rendering"
     MAP_STATE = "map_state"
     PROVIDER_DISCOVERY = "provider_discovery"
-    MIXED = "mixed"

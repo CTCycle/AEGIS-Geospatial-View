@@ -132,7 +132,7 @@ def _runner(provider: _Provider) -> AgentTurnRunner:
             ),
             input_model=RouteRequestInput,
             handler=_handler,
-            domains=frozenset({CapabilityDomain.MIXED}),
+            domains=frozenset(),
             phases=frozenset({AgentPhase.ROUTE_REQUEST}),
             visibility="internal",
             prerequisites=frozenset(),

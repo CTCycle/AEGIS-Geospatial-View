@@ -263,7 +263,7 @@ def test_air_quality_is_discoverable_around_a_place_whatever_the_wording(
     query: str,
 ) -> None:
     candidates = REGISTRY.shortlist(
-        domains={CapabilityDomain.MIXED},
+        domains=set(),
         queries=[query],
         explicit_ids=[],
         runtime_registry=cast(Any, _Runtime()),

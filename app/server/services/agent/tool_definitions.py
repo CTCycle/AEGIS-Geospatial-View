@@ -493,6 +493,9 @@ def _require_route_fields(schema: dict[str, Any]) -> None:
     schema["required"] = [*schema.get("required", []), *fields]
     properties = schema["properties"]
     properties["location_mode"].pop("default", None)
+    properties["secondary_domains"]["description"] = (
+        "Every other kind of work the request also needs, or [] when there is none."
+    )
     properties["capability_queries"]["description"] = (
         "Distinct dataset search concepts for new provider data, or [] when none is requested."
     )

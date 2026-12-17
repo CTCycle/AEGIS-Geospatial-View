@@ -648,3 +648,57 @@ async def test_single_intent_request_is_not_revised() -> None:
         ("location", ["Milan"]),
         ("data", ["Milan"]),
     ]
+
+
+###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "domains",
+    [
+        ("data_retrieval", ["place_search", "map_rendering"]),
+        ("place_search", ["data_retrieval", "map_rendering"]),
+        # The retired label, as a model without schema enforcement may send it.
+        ("mixed", []),
+        ("mixed", ["map_rendering", "place_search"]),
+    ],
+)
+async def test_request_for_several_kinds_of_data_is_offered_the_data_tool(
+    domains: tuple[str, list[str]],
+) -> None:
+    state = AgentRunState(
+        phase=AgentPhase.RECEIVE_REQUEST,
+        request_id="several",
+        conversation_id="several",
+        user_message="Show restaurants and the current weather in Zurich",
+        location_refs={
+            "Zurich": ResolvedLocation(latitude=47.37, longitude=8.54, label="Zurich")
+        },
+    )
+    route = {
+        "primary_domain": domains[0],
+        "secondary_domains": domains[1],
+        "task_mode": "execute",
+        "presentation": "map",
+        "location_mode": "target",
+        "target_refs": ["Zurich"],
+        "operation": "show",
+        "capability_queries": ["restaurants", "current weather"],
+        "obligations": [
+            {"kind": "data", "target_refs": ["Zurich"], "variable": "restaurants"},
+            {"kind": "data", "target_refs": ["Zurich"], "variable": "weather"},
+            {"kind": "presentation", "target_refs": ["Zurich"]},
+        ],
+    }
+    model = _Model(
+        [
+            _call("route-1", "route_request", route),
+            *(LLMResult(content="Done.") for _ in range(12)),
+        ]
+    )
+    await _run(model, state, _Evidence())
+
+    assert state.route_revisions == []
+    assert "required_data_retrieved" in state.completion_requirements
+    assert "execute_geospatial_capability" in {
+        tool.name for tool in model.requests[1].tools
+    }

@@ -563,10 +563,6 @@ def _domain_allows_tool(registered: RegisteredTool, state: "AgentRunState") -> b
         return registered.definition.name == "apply_map_plan"
     if not registered.domains:
         return True
-    if CapabilityDomain.MIXED in registered.domains:
-        return True
-    if CapabilityDomain.MIXED in route_domains:
-        return True
     return bool(registered.domains.intersection(route_domains))
 
 
