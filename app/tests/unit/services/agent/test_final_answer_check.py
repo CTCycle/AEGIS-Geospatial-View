@@ -536,3 +536,41 @@ def test_a_place_in_a_model_declared_id_is_not_reported_as_undelivered() -> None
     outcome = build_completion_summary(state, {}).obligations[0]
 
     assert outcome.label == "the requested comparison"
+
+
+###############################################################################
+def test_missing_data_is_told_apart_from_data_never_requested() -> None:
+    # "The data lookups didn't return usable results", though none was made.
+    state = AgentRunState(
+        phase=AgentPhase.RECEIVE_REQUEST,
+        request_id="r",
+        conversation_id="c",
+        user_message="Show restaurants in Zurich.",
+    )
+    state.goal = AgentGoal(
+        goal="Show restaurants in Zurich.",
+        task_mode="execute",
+        presentation="map",
+        operation="show",
+        location_mode="target",
+        obligations=[
+            RequestObligation(
+                id="data:zurich",
+                kind="data",
+                target_ids=["Zurich"],
+                variable="restaurants",
+            )
+        ],
+    )
+
+    assert "data_requests" in build_completion_summary(state, {}).model_view()
+    state.tool_results.append(
+        ToolResult(
+            call_id="1",
+            tool_name="execute_geospatial_capability",
+            status="failed",
+            summary="The provider timed out.",
+            metadata=ToolExecutionMetadata(duration_ms=1),
+        )
+    )
+    assert "data_requests" not in build_completion_summary(state, {}).model_view()

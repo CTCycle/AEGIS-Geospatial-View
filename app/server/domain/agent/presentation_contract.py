@@ -246,6 +246,8 @@ class CompletionSummary(BaseModel):
         default_factory=lambda: list[str](), max_length=8
     )
     served_sources: list[str] = Field(default_factory=lambda: list[str](), max_length=4)
+    # Requested data is missing because no source was ever asked for it.
+    data_never_requested: bool = False
 
     # -------------------------------------------------------------------------
     def source_sentence(self) -> str:
@@ -347,4 +349,13 @@ class CompletionSummary(BaseModel):
             "truncated_layers": [
                 f"{shown} of {total}" for shown, total in self.truncations
             ],
+            # "unmet" alone reads as a lookup that came back empty.
+            **(
+                {
+                    "data_requests": "none: no data source was queried, so do not "
+                    "say that one failed or returned nothing"
+                }
+                if self.data_never_requested
+                else {}
+            ),
         }

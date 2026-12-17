@@ -2158,6 +2158,13 @@ def build_completion_summary(
         incomplete_sources=_incomplete_sources(state),
         unserved_sources=list(state.unserved_source_names),
         served_sources=served_source_labels(state),
+        data_never_requested=any(
+            item.kind == "data" and item.status == "unmet" for item in outcomes
+        )
+        and not any(
+            result.tool_name == "execute_geospatial_capability"
+            for result in state.tool_results
+        ),
     )
 
 
