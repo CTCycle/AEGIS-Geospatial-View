@@ -23,7 +23,8 @@ def run_turn(
 ) -> dict[str, Any]:
     """Return the finished response, or the prepared map for a map turn.
 
-    Skips the test when the configured model cannot run the turn.
+    Skips the test when no model is configured or its provider fails. Any other
+    run failure fails the test.
     """
 
     def envelope(message_type: str, payload: dict[str, Any]) -> str:
@@ -68,7 +69,15 @@ def run_turn(
                     socket.send(envelope("run.cancel", {"run_id": payload["run_id"]}))
                     return payload["payload"]
                 if payload["type"] in {"error", "cancelled"}:
-                    pytest.skip("The configured model could not run this turn.")
+                    failure = payload["payload"]
+                    operation = failure.get("operation") or {}
+                    if (
+                        payload["type"] == "cancelled"
+                        or failure.get("code") == "agent_configuration_failed"
+                        or operation.get("provider_error")
+                    ):
+                        pytest.skip("The configured model could not run this turn.")
+                    pytest.fail(f"The run failed: {failure.get('message')}")
     status = api_context.get(
         f"/api/conversations/{conversation_id}/runs/{payload['run_id']}"
     )
