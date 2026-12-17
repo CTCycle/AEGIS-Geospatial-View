@@ -3,6 +3,14 @@
 All notable changes to AEGIS Geospatial View. Versions follow
 [Semantic Versioning](https://semver.org/). Releases are source-only.
 
+## Unreleased
+
+### Bug fixes
+
+- Place searches identify AEGIS to Nominatim with the project's GitHub URL
+  instead of a placeholder contact. Existing installations are updated on the
+  next start; a customised user agent is kept.
+
 ## 1.1.1 - 2026-12-17
 
 ### Bug fixes

@@ -94,7 +94,8 @@ active-run relationship directly; there are no `chat_sessions` or
 
 The relational schema is the squashed Alembic baseline `202608200001` plus the
 reviewed revisions that follow it (`202612150001` retires inert settings,
-`202612150002` drops the unread reference tables). It contains conversations and messages, agent runs and events,
+`202612150002` drops the unread reference tables, `202612170001` replaces the
+placeholder contact in the stored Nominatim user agent). It contains conversations and messages, agent runs and events,
 steering messages, model settings, encrypted model credentials, and application
 runtime settings.
 Conversation-scoped native-agent evidence is

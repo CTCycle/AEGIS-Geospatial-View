@@ -27,7 +27,9 @@ Source release with fixes only. Live checks used a copy of an existing database,
 
 **Not checked.** Key-gated providers, a memory soak, and provider authentication and rate-limit paths.
 
-**Open items.** A steering message waits for the in-flight model call. Weather validity time can be misreported. A 2B local model can drop the place named. The default Nominatim user agent carries a placeholder contact. The launcher's Node-version-mismatch replacement has not been exercised. Numeric elevation needs `AEGIS_ALLOW_RESTRICTED_SOURCES=true`; without it the agent has only relief imagery and says so.
+**After 1.1.1 (unreleased).** The default Nominatim user agent names the project's GitHub URL instead of a placeholder contact. Migration `202612170001` updates a stored copy of the old default and keeps a customised one.
+
+**Open items.** A steering message waits for the in-flight model call. Weather validity time can be misreported. A 2B local model can drop the place named. The launcher's Node-version-mismatch replacement has not been exercised. Numeric elevation needs `AEGIS_ALLOW_RESTRICTED_SOURCES=true`; without it the agent has only relief imagery and says so.
 
 ## 2026-12-16 · Partial map for combined requests (after 1.1.0)
 

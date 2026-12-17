@@ -4341,7 +4341,7 @@
           "user_agent": {
             "type": "string",
             "title": "User Agent",
-            "default": "AEGIS-Geographics/1.0 (contact: support@aegis-geographics.local)"
+            "default": "AEGIS-Geographics/1.0 (contact: https://github.com/CTCycle/AEGIS-Geospatial-View)"
           },
           "timeout": {
             "type": "number",

@@ -169,7 +169,7 @@ const createDefaultRuntimeSettings = (): RuntimeSettingsResponse => ({
   schema_version: 1,
   nominatim: {
     base_url: 'https://nominatim.openstreetmap.org/search',
-    user_agent: 'AEGIS-Geographics/1.0 (contact: support@aegis-geographics.local)',
+    user_agent: 'AEGIS-Geographics/1.0 (contact: https://github.com/CTCycle/AEGIS-Geospatial-View)',
     timeout: 10,
   },
   map: { default_basemap_id: 'osm_default' },

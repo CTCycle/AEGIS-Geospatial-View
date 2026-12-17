@@ -25,7 +25,10 @@ class RuntimeSettingsBlock(BaseModel):
 ###############################################################################
 class NominatimSettings(RuntimeSettingsBlock):
     base_url: str = "https://nominatim.openstreetmap.org/search"
-    user_agent: str = "AEGIS-Geographics/1.0 (contact: support@aegis-geographics.local)"
+    user_agent: str = (
+        "AEGIS-Geographics/1.0 "
+        "(contact: https://github.com/CTCycle/AEGIS-Geospatial-View)"
+    )
     timeout: float = Field(default=10.0, ge=1.0)
 
 

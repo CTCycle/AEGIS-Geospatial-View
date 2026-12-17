@@ -295,6 +295,40 @@ def test_upgrade_keeps_effective_settings_and_drops_the_inert_ones(
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        (
+            "AEGIS-Geographics/1.0 (contact: support@aegis-geographics.local)",
+            AppSettings().nominatim.user_agent,
+        ),
+        ("my-install/2.0 (contact: me)", "my-install/2.0 (contact: me)"),
+    ],
+)
+def test_upgrade_replaces_only_the_placeholder_nominatim_contact(
+    tmp_path: Path, stored: str, expected: str
+) -> None:
+    repository = SQLiteRepository(_settings(tmp_path / "database.db"))
+    config = migration_runner._alembic_config()
+    with repository.engine.connect() as connection:
+        migration_runner._run_alembic_command(
+            config, connection, lambda cfg: command.upgrade(cfg, "202612150002")
+        )
+    payload = AppSettings().runtime_payload()
+    payload["nominatim"] |= {"user_agent": stored, "timeout": 25.0}
+    with repository.session() as session:
+        session.add(ApplicationRuntimeSettingsRecord(id=1, payload_json=payload))
+        session.commit()
+
+    _initialize(repository)
+
+    upgraded = RuntimeSettingsRepository(repository).get_required()
+    assert upgraded.nominatim.user_agent == expected
+    assert upgraded.nominatim.timeout == 25.0
+    repository.engine.dispose()
+
+
+###############################################################################
 def test_unknown_revision_is_rejected_and_original_file_is_restored(
     tmp_path: Path,
 ) -> None:
@@ -426,7 +460,7 @@ def test_application_starts_against_isolated_sqlite_database(
             "SELECT COUNT(*) FROM credential_encryption_materials"
         ).fetchone()
 
-        assert version == ("202612150002",)
+        assert version == ("202612170001",)
     assert credential_count == (1,)
 
 
