@@ -480,7 +480,7 @@ def test_route_revision_does_not_charge_the_revised_route_for_old_route_rejectio
         ),
         metadata=ToolExecutionMetadata(duration_ms=0),
     )
-    fingerprint = loop._fingerprint(call)  # pyright: ignore[reportPrivateUsage]
+    fingerprint = loop.tool_registry.fingerprint(call)
     state.failed_fingerprints = {fingerprint: 1}
     state.validation_corrections = 1
     state.consecutive_tool_failures = 1

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
-import hashlib
 import json
 import logging
 import re
@@ -2031,7 +2030,7 @@ class AgentLoop:
             and result.error.error_type == "tool_not_exposed"
         ]
         for call in rejected:
-            fingerprint = self._fingerprint(call)
+            fingerprint = self.tool_registry.fingerprint(call)
             remaining = state.failed_fingerprints.get(fingerprint, 0) - 1
             if remaining > 0:
                 state.failed_fingerprints[fingerprint] = remaining
@@ -2140,9 +2139,9 @@ class AgentLoop:
         exposed_tool_names: Collection[str] | None,
     ) -> ToolResult:
         ensure_run_control(request)
-        fingerprint = self._fingerprint(call)
+        fingerprint = self.tool_registry.fingerprint(call)
         cached = state.successful_fingerprints.get(fingerprint)
-        if cached is not None and self._result_cacheable(call.name):
+        if cached is not None and self.tool_registry.result_cacheable(call.name):
             if len(state.tool_trace) < 128:
                 state.tool_trace.append(
                     {
@@ -2288,7 +2287,7 @@ class AgentLoop:
         failures_before_batch = state.consecutive_tool_failures
         for call, result in zip(bounded_calls, results, strict=False):
             ensure_run_control(request)
-            fingerprint = self._fingerprint(call)
+            fingerprint = self.tool_registry.fingerprint(call)
             if result.status != "failed":
                 # Progress resets the guard: it bounds consecutive invalid
                 # calls, not unrelated corrections spread across a long run.
@@ -2314,7 +2313,7 @@ class AgentLoop:
             elif result.tool_name != "apply_map_plan":
                 # Only idempotent observations are replayable; live or
                 # state-dependent tools must be re-executed for fresh results.
-                if self._result_cacheable(result.tool_name):
+                if self.tool_registry.result_cacheable(result.tool_name):
                     state.successful_fingerprints[fingerprint] = result
             elif result.status == "success":
                 # Map candidates are only reusable after the browser proves
@@ -2483,34 +2482,6 @@ class AgentLoop:
         transition(state, AgentPhase.NORMALIZE_RESULT, request.budget)
         apply_result(state, result)
         return result
-
-    # -------------------------------------------------------------------------
-    def _result_cacheable(self, tool_name: str) -> bool:
-        registered = self.tool_registry.get(tool_name)
-        return registered is not None and registered.idempotent
-
-    # -------------------------------------------------------------------------
-    def _fingerprint(self, call: LLMToolCall) -> str:
-        arguments = call.arguments
-        registered = self.tool_registry.get(call.name)
-        if registered is not None and isinstance(arguments, dict):
-            try:
-                arguments = registered.input_model.model_validate(arguments).model_dump(
-                    mode="json", exclude_none=True, exclude_defaults=True
-                )
-            except Exception:
-                # JSON object ordering is canonicalized by the serializer
-                # below; retain malformed arguments for the typed executor.
-                pass
-        payload = {
-            "name": call.name,
-            "arguments": arguments,
-            "parse_error": call.parse_error,
-        }
-        encoded = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), default=str
-        )
-        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     # -------------------------------------------------------------------------
     async def _recover_location_only_map(

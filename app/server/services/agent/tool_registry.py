@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import TYPE_CHECKING
 
 from server.common.identifiers import location_ref_matches
@@ -22,7 +24,7 @@ from server.services.agent.policy_engine import (
 )
 from server.services.agent.route_references import place_targets, route_reference_kind
 from server.services.geospatial.runtime_registry import RuntimeRegistry
-from server.domain.llm.types import LLMToolDefinition
+from server.domain.llm.types import LLMToolCall, LLMToolDefinition
 
 if TYPE_CHECKING:
     from server.domain.agent.capability_route import (
@@ -70,6 +72,36 @@ class ToolRegistry:
         """Return one registered tool by its exact public name."""
 
         return self._registered_tools.get(str(name).strip())
+
+    # -------------------------------------------------------------------------
+    def result_cacheable(self, tool_name: str) -> bool:
+        registered = self.get(tool_name)
+        return registered is not None and registered.idempotent
+
+    # -------------------------------------------------------------------------
+    def fingerprint(self, call: LLMToolCall) -> str:
+        """Identify a call by its tool and normalized arguments."""
+
+        arguments = call.arguments
+        registered = self.get(call.name)
+        if registered is not None and isinstance(arguments, dict):
+            try:
+                arguments = registered.input_model.model_validate(arguments).model_dump(
+                    mode="json", exclude_none=True, exclude_defaults=True
+                )
+            except Exception:
+                # JSON object ordering is canonicalized by the serializer
+                # below; retain malformed arguments for the typed executor.
+                pass
+        payload = {
+            "name": call.name,
+            "arguments": arguments,
+            "parse_error": call.parse_error,
+        }
+        encoded = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), default=str
+        )
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     # -------------------------------------------------------------------------
     def expose(

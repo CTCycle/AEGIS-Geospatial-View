@@ -1682,9 +1682,9 @@ def test_compound_obligations_need_covering_evidence() -> None:
 ###############################################################################
 def test_only_idempotent_tool_results_are_replayable() -> None:
     loop = make_loop(_ScriptedProvider([]), None)  # type: ignore[arg-type]
-    assert loop._result_cacheable("discover_geospatial_capabilities")
-    assert not loop._result_cacheable("execute_geospatial_capability")
-    assert not loop._result_cacheable("unregistered_tool")
+    assert loop.tool_registry.result_cacheable("discover_geospatial_capabilities")
+    assert not loop.tool_registry.result_cacheable("execute_geospatial_capability")
+    assert not loop.tool_registry.result_cacheable("unregistered_tool")
 
 
 ###############################################################################
