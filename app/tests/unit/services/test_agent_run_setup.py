@@ -112,7 +112,7 @@ class _FakeRunRepository:
 
     # -------------------------------------------------------------------------
     def mark_completed_if_current(
-        self, run_id: str, expected_run_version: int
+        self, run_id: str, expected_run_version: int, **_kwargs
     ) -> tuple[AgentRunSnapshot, bool]:
         assert run_id == self.snapshot.run_id
         if self._lost(expected_run_version):
@@ -497,7 +497,7 @@ def _execute(
     repository: _FakeRunRepository,
     agent: _ScriptedAgentOrchestrator,
     render_service: _FakeRenderCompletionService | None = None,
-) -> tuple[ChatTurnResponse | None, _FakeEventPublisher]:
+) -> _FakeEventPublisher:
     publisher = _FakeEventPublisher()
     orchestrator = AgentRunOrchestrator(
         agent_orchestrator=agent,  # type: ignore[arg-type]
@@ -507,7 +507,8 @@ def _execute(
         render_completion_service=render_service,  # type: ignore[arg-type]
         defer_map_completion=render_service is not None,
     )
-    return run_async_in_thread(orchestrator.execute_run("run_1")), publisher
+    run_async_in_thread(orchestrator.execute_run("run_1"))
+    return publisher
 
 
 def _started(version: int = 1) -> list[str]:
@@ -536,7 +537,7 @@ def _completed(version: int = 1) -> list[str]:
 def test_execute_run_publishes_the_terminal_events_of_an_answer_in_order() -> None:
     repository = _FakeRunRepository(_snapshot())
 
-    _, publisher = _execute(repository, _ScriptedAgentOrchestrator(_answer))
+    publisher = _execute(repository, _ScriptedAgentOrchestrator(_answer))
 
     assert repository.snapshot.state is AgentRunState.COMPLETED
     assert _event_stream(publisher) == [*_started(), *_completed()]
@@ -551,7 +552,7 @@ def test_a_run_steered_while_it_executes_reruns_on_the_new_version() -> None:
         return _answer()
 
     agent = _ScriptedAgentOrchestrator(steered, _answer)
-    _, publisher = _execute(repository, agent)
+    publisher = _execute(repository, agent)
 
     assert agent.versions == [1, 2]
     assert repository.snapshot.state is AgentRunState.COMPLETED
@@ -572,7 +573,7 @@ def test_a_run_steered_before_its_failure_is_recorded_reruns() -> None:
         raise RuntimeError("superseded")
 
     agent = _ScriptedAgentOrchestrator(steered_then_failed, _answer)
-    _, publisher = _execute(repository, agent)
+    publisher = _execute(repository, agent)
 
     assert agent.versions == [1, 2]
     assert repository.failed is None
@@ -593,7 +594,7 @@ def test_a_run_cancelled_while_it_executes_publishes_only_the_cancellation(
             raise RuntimeError("stopped")
         return _answer()
 
-    _, publisher = _execute(repository, _ScriptedAgentOrchestrator(cancelled))
+    publisher = _execute(repository, _ScriptedAgentOrchestrator(cancelled))
 
     assert repository.snapshot.state is AgentRunState.CANCELLED
     assert _event_stream(publisher) == [
@@ -610,7 +611,7 @@ def test_an_unexpected_agent_failure_hides_its_cause_from_the_user() -> None:
     def failed() -> ChatTurnResponse:
         raise RuntimeError("secret internals")
 
-    _, publisher = _execute(repository, _ScriptedAgentOrchestrator(failed))
+    publisher = _execute(repository, _ScriptedAgentOrchestrator(failed))
 
     assert repository.failed is not None
     assert repository.failed[0] == "agent_execution_failed"
@@ -626,14 +627,18 @@ def test_an_unexpected_agent_failure_hides_its_cause_from_the_user() -> None:
 def test_a_prepared_map_suspends_the_run_with_ordered_events() -> None:
     repository = _FakeRunRepository(_snapshot())
 
-    response, publisher = _execute(
+    publisher = _execute(
         repository,
         _ScriptedAgentOrchestrator(_pending_map_response),
         _FakeRenderCompletionService(repository),
     )
 
-    assert response is not None
-    assert response.assistant_message == "Data prepared; the map is loading."
+    answer = next(
+        cast("dict[str, Any]", event["payload"])
+        for event in publisher.events
+        if event["type"] is RunEventType.ASSISTANT_TEXT_COMPLETED
+    )
+    assert answer["content"] == "Data prepared; the map is loading."
     assert _event_stream(publisher) == [
         *_started(),
         "v1 progress:drafting_answer",
@@ -666,7 +671,7 @@ def test_a_metadata_only_map_completes_without_waiting_for_a_browser() -> None:
     service = _FakeRenderCompletionService(repository)
     service.requires_browser_ack = lambda _map: False  # type: ignore[method-assign]
 
-    _, publisher = _execute(
+    publisher = _execute(
         repository, _ScriptedAgentOrchestrator(_pending_map_response), service
     )
 
@@ -686,7 +691,7 @@ def test_a_map_that_cannot_be_prepared_fails_the_run() -> None:
         raise ValueError("bad candidate")
 
     service.prepare = reject  # type: ignore[method-assign]
-    _, publisher = _execute(
+    publisher = _execute(
         repository, _ScriptedAgentOrchestrator(_pending_map_response), service
     )
 

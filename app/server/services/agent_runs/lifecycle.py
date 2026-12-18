@@ -55,8 +55,8 @@ class RunLifecycleService:
         self.event_publisher = event_publisher
         self.run_orchestrator = run_orchestrator
         self.render_completion_service = run_orchestrator.render_completion_service
-        self._tasks: set[asyncio.Task[ChatTurnResponse | None]] = set()
-        self._tasks_by_run: dict[str, asyncio.Task[ChatTurnResponse | None]] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._tasks_by_run: dict[str, asyncio.Task[None]] = {}
 
     # -------------------------------------------------------------------------
     def create_conversation(
@@ -211,7 +211,7 @@ class RunLifecycleService:
         self._tasks_by_run[run_id] = task
 
         def discard_task(
-            completed: asyncio.Task[ChatTurnResponse | None],
+            completed: asyncio.Task[None],
         ) -> None:
             self._tasks.discard(completed)
             if self._tasks_by_run.get(run_id) is completed:
