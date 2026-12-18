@@ -410,7 +410,7 @@ async def test_run_policy_snapshot_survives_settings_change_and_checkpoint(
         current_provider_policy,
         ProviderExecutionPolicy,
     )
-    from server.services.agent.agent_loop import AgentLoopOutcome
+    from server.services.agent.run_context import AgentLoopOutcome
 
     captured = []
 

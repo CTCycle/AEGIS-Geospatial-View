@@ -1,4 +1,4 @@
-"""Unified native state machine for bounded agent execution."""
+"""The agent run: iterations, tool batches, finalization and outcomes."""
 
 from __future__ import annotations
 
@@ -78,11 +78,10 @@ from server.services.agent.run_obligations import (
     sync_task_state,
 )
 from server.services.agent.answer_text import (
+    fallback_answer,
     answer_violations,
     basemap_mismatch_note,
     empty_raster_note,
-    evidence_findings,
-    evidence_summary,
     limit_stop_text,
     limitation_disclosure,
     requested_coordinates_note,
@@ -535,19 +534,7 @@ class AgentLoop:
         ensure_run_control(request)
         state.current_iteration = iteration + 1
         sync_task_state(state)
-        iteration_started: dict[str, object] = {
-            "iteration": state.current_iteration,
-            "status": "started",
-            "task_id": active_task_id(state),
-        }
-        state.iteration_trace.append(iteration_started)
-        request.budget.record_iteration(iteration_started)
-        await emit_trace(
-            request,
-            "iteration_started",
-            {"status": "started"},
-            task_id=active_task_id(state),
-        )
+        await self._record_iteration(request, "started")
         model_limit = request.budget.max_model_calls or request.max_model_calls
         catalog_cursor = pending_catalog_discovery_cursor(state)
         if state.model_calls >= model_limit and catalog_cursor is None:
@@ -556,15 +543,15 @@ class AgentLoop:
             )
         transition(state, AgentPhase.BUILD_TOOL_CONTEXT, request.budget)
         tools = self.tool_registry.expose(state)
+        tool_names = [tool.name for tool in tools]
         await emit_trace(
             request,
             "tools_available",
             {
-                "tools": [tool.name for tool in tools],
+                "tools": tool_names,
                 "phase": state.phase.value,
             },
         )
-        exposed_tool_names = frozenset(item.name for item in tools)
         if not tools and route.task_mode == "execute" and not state.tool_results:
             return self._failed(
                 state,
@@ -573,28 +560,7 @@ class AgentLoop:
                 category="model_capability",
             )
         transition(state, AgentPhase.MODEL_STEP, request.budget)
-        server_call: LLMToolCall | None = None
-        if catalog_cursor is not None:
-            server_call = LLMToolCall(
-                id=f"catalog-page-{state.current_iteration}-{catalog_cursor}",
-                name="discover_geospatial_capabilities",
-                arguments={"cursor": catalog_cursor, "limit": 12},
-            )
-        elif (
-            state.route_source == "fast"
-            and route.operation == "show_location_on_map"
-            and route.presentation == "both"
-            and not state.tool_results
-            and "resolve_geospatial_location" in exposed_tool_names
-            and len(targets := unresolved_route_targets(state)) == 1
-        ):
-            # On the narrow coordinate-display route, the input already fixes
-            # the exact place. An extra model step can only drop qualifiers.
-            server_call = LLMToolCall(
-                id=f"server-target-resolution-{state.request_id}",
-                name="resolve_geospatial_location",
-                arguments={"query": targets[0]},
-            )
+        server_call = self._server_decided_call(state, route, tool_names)
         result = (
             LLMResult(content="", tool_calls=[server_call])
             if server_call is not None
@@ -611,142 +577,227 @@ class AgentLoop:
             },
         )
         if result.tool_calls:
-            if server_call is None:
-                messages.extend(assistant_and_tool_messages(result))
-            tool_results = await self._execute_calls(
+            return await self._tool_step(
                 request,
-                result.tool_calls,
-                state,
-                exposed_tool_names=exposed_tool_names,
+                provider,
+                messages,
+                route,
+                result,
+                tool_names,
+                server_decided=server_call is not None,
             )
-            if await self.route_control.downgrade_unrenderable_route(
-                request, route, tool_results
-            ) or await self.route_control.revise_route(
-                request, provider, messages, route, result.tool_calls, tool_results
-            ):
-                if server_call is None:
-                    messages.extend(
-                        tool_result_messages(
-                            result.tool_calls,
-                            tool_results,
-                            max_chars=request.max_tool_result_chars,
-                        )
-                    )
-                state.provider_continuation = [
-                    dict(item) for item in protocol_messages(messages)
-                ]
-                sync_task_state(state)
-                await checkpoint(request)
-                await self._emit_iteration_completed(request, "continue")
-                return None
-            location_map_recovery = await self._run_server_calls(
-                request, location_only_map_calls(state, route)
+        return await self._text_step(
+            request, provider, messages, route, result, tool_names
+        )
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _server_decided_call(
+        state: AgentRunState, route: CapabilityRoute, tool_names: list[str]
+    ) -> LLMToolCall | None:
+        """The next call when the state already fixes it, sparing a model step."""
+
+        catalog_cursor = pending_catalog_discovery_cursor(state)
+        if catalog_cursor is not None:
+            return LLMToolCall(
+                id=f"catalog-page-{state.current_iteration}-{catalog_cursor}",
+                name="discover_geospatial_capabilities",
+                arguments={"cursor": catalog_cursor, "limit": 12},
             )
-            if (
-                not location_map_recovery
-                and tool_results
-                and all(
-                    item.status == "failed"
-                    and item.error is not None
-                    and (
-                        item.error.error_type in {"tool_not_exposed", "unknown_tool"}
-                        # The data is complete and only the map is left, but the
-                        # model's own map plan is invalid: map the evidence.
-                        or (
-                            item.tool_name == "apply_map_plan"
-                            and item.error.error_type
-                            in {"schema_validation", "semantic_validation"}
-                        )
-                    )
-                    for item in tool_results
-                )
-            ):
-                location_map_recovery = await self._run_server_calls(
-                    request, evidence_map_calls(state, route)
-                )
-            if location_map_recovery:
-                # A successful location lookup is enough to complete a
-                # location-only map contract.  Providers can otherwise keep
-                # repeating the same lookup until the iteration budget is
-                # exhausted instead of issuing the required map plan.
-                tool_results.extend(location_map_recovery)
-            tool_results.extend(
-                await self._run_server_calls(
-                    request,
-                    empty_result_alternative_calls(
-                        state, route, tool_results, self.tool_executor.policy_engine
-                    ),
-                )
+        if (
+            state.route_source == "fast"
+            and route.operation == "show_location_on_map"
+            and route.presentation == "both"
+            and not state.tool_results
+            and "resolve_geospatial_location" in tool_names
+            and len(targets := unresolved_route_targets(state)) == 1
+        ):
+            # On the narrow coordinate-display route, the input already fixes
+            # the exact place. An extra model step can only drop qualifiers.
+            return LLMToolCall(
+                id=f"server-target-resolution-{state.request_id}",
+                name="resolve_geospatial_location",
+                arguments={"query": targets[0]},
             )
-            ensure_run_control(request)
-            if server_call is None:
-                messages.extend(
-                    tool_result_messages(
-                        result.tool_calls,
-                        tool_results,
-                        max_chars=request.max_tool_result_chars,
-                    )
-                )
-            state.provider_continuation = [
-                dict(item) for item in protocol_messages(messages)
-            ]
-            if any(item.tool_name not in _DERIVATION_TOOLS for item in tool_results):
-                # New data or map work postdates the held-back answer.
-                state.deferred_answer = None
-            transition(state, AgentPhase.UPDATE_STATE, request.budget)
+        return None
+
+    # -------------------------------------------------------------------------
+    async def _tool_step(
+        self,
+        request: AgentLoopRequest,
+        provider: AgentProvider,
+        messages: list[dict[str, Any]],
+        route: CapabilityRoute,
+        result: LLMResult,
+        tool_names: list[str],
+        *,
+        server_decided: bool,
+    ) -> AgentLoopOutcome | None:
+        """Execute one batch of calls and decide whether the run goes on."""
+
+        state = request.state
+        # The model sees results only for calls it made itself.
+        model_calls = [] if server_decided else result.tool_calls
+        if model_calls:
+            messages.extend(assistant_and_tool_messages(result))
+        tool_results = await self._execute_calls(
+            request,
+            result.tool_calls,
+            state,
+            exposed_tool_names=tool_names,
+        )
+        if await self.route_control.downgrade_unrenderable_route(
+            request, route, tool_results
+        ) or await self.route_control.revise_route(
+            request, provider, messages, route, result.tool_calls, tool_results
+        ):
+            self._record_tool_results(request, messages, model_calls, tool_results)
             sync_task_state(state)
-            transition(state, AgentPhase.EVALUATE_STOP, request.budget)
-            stop = evaluate_stop(
-                state,
-                tool_results,
-                max_consecutive_tool_failures=request.max_consecutive_tool_failures,
-                max_validation_corrections=request.max_validation_corrections,
-                max_discovery_attempts=request.max_discovery_attempts,
-            )
             await checkpoint(request)
-            if (
-                stop is None
-                and route.task_mode == "execute"
-                and state.prepared_map_session is None
-                and (
-                    # A completed empty query is the answer: nothing to map, rank
-                    # or compare, so say so instead of presenting empty data.
-                    data_verified_empty(state)
-                    or (
-                        bool(state.completion_requirements)
-                        and not pending_native_requirements(state)
-                    )
+            await self._record_iteration(request, "continue")
+            return None
+        await self._run_follow_up_calls(request, route, tool_results)
+        ensure_run_control(request)
+        self._record_tool_results(request, messages, model_calls, tool_results)
+        if any(item.tool_name not in _DERIVATION_TOOLS for item in tool_results):
+            # New data or map work postdates the held-back answer.
+            state.deferred_answer = None
+        transition(state, AgentPhase.UPDATE_STATE, request.budget)
+        sync_task_state(state)
+        transition(state, AgentPhase.EVALUATE_STOP, request.budget)
+        stop = evaluate_stop(
+            state,
+            tool_results,
+            max_consecutive_tool_failures=request.max_consecutive_tool_failures,
+            max_validation_corrections=request.max_validation_corrections,
+            max_discovery_attempts=request.max_discovery_attempts,
+        )
+        await checkpoint(request)
+        if (
+            stop is None
+            and route.task_mode == "execute"
+            and state.prepared_map_session is None
+            and (
+                # A completed empty query is the answer: nothing to map, rank
+                # or compare, so say so instead of presenting empty data.
+                data_verified_empty(state)
+                or (
+                    bool(state.completion_requirements)
+                    and not pending_native_requirements(state)
                 )
-            ):
-                final_text = await self._finalize_completed_request(
-                    request, provider, messages
-                )
-                return await self._finish(request, final_text, "goal_satisfied")
-            if stop is not None:
-                if await self._continue_after_no_progress(request, messages, stop):
-                    return None
-                if stop[0] == "no_progress":
-                    stalled = await self._stalled_map_outcome(request)
-                    if stalled is not None:
-                        return stalled
-                return await self._finish(request, stop[1], stop[0])
-            if await self._unproductive_step_detected(request, messages):
+            )
+        ):
+            final_text = await self._finalize_completed_request(
+                request, provider, messages
+            )
+            return await self._finish(request, final_text, "goal_satisfied")
+        if stop is not None:
+            if await self._continue_after_no_progress(request, messages, stop):
+                return None
+            if stop[0] == "no_progress":
                 stalled = await self._stalled_map_outcome(request)
                 if stalled is not None:
                     return stalled
-                final_text = await self._finalize_iteration_exhaustion(
-                    request, provider, messages, stop_reason="no_progress"
-                )
-                # A stuck run that gathered results reports them as a limitation.
-                reason = (
-                    "insufficient_evidence"
-                    if any(item.status == "success" for item in state.tool_results)
-                    else "no_progress"
-                )
-                return await self._finish(request, final_text, reason)
-            await self._emit_iteration_completed(request, "continue")
-            return None
+            return await self._finish(request, stop[1], stop[0])
+        if await self._unproductive_step_detected(request, messages):
+            stalled = await self._stalled_map_outcome(request)
+            if stalled is not None:
+                return stalled
+            final_text = await self._finalize_iteration_exhaustion(
+                request, provider, messages, stop_reason="no_progress"
+            )
+            # A stuck run that gathered results reports them as a limitation.
+            reason = (
+                "insufficient_evidence"
+                if any(item.status == "success" for item in state.tool_results)
+                else "no_progress"
+            )
+            return await self._finish(request, final_text, reason)
+        await self._record_iteration(request, "continue")
+        return None
 
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _record_tool_results(
+        request: AgentLoopRequest,
+        messages: list[dict[str, Any]],
+        calls: list[LLMToolCall],
+        results: list[ToolResult],
+    ) -> None:
+        """Add the results to the protocol messages a checkpoint resumes from."""
+
+        if calls:
+            messages.extend(
+                tool_result_messages(
+                    calls, results, max_chars=request.max_tool_result_chars
+                )
+            )
+        request.state.provider_continuation = [
+            dict(item) for item in protocol_messages(messages)
+        ]
+
+    # -------------------------------------------------------------------------
+    async def _run_follow_up_calls(
+        self,
+        request: AgentLoopRequest,
+        route: CapabilityRoute,
+        tool_results: list[ToolResult],
+    ) -> None:
+        """Run the calls a tool batch leaves determined, adding their results."""
+
+        state = request.state
+        # A successful location lookup is enough to complete a location-only
+        # map contract.  Providers can otherwise keep repeating the same lookup
+        # until the iteration budget is exhausted instead of issuing the
+        # required map plan.
+        map_results = await self._run_server_calls(
+            request, location_only_map_calls(state, route)
+        )
+        if (
+            not map_results
+            and tool_results
+            and all(
+                item.status == "failed"
+                and item.error is not None
+                and (
+                    item.error.error_type in {"tool_not_exposed", "unknown_tool"}
+                    # The data is complete and only the map is left, but the
+                    # model's own map plan is invalid: map the evidence.
+                    or (
+                        item.tool_name == "apply_map_plan"
+                        and item.error.error_type
+                        in {"schema_validation", "semantic_validation"}
+                    )
+                )
+                for item in tool_results
+            )
+        ):
+            map_results = await self._run_server_calls(
+                request, evidence_map_calls(state, route)
+            )
+        tool_results.extend(map_results)
+        tool_results.extend(
+            await self._run_server_calls(
+                request,
+                empty_result_alternative_calls(
+                    state, route, tool_results, self.tool_executor.policy_engine
+                ),
+            )
+        )
+
+    # -------------------------------------------------------------------------
+    async def _text_step(
+        self,
+        request: AgentLoopRequest,
+        provider: AgentProvider,
+        messages: list[dict[str, Any]],
+        route: CapabilityRoute,
+        result: LLMResult,
+        tool_names: list[str],
+    ) -> AgentLoopOutcome | None:
+        """Judge a reply without tool calls: an answer, or a step still owed."""
+
+        state = request.state
         if not result.content.strip() and hit_output_limit(result):
             # Reasoning models can spend the whole output budget thinking and
             # return nothing; surface that instead of treating it as an answer.
@@ -769,7 +820,7 @@ class AgentLoop:
                 or f"{final_text}\n\n{_OUTPUT_LIMIT_DISCLOSURE}"
             )
         target_results = await self._run_server_calls(
-            request, route_target_calls(state, exposed_tool_names)
+            request, route_target_calls(state, tool_names)
         )
         if target_results:
             # The text ignored a required lookup; it must not read as progress.
@@ -795,7 +846,7 @@ class AgentLoop:
                 state,
                 route,
                 final_text,
-                available_tools=[item.name for item in tools],
+                available_tools=tool_names,
             )
         )
         if recovery_results and any(
@@ -814,49 +865,46 @@ class AgentLoop:
                 stalled = await self._stalled_map_outcome(request)
                 if stalled is not None:
                     return stalled
-            if final_text and stop[0] not in {
-                "awaiting_render",
-                "clarification_required",
-            }:
-                checked = await self._verified_answer_text(
-                    request, final_text, reason=stop[0]
-                )
-                if not checked:
-                    final_text = (
-                        evidence_findings(state)
-                        or evidence_summary(
-                            state, self.capability_router.capability_registry
-                        )
-                        or (
-                            verified_map_fallback(state)
-                            if state.active_map_session is not None
-                            and state.render_verified
-                            else ""
-                        )
-                        or "The model's answer did not match the verified results."
-                    )
-                    stop = (stop[0], final_text)
-            if stop[0] == "no_progress" and final_text and not recovery_results:
-                # The model keeps answering in text after every correction:
-                # it has concluded no tool can close the gap.  Keep its
-                # answer, disclose what is unmet, and do not call it a crash.
-                stop = (
-                    "insufficient_evidence",
-                    limitation_disclosure(state, final_text),
-                )
-                final_text = stop[1]
-            elif stop[0] == "insufficient_evidence" and final_text:
-                stop = (stop[0], limitation_disclosure(state, final_text))
-                final_text = stop[1]
-            elif stop[0] == "clarification_required" and recovery_results:
-                # The recovery lookup itself asks; the model wrote nothing.
-                final_text = stop[1]
-            return await self._finish(request, final_text, stop[0])
+            final_text, reason = await self._answer_at_stop(
+                request, stop, final_text, recovered=bool(recovery_results)
+            )
+            return await self._finish(request, final_text, reason)
         if final_text:
             # An empty assistant turn carries nothing and nudges the model to repeat it.
             messages.append({"role": "assistant", "content": final_text})
-        await self._emit_iteration_completed(request, "continue")
+        await self._record_iteration(request, "continue")
         return None
+
+    # -------------------------------------------------------------------------
+    async def _answer_at_stop(
+        self,
+        request: AgentLoopRequest,
+        stop: tuple[str, str],
+        final_text: str,
+        *,
+        recovered: bool,
+    ) -> tuple[str, str]:
+        """Check the model's closing text; return it with the stop reason."""
+
+        state = request.state
+        reason, message = stop
+        if final_text and reason not in {"awaiting_render", "clarification_required"}:
+            final_text = (
+                await self._verified_answer_text(request, final_text, reason=reason)
+                or fallback_answer(state, self.capability_router.capability_registry)
+                or "The model's answer did not match the verified results."
+            )
+        if reason == "no_progress" and final_text and not recovered:
+            # The model keeps answering in text after every correction: it has
+            # concluded no tool can close the gap.  Keep its answer, disclose
+            # what is unmet, and do not call it a crash.
+            reason = "insufficient_evidence"
+        if reason == "insufficient_evidence" and final_text:
+            final_text = limitation_disclosure(state, final_text)
+        elif reason == "clarification_required" and recovered:
+            # The recovery lookup itself asks; the model wrote nothing.
+            final_text = message
+        return final_text, reason
 
     # -------------------------------------------------------------------------
     async def _continue_after_no_progress(
@@ -909,7 +957,7 @@ class AgentLoop:
         await self._emit_completion_decision(
             request, reason="no_progress", status="continue"
         )
-        await self._emit_iteration_completed(request, "continue")
+        await self._record_iteration(request, "continue")
         return True
 
     # -------------------------------------------------------------------------
@@ -986,10 +1034,10 @@ class AgentLoop:
         }
 
     # -------------------------------------------------------------------------
-    async def _emit_iteration_completed(
+    async def _record_iteration(
         self,
         request: AgentLoopRequest,
-        status: Literal["continue", "exhausted"],
+        status: Literal["started", "continue", "exhausted"],
     ) -> None:
         state = request.state
         record: dict[str, object] = {
@@ -1001,7 +1049,7 @@ class AgentLoop:
         request.budget.record_iteration(record)
         await emit_trace(
             request,
-            "iteration_completed",
+            "iteration_started" if status == "started" else "iteration_completed",
             {"status": status},
             task_id=active_task_id(state),
         )
@@ -1060,7 +1108,7 @@ class AgentLoop:
         final = limit_stop_text(
             state, self.capability_router.capability_registry, candidate, stop_reason
         )
-        await self._emit_iteration_completed(request, "exhausted")
+        await self._record_iteration(request, "exhausted")
         return final
 
     # -------------------------------------------------------------------------
@@ -1143,15 +1191,8 @@ class AgentLoop:
         return with_disclosure(
             request.state,
             candidate
-            or evidence_findings(request.state)
-            or evidence_summary(
+            or fallback_answer(
                 request.state, self.capability_router.capability_registry
-            )
-            or (
-                verified_map_fallback(request.state)
-                if request.state.active_map_session is not None
-                and request.state.render_verified
-                else ""
             )
             or "No answer could be produced from the available results.",
         )
@@ -1864,10 +1905,3 @@ class AgentLoop:
             request,
             failure_category=reason,
         )
-
-
-__all__ = [
-    "AgentLoop",
-    "AgentLoopOutcome",
-    "AgentLoopRequest",
-]

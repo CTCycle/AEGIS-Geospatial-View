@@ -556,6 +556,21 @@ def verified_map_state_summary(state: AgentRunState) -> str | None:
 
 
 ###############################################################################
+def fallback_answer(state: AgentRunState, registry: CapabilityRegistry) -> str:
+    """Answer from the run's verified results when the model gave no usable text."""
+
+    return (
+        evidence_findings(state)
+        or evidence_summary(state, registry)
+        or (
+            verified_map_fallback(state)
+            if state.active_map_session is not None and state.render_verified
+            else ""
+        )
+    )
+
+
+###############################################################################
 def verified_map_fallback(state: AgentRunState) -> str:
     """Name what the verified map shows when the model returned no text."""
 
