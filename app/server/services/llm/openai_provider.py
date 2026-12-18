@@ -49,6 +49,7 @@ from server.domain.llm.types import (
 ###############################################################################
 class OpenAIProvider(LLMProvider):
     provider_name = "openai"
+    chat_protocol = "openai-responses"
 
     # -------------------------------------------------------------------------
     def __init__(

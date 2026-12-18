@@ -49,6 +49,7 @@ RETIRED_DEEPSEEK_MODELS = frozenset({"deepseek-chat", "deepseek-reasoner"})
 ###############################################################################
 class DeepSeekProvider(LLMProvider):
     provider_name = "deepseek"
+    chat_protocol = "openai-chat-completions"
 
     # -------------------------------------------------------------------------
     def __init__(

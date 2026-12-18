@@ -48,6 +48,7 @@ DEFAULT_GOOGLE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 ###############################################################################
 class GoogleProvider(LLMProvider):
     provider_name = "google"
+    chat_protocol = "google-model"
 
     # -------------------------------------------------------------------------
     def __init__(

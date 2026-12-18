@@ -78,6 +78,8 @@ class LLMResult:
     context_usage: dict[str, Any] | None = None
     # JSON-safe provider-native continuation, isolated from observations/traces.
     provider_continuation: dict[str, Any] | None = None
+    # Processing durations the provider reports itself, in milliseconds.
+    provider_timings: dict[str, int] = field(default_factory=lambda: dict[str, int]())
 
 
 ###############################################################################

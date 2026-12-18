@@ -94,6 +94,7 @@ class _OllamaLibraryParser(HTMLParser):
 ###############################################################################
 class OllamaProvider(LLMProvider):
     provider_name = "ollama"
+    chat_protocol = "ollama-chat"
 
     # -------------------------------------------------------------------------
     def __init__(
@@ -599,7 +600,26 @@ class OllamaProvider(LLMProvider):
             tool_calls=tool_calls,
             finish_reason=str(response.get("done_reason") or "") or None,
             context_usage=usage.to_dict(),
+            provider_timings=self._provider_timings(response),
         )
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _provider_timings(response: dict[str, Any]) -> dict[str, int]:
+        # Ollama reports processing durations in ns. They stay separate from
+        # observed wall time; it has no standalone queue metric, and the
+        # difference also includes transport.
+        durations = {
+            "provider_total_ms": response.get("total_duration"),
+            "provider_load_ms": response.get("load_duration"),
+            "provider_prompt_eval_ms": response.get("prompt_eval_duration"),
+            "provider_eval_ms": response.get("eval_duration"),
+        }
+        return {
+            label: value // 1_000_000
+            for label, value in durations.items()
+            if type(value) is int and value >= 0
+        }
 
     # -------------------------------------------------------------------------
     @staticmethod

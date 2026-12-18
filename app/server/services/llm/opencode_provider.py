@@ -595,6 +595,14 @@ class OpenCodeProvider(DeepSeekProvider):
 
     # -------------------------------------------------------------------------
     async def achat(self, request: LLMRequest, **kwargs: Any):  # type: ignore[no-untyped-def]
+        if self.provider_name == OPENCODE_GO_PROVIDER:
+            # OpenCode Go's thinking-mode models reject explicit tool_choice
+            # values while tools are enabled.  Disabling thinking selects the
+            # provider's compatible native-tool contract without changing the
+            # configured provider or model.
+            request = replace(
+                request, metadata={"thinking_mode": "disabled", **request.metadata}
+            )
         transport, routed = self._route(request)
         if transport is not self:
             return await transport.achat(routed, **kwargs)

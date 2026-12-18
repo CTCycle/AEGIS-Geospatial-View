@@ -3721,12 +3721,6 @@ class AgentLoop:
         metadata["protocol"] = protocol
         if endpoint_host is not None:
             metadata["endpoint_host"] = endpoint_host
-        if request.provider == "opencode-go":
-            # OpenCode Go's thinking-mode models reject explicit tool_choice
-            # values while tools are enabled.  Disabling thinking selects the
-            # provider's compatible native-tool contract without changing the
-            # configured provider or model.
-            metadata["thinking_mode"] = "disabled"
         profile_metadata = dict(request.context_profile_metadata)
         if (
             profile_metadata.get("context_profile_provider") == request.provider
@@ -3781,19 +3775,7 @@ class AgentLoop:
                         ),
                         timeout=timeout,
                     )
-                    if request.provider == "ollama":
-                        # Ollama reports processing durations in ns. Keep these
-                        # separate from observed wall time; it has no standalone
-                        # queue metric, and the difference also includes transport.
-                        for field, label in (
-                            ("total_duration", "provider_total_ms"),
-                            ("load_duration", "provider_load_ms"),
-                            ("prompt_eval_duration", "provider_prompt_eval_ms"),
-                            ("eval_duration", "provider_eval_ms"),
-                        ):
-                            value = result.raw.get(field)
-                            if type(value) is int and value >= 0:
-                                stage_metadata[label] = value // 1_000_000
+                    stage_metadata.update(result.provider_timings)
                 self._ensure_run_control(request)
                 self._record_context_usage(
                     request,
@@ -3977,20 +3959,9 @@ class AgentLoop:
     @staticmethod
     def _provider_protocol(provider: AgentProvider, model: str) -> str:
         protocol_for_model = getattr(provider, "protocol_for_model", None)
-        if callable(protocol_for_model):
-            try:
-                protocol = protocol_for_model(model)
-            except Exception:
-                protocol = None
-            if isinstance(protocol, str) and protocol.strip():
-                return protocol.strip()
-        provider_name = str(getattr(provider, "provider_name", ""))
-        return {
-            "openai": "openai-responses",
-            "google": "google-model",
-            "deepseek": "openai-chat-completions",
-            "ollama": "ollama-chat",
-        }.get(provider_name, "unknown")
+        if not callable(protocol_for_model):
+            return "unknown"
+        return str(protocol_for_model(model))
 
     # -------------------------------------------------------------------------
     @staticmethod

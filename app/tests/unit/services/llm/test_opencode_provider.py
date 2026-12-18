@@ -321,7 +321,6 @@ def test_lone_required_tool_omits_tool_choice_on_opencode(
         model="deepseek-v4-flash",
         provider_session_id="conversation-1",
         messages=[{"role": "user", "content": "Hello"}],
-        metadata={"thinking_mode": "disabled"},
     )
     tools = [LLMToolDefinition(name, "d", {"type": "object"}) for name in tool_names]
 
@@ -634,7 +633,6 @@ def test_rejected_thinking_control_is_dropped_and_remembered_for_the_model(
         model="deepseek-v4-flash",
         provider_session_id="conversation-1",
         messages=[{"role": "user", "content": "Hello"}],
-        metadata={"thinking_mode": "disabled"},
     )
 
     assert run_async_in_thread(provider.achat(request)).content == "answer"

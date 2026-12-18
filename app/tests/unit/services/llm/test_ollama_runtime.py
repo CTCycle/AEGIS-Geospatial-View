@@ -9,6 +9,7 @@ from server.services.llm.request_deadline import remaining_request_seconds
 from server.services.llm.errors import LLMProviderRequestError, safe_failure_detail
 from server.configurations.settings import AgentExecutionSettings
 from server.services.llm.transport import LLMTransportPolicy
+from tests.conftest import run_async_in_thread
 
 # --- test_ollama_capability_cache.py ---
 
@@ -454,3 +455,24 @@ def test_library_listing_keeps_only_each_card_description(
     assert [(model.name, model.description) for model in models] == [
         ("llama3.1", "A model from Meta.")
     ]
+
+
+###############################################################################
+def test_chat_reports_the_durations_ollama_measured_in_milliseconds() -> None:
+    class _Timed(_Provider):
+        def _post_json(self, path: str, payload: dict, **kwargs):  # noqa: ANN003, ANN201
+            return {
+                "message": {"content": "ready"},
+                "total_duration": 2_500_000_000,
+                "eval_duration": 1_999_999,
+                "load_duration": -1,
+                "prompt_eval_duration": None,
+            }
+
+    request = LLMRequest(
+        model="runtime-model", messages=[{"role": "user", "content": "Hello"}]
+    )
+
+    result = run_async_in_thread(_Timed().achat(request))
+
+    assert result.provider_timings == {"provider_total_ms": 2500, "provider_eval_ms": 1}

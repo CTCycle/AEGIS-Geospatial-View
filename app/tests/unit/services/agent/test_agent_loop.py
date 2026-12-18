@@ -2113,9 +2113,7 @@ async def test_transition_budget_exhaustion_has_a_distinct_terminal_reason() -> 
 
 ###############################################################################
 @pytest.mark.asyncio
-async def test_opencode_go_native_calls_use_conversation_session_and_compatible_thinking_mode() -> (
-    None
-):
+async def test_native_calls_use_the_conversation_as_provider_session() -> None:
     provider = FakeProvider([LLMResult(content="ready")])
     loop = _loop(provider)
     state = _state()
@@ -2136,7 +2134,6 @@ async def test_opencode_go_native_calls_use_conversation_session_and_compatible_
 
     captured = provider.requests[0]["request"]
     assert captured.provider_session_id == state.conversation_id
-    assert captured.metadata["thinking_mode"] == "disabled"
 
 
 ###############################################################################

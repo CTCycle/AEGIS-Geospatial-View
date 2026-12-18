@@ -92,6 +92,13 @@ def capped_output_tokens(configured: object, maximum: object) -> int | None:
 ###############################################################################
 class LLMProvider(ABC):
     provider_name: str
+    chat_protocol: str = "unknown"
+
+    # -------------------------------------------------------------------------
+    def protocol_for_model(self, model: str) -> str:
+        """Name the wire protocol used for ``model`` in traces and diagnostics."""
+        _ = model
+        return self.chat_protocol
 
     # -------------------------------------------------------------------------
     @abstractmethod
