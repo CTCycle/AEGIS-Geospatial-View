@@ -326,9 +326,6 @@ class AgentLoopRequest:
     model: str
     state: AgentRunState
     budget: AgentExecutionBudget
-    messages: list[dict[str, Any]] = field(
-        default_factory=lambda: list[dict[str, Any]]()
-    )
     context_profile_metadata: dict[str, Any] = field(
         default_factory=lambda: dict[str, Any]()
     )
@@ -941,8 +938,7 @@ class AgentLoop:
                     # or compare, so say so instead of presenting empty data.
                     data_verified_empty(state)
                     or (
-                        state.context_hydrated
-                        and bool(state.completion_requirements)
+                        bool(state.completion_requirements)
                         and not self._pending_native_requirements(state)
                     )
                 )
@@ -1441,7 +1437,7 @@ class AgentLoop:
 
         candidate = candidate or self._gathered_findings(state)
         limit_label = _LIMIT_LABELS.get(stop_reason, "execution limit")
-        pending = self._pending_requirements_for_task_state(state)
+        pending = self._pending_native_requirements(state, include_render=False)
         if state.render_retry_exhausted:
             suffix = (
                 "The map renderer did not produce a verified result after "
@@ -1889,12 +1885,7 @@ class AgentLoop:
     # -------------------------------------------------------------------------
     @staticmethod
     def completion_summary(state: AgentRunState) -> CompletionSummary:
-        summary = build_completion_summary(state, AgentLoop._completion_checks(state))
-        # Like the pending requirements, obligations are judged once the run's
-        # tool context exists; an unhydrated state has verified nothing yet.
-        if state.context_hydrated:
-            return summary
-        return summary.model_copy(update={"obligations": []})
+        return build_completion_summary(state, AgentLoop._completion_checks(state))
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -2396,25 +2387,6 @@ class AgentLoop:
         # making the task ledger authoritative for its own namespace.
         raw.update(typed.to_payload())
         state.task_state = raw
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _pending_requirements_for_task_state(state: AgentRunState) -> list[str]:
-        checks = AgentLoop._completion_checks(state)
-        contract = state.completion_contract
-        if contract is None:
-            return []
-        required = list(contract.requirements)
-        if (
-            contract.temporal_scope_required
-            and "temporal_scope_applied" not in required
-        ):
-            required.append("temporal_scope_applied")
-        if contract.spatial_scope_required and "spatial_scope_applied" not in required:
-            required.append("spatial_scope_applied")
-        if requested_transform_unmet(state):
-            required.append("requested_transform_applied")
-        return [name for name in required if not checks.get(name, False)]
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -3642,8 +3614,6 @@ class AgentLoop:
         """Rebuild semantic context while retaining provider protocol state."""
 
         state = request.state
-        if not state.context_hydrated:
-            return list(messages)
         protocol_messages = self._protocol_messages(messages)
         if not protocol_messages and state.provider_continuation:
             protocol_messages = self._protocol_messages(
@@ -4919,12 +4889,7 @@ class AgentLoop:
                 # mistaken for another no-progress map response.
                 if state.render_verified:
                     return "goal_satisfied", text
-                return (
-                    "no_progress"
-                    if tools and state.context_hydrated
-                    else "insufficient_evidence",
-                    text,
-                )
+                return "no_progress" if tools else "insufficient_evidence", text
             return "goal_satisfied", text
         return None
 
@@ -5419,29 +5384,24 @@ class AgentLoop:
     @staticmethod
     def _initial_messages(request: AgentLoopRequest) -> list[dict[str, Any]]:
         state = request.state
-        if state.context_hydrated:
-            return build_native_context_messages(
-                current_user_message=state.user_message,
-                recent_messages=state.recent_messages,
-                active_directives=state.active_directives,
-                task_state=state.task_state,
-                map_memory=state.map_memory,
-                summary=state.summary,
-                relevant_tool_outcomes=state.relevant_tool_outcomes,
-                render_observations=[
-                    item.model_dump(mode="json")
-                    for item in state.render_observations[-8:]
-                ],
-                policy_constraints=state.policy_constraints,
-                context_selection={
-                    "included_message_ids": state.included_message_ids,
-                    "omitted_message_ids": state.omitted_message_ids,
-                    "summarized_through_turn_index": state.summarized_through_turn_index,
-                },
-            )
-        return list(request.messages) or [
-            {"role": "user", "content": state.user_message}
-        ]
+        return build_native_context_messages(
+            current_user_message=state.user_message,
+            recent_messages=state.recent_messages,
+            active_directives=state.active_directives,
+            task_state=state.task_state,
+            map_memory=state.map_memory,
+            summary=state.summary,
+            relevant_tool_outcomes=state.relevant_tool_outcomes,
+            render_observations=[
+                item.model_dump(mode="json") for item in state.render_observations[-8:]
+            ],
+            policy_constraints=state.policy_constraints,
+            context_selection={
+                "included_message_ids": state.included_message_ids,
+                "omitted_message_ids": state.omitted_message_ids,
+                "summarized_through_turn_index": state.summarized_through_turn_index,
+            },
+        )
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -5703,60 +5663,41 @@ class AgentLoop:
 
     # -------------------------------------------------------------------------
     @staticmethod
-    def _pending_native_requirements(state: AgentRunState) -> list[str]:
-        if not state.context_hydrated or state.completion_contract is None:
+    def _pending_native_requirements(
+        state: AgentRunState, *, include_render: bool = True
+    ) -> list[str]:
+        contract = state.completion_contract
+        if contract is None:
             return []
         # Scope is bound by the server-owned execution adapter.  A
         # successful/empty/partial capability observation therefore proves
         # that the selected temporal and spatial contract was applied to the
         # provider request, without trusting model-supplied geometry.
         checks = AgentLoop._completion_checks(state)
-        required_names = list(state.completion_contract.requirements)
-        if (
-            state.completion_contract.temporal_scope_required
-            and "temporal_scope_applied" not in required_names
-        ):
-            required_names.append("temporal_scope_applied")
-        if (
-            state.completion_contract.spatial_scope_required
-            and "spatial_scope_applied" not in required_names
-        ):
-            required_names.append("spatial_scope_applied")
+        required = list(contract.requirements)
+        if contract.temporal_scope_required:
+            required.append("temporal_scope_applied")
+        if contract.spatial_scope_required:
+            required.append("spatial_scope_applied")
         if requested_transform_unmet(state):
-            required_names.append("requested_transform_applied")
+            required.append("requested_transform_applied")
         if (
-            state.completion_contract.render_verification_required
-            and "render_verified" not in required_names
+            include_render
+            and contract.render_verification_required
             and state.render_observations
         ):
             # Before the first candidate is prepared, map_candidate_prepared
             # is the actionable obligation. Once the browser has reported a
             # result, expose the explicit render requirement so a failed
             # observation drives a correction rather than a false completion.
-            required_names.append("render_verified")
-        return [name for name in required_names if not checks.get(name, False)]
+            required.append("render_verified")
+        return [name for name in dict.fromkeys(required) if not checks.get(name, False)]
 
     # -------------------------------------------------------------------------
     @staticmethod
     def _working_state_message(state: AgentRunState, limit: int) -> str:
-        # A hydrated run already carries tool and render observations in the
-        # canonical context; repeating them here only spends input tokens.
-        observed = not state.context_hydrated
-        tool_result_summaries: list[dict[str, Any]] = (
-            [
-                {
-                    "call_id": item.call_id,
-                    "tool_name": item.tool_name,
-                    "status": item.status,
-                    "summary": item.summary,
-                    "evidence_refs": list(item.evidence_refs),
-                    "error_code": item.error.code if item.error else None,
-                }
-                for item in state.tool_results[-8:]
-            ]
-            if observed
-            else []
-        )
+        # Tool and render observations are already in the canonical context;
+        # repeating them here would only spend input tokens.
         payload: dict[str, Any] = {
             "phase": state.phase.value,
             # The task ledger in the canonical context already lists every
@@ -5798,25 +5739,10 @@ class AgentLoop:
         }
         if reusable:
             payload["reusable_evidence"] = reusable
-        if observed:
-            payload["render_observations"] = [
-                item.model_dump(mode="json") for item in state.render_observations[-4:]
-            ]
-            payload["tool_results"] = tool_result_summaries
         serialized = json.dumps(payload, separators=(",", ":"), default=str)
         if len(serialized) <= max(256, limit):
             return serialized
         compact = dict(payload)
-        if observed:
-            compact["tool_results"] = [
-                {
-                    "tool_name": item["tool_name"],
-                    "status": item["status"],
-                    "summary": str(item["summary"])[:240],
-                    "error_code": item["error_code"],
-                }
-                for item in tool_result_summaries[-3:]
-            ]
         compact["evidence_refs"] = list(state.evidence_refs[-8:])
         serialized = json.dumps(compact, separators=(",", ":"), default=str)
         if len(serialized) <= max(256, limit):
@@ -5833,10 +5759,6 @@ class AgentLoop:
             "render_verified": state.render_verified,
             "render_attempts": state.render_attempts,
         }
-        if observed:
-            minimal["render_observations"] = [
-                item.model_dump(mode="json") for item in state.render_observations[-2:]
-            ]
         return json.dumps(minimal, separators=(",", ":"), default=str)
 
     # -------------------------------------------------------------------------

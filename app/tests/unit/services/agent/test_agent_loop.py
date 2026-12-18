@@ -16,7 +16,6 @@ from server.contracts.geospatial import (
     OverlayCollectionState,
     ViewportPolicy,
 )
-from server.domain.agent.context import AgentContextPackage
 from server.domain.agent.evidence import AgentEvidenceSummary
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import (
@@ -65,7 +64,7 @@ from server.services.llm.transport import LLMTransportPolicy
 async def test_catalog_pages_continue_without_additional_model_calls() -> None:
     from server.services.agent.tool_definitions import CapabilityDiscoveryInput
 
-    provider = FakeProvider([])
+    provider = FakeProvider([LLMResult(content="117 sources are available.")])
     loop = _loop(provider)
 
     async def page(arguments, state):
@@ -138,12 +137,13 @@ async def test_catalog_pages_continue_without_additional_model_calls() -> None:
         provider="fake", model="fake", state=state, budget=budget
     )
     messages = []
-    for iteration in range(9):
-        await loop._run_iteration(request, provider, messages, state.route, iteration)
+    outcome = await loop._run_iterations(request, provider, messages, state.route, 0)
     assert AgentLoop._pending_catalog_discovery_cursor(state) is None
     assert state.tool_results[-1].data["total"] == 117
-    assert state.model_calls == 1
-    assert provider.requests == []
+    # Nine pages were read by the server; the model only writes the answer.
+    assert outcome.stopped_reason == "goal_satisfied"
+    assert state.tool_calls == 9
+    assert [item["kwargs"]["tool_choice"] for item in provider.requests] == ["none"]
     assert messages == []
 
 
@@ -351,7 +351,7 @@ def _route_call() -> LLMResult:
 async def test_loop_routes_exposes_tools_and_finishes_from_final_model_text() -> None:
     provider = FakeProvider(
         [
-            _route_call(),
+            _text_route_call(),
             LLMResult(content="Hospitals found."),
         ]
     )
@@ -394,6 +394,13 @@ def _route_call_with(*, drop: str | None = None, **updates: Any) -> LLMResult:
 
 
 ###############################################################################
+def _text_route_call() -> LLMResult:
+    """A route whose answer needs no retrieved data."""
+
+    return _route_call_with(primary_domain="conversation", capability_queries=[])
+
+
+###############################################################################
 async def _run_route(provider: FakeProvider, **options: Any) -> AgentLoopOutcome:
     return await _loop(provider).run(
         AgentLoopRequest(
@@ -425,7 +432,8 @@ async def test_invalid_route_retry_reports_the_failing_fields() -> None:
 
     outcome = await _run_route(provider, trace_callback=trace)
 
-    assert outcome.stopped_reason == "goal_satisfied"
+    # The route is accepted, but no hospital data was retrieved.
+    assert outcome.stopped_reason == "insufficient_evidence"
     correction = json.loads(provider.requests[1]["request"].messages[-1]["content"])
     assert correction["route_invalid"] is True
     assert [error["field"] for error in correction["errors"]] == ["primary_domain"]
@@ -450,7 +458,8 @@ async def test_final_route_attempt_drops_invalid_optional_scope() -> None:
 
     outcome = await _run_route(provider)
 
-    assert outcome.stopped_reason == "goal_satisfied"
+    # The route is accepted, but no hospital data was retrieved.
+    assert outcome.stopped_reason == "insufficient_evidence"
     assert outcome.state.route is not None
     assert outcome.state.route.spatial_scope is None
     assert outcome.state.route.capability_queries == ["hospitals"]
@@ -615,7 +624,6 @@ def test_question_instead_of_unresolved_place_is_a_clarification(
     )
     state = _state()
     state.user_message = "Show it"
-    state.context_hydrated = True
     state.completion_contract = CompletionContract(
         operation="show", requirements=["location_resolved"]
     )
@@ -662,7 +670,6 @@ def test_native_route_promotes_the_execution_profile_once() -> None:
 ###############################################################################
 def test_verified_render_closes_map_completion_contract() -> None:
     state = _state()
-    state.context_hydrated = True
     state.route = CapabilityRoute(
         primary_domain=CapabilityDomain.MAP_RENDERING,
         task_mode="execute",
@@ -860,7 +867,6 @@ async def test_tool_turn_no_progress_after_render_failure_gets_bounded_correctio
         ]
     )
     state = _state()
-    state.context_hydrated = True
     state.route = CapabilityRoute(
         primary_domain=CapabilityDomain.DATA_RETRIEVAL,
         task_mode="execute",
@@ -1230,7 +1236,6 @@ def test_text_coordinate_resolution_does_not_require_provider_evidence() -> None
     assert state.completion_contract.evidence_required is False
 
     state.route = route
-    state.context_hydrated = True
     state.location_refs["colosseum, rome"] = ResolvedLocation(
         label="Colosseum, Rome",
         latitude=41.8909421,
@@ -1254,7 +1259,7 @@ def test_text_coordinate_resolution_does_not_require_provider_evidence() -> None
     assert checks["location_resolved"] is True
     assert checks["required_data_retrieved"] is True
     assert (
-        AgentLoop._pending_requirements_for_task_state(  # pyright: ignore[reportPrivateUsage]
+        AgentLoop._pending_native_requirements(  # pyright: ignore[reportPrivateUsage]
             state
         )
         == []
@@ -1289,7 +1294,6 @@ def test_text_evidence_inspection_requires_only_a_saved_inspection_result(
     assert state.completion_contract.requirements == ["evidence_inspected"]
     assert state.completion_contract.evidence_required is False
 
-    state.context_hydrated = True
     state.tool_results.append(
         ToolResult(
             call_id="inspect-evidence",
@@ -1305,7 +1309,7 @@ def test_text_evidence_inspection_requires_only_a_saved_inspection_result(
 
     assert checks["evidence_inspected"] is True
     assert (
-        AgentLoop._pending_requirements_for_task_state(  # pyright: ignore[reportPrivateUsage]
+        AgentLoop._pending_native_requirements(  # pyright: ignore[reportPrivateUsage]
             state
         )
         == []
@@ -1372,7 +1376,6 @@ def test_capability_discovery_route_completes_on_catalog_result() -> None:
     ]
     assert state.completion_contract.spatial_scope_required is False
 
-    state.context_hydrated = True
     state.location_refs["florence, italy"] = ResolvedLocation(
         label="Florence, Tuscany, Italy", latitude=43.7696, longitude=11.2558
     )
@@ -1389,7 +1392,7 @@ def test_capability_discovery_route_completes_on_catalog_result() -> None:
 
     assert AgentLoop._completion_checks(state)["capabilities_discovered"] is True  # pyright: ignore[reportPrivateUsage]
     assert (
-        AgentLoop._pending_requirements_for_task_state(  # pyright: ignore[reportPrivateUsage]
+        AgentLoop._pending_native_requirements(  # pyright: ignore[reportPrivateUsage]
             state
         )
         == []
@@ -1677,7 +1680,6 @@ def test_text_geocode_resolution_satisfies_data_and_spatial_completion() -> None
     )
     state.route = route
     AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
-    state.context_hydrated = True
     state.location_refs["rome, italy"] = ResolvedLocation(
         label="Rome, Italy",
         latitude=41.9028,
@@ -1704,7 +1706,7 @@ def test_text_geocode_resolution_satisfies_data_and_spatial_completion() -> None
     assert checks["required_data_retrieved"] is True
     assert checks["spatial_scope_applied"] is True
     assert (
-        AgentLoop._pending_requirements_for_task_state(  # pyright: ignore[reportPrivateUsage]
+        AgentLoop._pending_native_requirements(  # pyright: ignore[reportPrivateUsage]
             state
         )
         == []
@@ -1806,7 +1808,6 @@ async def test_location_only_map_recovery_replaces_stale_failure_text(
         capability_queries=["basemap", "location map view"],
     )
     state = _state()
-    state.context_hydrated = True
     state.route = route
     state.location_refs["great barrier reef, australia"] = ResolvedLocation(
         label="Great Barrier Reef, Australia",
@@ -1873,7 +1874,6 @@ async def test_location_only_map_recovery_runs_after_a_location_tool_result(
     )
     loop = _loop(provider)
     state = _state()
-    state.context_hydrated = True
     state.route = CapabilityRoute(
         primary_domain=CapabilityDomain.MAP_RENDERING,
         task_mode="execute",
@@ -2035,7 +2035,6 @@ def test_location_only_map_recovery_can_reuse_one_close_current_route_ref() -> N
 ###############################################################################
 def test_hydrated_parent_location_never_satisfies_an_unresolved_landmark() -> None:
     state = _state()
-    state.context_hydrated = True
     route = CapabilityRoute(
         primary_domain=CapabilityDomain.MAP_RENDERING,
         task_mode="execute",
@@ -2423,7 +2422,7 @@ async def test_loop_preserves_malformed_tool_call_as_failure() -> None:
 async def test_successful_tool_is_followed_by_one_final_model_step() -> None:
     provider = FakeProvider(
         [
-            _route_call(),
+            _text_route_call(),
             LLMResult(
                 content="",
                 tool_calls=[
@@ -2450,7 +2449,11 @@ async def test_successful_tool_is_followed_by_one_final_model_step() -> None:
     assert outcome.final_text == "The tool result is complete."
     assert len(provider.requests) == 3
     assert outcome.state.tool_calls == 1
-    assistant_message = provider.requests[2]["request"].messages[1]
+    assistant_message = next(
+        item
+        for item in provider.requests[2]["request"].messages
+        if item.get("tool_calls")
+    )
     assert assistant_message["tool_calls"][0]["name"] == "test_tool"
     assert assistant_message["tool_calls"][0]["arguments"] == {}
 
@@ -2496,7 +2499,7 @@ async def test_an_empty_final_answer_gets_one_correction_then_an_honest_fallback
 async def test_model_cap_exhaustion_summarizes_gathered_evidence() -> None:
     provider = FakeProvider(
         [
-            _route_call(),
+            _text_route_call(),
             LLMResult(
                 content="",
                 tool_calls=[LLMToolCall(id="call-1", name="test_tool", arguments={})],
@@ -2682,14 +2685,8 @@ async def test_hydrated_context_is_rebuilt_with_the_latest_observation() -> None
         ]
     )
     state = _state()
-    state.context_hydrated = True
     state.recent_messages = [{"role": "assistant", "content": "Earlier context."}]
     state.task_state = {"task": "find hospitals"}
-    package = AgentContextPackage(
-        current_user_message=state.user_message,
-        recent_messages=state.recent_messages,
-        task_state=state.task_state,
-    )
     state.active_directives = [
         {"directive_id": "d1", "normalized_text": "Use verified sources."}
     ]
@@ -2701,7 +2698,6 @@ async def test_hydrated_context_is_rebuilt_with_the_latest_observation() -> None
             model="fake-model",
             state=state,
             budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
-            messages=package.recent_messages,
         )
     )
 
@@ -2804,7 +2800,6 @@ def test_capability_description_observation_preserves_contract_and_schema() -> N
 ###############################################################################
 def test_trimmed_tool_results_stay_visible_through_canonical_context() -> None:
     state = _state()
-    state.context_hydrated = True
     state.tool_results = [
         ToolResult(
             call_id=call_id,
@@ -2958,7 +2953,7 @@ async def test_successful_duplicate_call_replays_without_external_tool_execution
 ):
     provider = FakeProvider(
         [
-            _route_call(),
+            _text_route_call(),
             LLMResult(
                 content="",
                 tool_calls=[LLMToolCall(id="call-1", name="test_tool", arguments={})],
@@ -3755,7 +3750,6 @@ async def test_identical_invalid_call_gets_repeat_feedback_and_ends_as_model_inc
         ]
     )
     state = _state()
-    state.context_hydrated = True
     state.route = CapabilityRoute(
         primary_domain=CapabilityDomain.DATA_RETRIEVAL,
         task_mode="execute",
@@ -3866,10 +3860,9 @@ def test_impossible_argument_value_ends_as_unsupported_request_with_the_valid_ra
 
 
 ###############################################################################
-def _map_request_state(*, hydrated: bool = True) -> AgentRunState:
+def _map_request_state() -> AgentRunState:
     state = _state()
     state.user_message = "Show wildfire hotspots in Portugal on the map"
-    state.context_hydrated = hydrated
     route = CapabilityRoute(
         primary_domain=CapabilityDomain.DATA_RETRIEVAL,
         task_mode="execute",
@@ -4066,7 +4059,6 @@ async def _s12_turn_four() -> AgentLoopRequest:
         conversation_id="conv_9bf5e08a",
         phase=AgentPhase.EVALUATE_STOP,
         user_message=question,
-        context_hydrated=True,
         route=CapabilityRoute(
             primary_domain=CapabilityDomain.DATA_RETRIEVAL,
             task_mode="execute",
@@ -4286,7 +4278,6 @@ def test_iteration_limit_stop_records_its_termination_reason() -> None:
 async def test_terminal_synthesis_sends_its_summary_when_context_is_hydrated() -> None:
     provider = FakeProvider([LLMResult(content="Rome is 27.3 °C right now.")])
     request = _exhausted_weather_request(provider)
-    request.state.context_hydrated = True
 
     answer = await _loop(provider)._terminal_synthesis(  # pyright: ignore[reportPrivateUsage]
         request, provider, [], reason="iteration_exhaustion"
@@ -4302,7 +4293,7 @@ async def test_terminal_synthesis_sends_its_summary_when_context_is_hydrated() -
 async def test_answer_cut_off_at_the_output_limit_is_rewritten_not_accepted() -> None:
     provider = FakeProvider(
         [
-            _route_call(),
+            _text_route_call(),
             LLMResult(
                 content="Hospitals found: first, second, thi", finish_reason="length"
             ),
@@ -4327,7 +4318,7 @@ async def test_answer_cut_off_at_the_output_limit_is_rewritten_not_accepted() ->
 async def test_answer_cut_off_twice_is_kept_with_a_disclosure() -> None:
     provider = FakeProvider(
         [
-            _route_call(),
+            _text_route_call(),
             LLMResult(content="Hospitals found: first, sec", finish_reason="length"),
             LLMResult(content="Hospitals found: fir", finish_reason="length"),
         ]

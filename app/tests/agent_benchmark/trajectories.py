@@ -686,7 +686,6 @@ async def run_scenario(scenario: Scenario) -> dict[str, Any]:
         conversation_id=scenario.scenario_id,
         phase=AgentPhase.RECEIVE_REQUEST,
         user_message=scenario.user_message,
-        context_hydrated=True,
         recent_messages=list(scenario.recent_messages),
         evidence_refs=list(prior_refs),
     )

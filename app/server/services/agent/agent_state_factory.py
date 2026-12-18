@@ -67,7 +67,6 @@ class AgentStateFactory:
                     context_package.summarized_through_turn_index
                 ),
                 "context_allocation": dict(context_package.context_allocation),
-                "context_hydrated": True,
             }
         return AgentRunState(
             request_id=str(request_id),

@@ -1092,7 +1092,9 @@ class AgentRunState(BaseModel):
     provider_continuation: list[dict[str, object]] = Field(
         default_factory=lambda: list[dict[str, object]]()
     )
-    context_hydrated: bool = False
+    # Unread: every run's context is hydrated. Kept because checkpoints of runs
+    # awaiting a render still carry it and unknown fields are rejected.
+    context_hydrated: bool = True
     execution_policy: dict[str, Any] = Field(default_factory=dict)
     route: CapabilityRoute | None = None
     capability_ids: list[str] = Field(default_factory=lambda: list[str]())

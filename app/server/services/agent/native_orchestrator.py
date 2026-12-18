@@ -264,10 +264,6 @@ class NativeAgentOrchestrator:
                 model=settings.agent_model_name,
                 budget=budget,
                 execution_settings=execution_settings,
-                messages=[
-                    *context_package.recent_messages,
-                    {"role": "user", "content": payload.message},
-                ],
                 context_package=context_package,
                 active_map_session=active_map,
                 location_refs=dict(conversation_state.resolved_locations),

@@ -219,7 +219,6 @@ def _follow_up_state() -> tuple[AgentRunState, ToolResult, _Evidence]:
         request_id="beam",
         conversation_id="beam",
         user_message="Only keep those above magnitude 5",
-        context_hydrated=True,
         evidence_refs=["evidence-1"],
         tool_results=[prior],
         active_map_session=MapSession(
@@ -285,7 +284,6 @@ async def test_both_route_drops_to_text_when_only_non_rendering_sources_match(
         request_id="solar",
         conversation_id="solar",
         user_message="How much solar energy could a rooftop panel produce in Seville?",
-        context_hydrated=True,
     )
     route = CapabilityRoute.model_validate(
         {

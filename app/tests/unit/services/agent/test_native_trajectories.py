@@ -652,6 +652,7 @@ async def test_failed_discovery_provider_has_no_map() -> None:
                 {"capability_id": "openmeteo_weather_forecast"},
             ),
             LLMResult(content="The provider is unavailable; evidence is insufficient."),
+            LLMResult(content="The weather provider could not be reached."),
         ]
     )
     value = AgentRunState(
@@ -719,7 +720,6 @@ async def test_stale_lyon_does_not_bind_italy_search_area() -> None:
         request_id="stale",
         conversation_id="stale",
         user_message="Where in Italy is it hottest?",
-        context_hydrated=True,
         location_refs={
             "lyon": ResolvedLocation(label="Lyon", latitude=45.75, longitude=4.85)
         },
@@ -1031,7 +1031,6 @@ async def test_retrieved_data_is_mapped_when_the_model_map_plan_is_invalid() -> 
         conversation_id="invalid-map-plan",
         phase=AgentPhase.RECEIVE_REQUEST,
         user_message="Show earthquakes in Europe this week on a map.",
-        context_hydrated=True,
     )
 
     result = await loop.run(
@@ -1135,7 +1134,6 @@ async def test_a_target_whose_source_failed_does_not_block_the_other_map(
         conversation_id="lost-target",
         phase=AgentPhase.RECEIVE_REQUEST,
         user_message="Map this week's earthquakes in Europe and in Asia.",
-        context_hydrated=True,
     )
 
     result = await make_loop(model, OneSourceDown()).run(
@@ -1301,7 +1299,6 @@ async def test_a_dataset_whose_only_source_failed_does_not_block_the_other_map(
         conversation_id="dataset-lost",
         phase=AgentPhase.RECEIVE_REQUEST,
         user_message="Find restaurants around Zurich and show the weather there.",
-        context_hydrated=True,
     )
     loop = make_loop(model, PoiSourceDown(), Resolver())
     result = await loop.run(
@@ -1542,7 +1539,6 @@ def test_stale_location_and_analysis_map_gate() -> None:
 @pytest.mark.asyncio
 async def test_geometry_route_requires_evidence_from_the_requested_operation() -> None:
     value = state("Italy")
-    value.context_hydrated = True
     value.route = value.route.model_copy(
         update={"analysis": None, "geometry_operations": ["buffer"]}
     )
@@ -1630,7 +1626,6 @@ async def test_inspect_refuses_a_sort_field_no_record_has() -> None:
 ###############################################################################
 def test_text_stop_is_no_progress_while_derived_locations_are_pending() -> None:
     value = state()
-    value.context_hydrated = True
     AgentLoop._bind_search_area(value, value.route)
     AgentLoop._compile_native_goal(value, value.route)
     assert "result_locations_derived" in AgentLoop._pending_native_requirements(value)
@@ -2824,7 +2819,6 @@ async def test_successful_native_data_stops_before_redundant_model_turns() -> No
     model_results.append(LLMResult(content="The bounded native trajectory completed."))
     provider = _Provider(model_results)
     state = _state()
-    state.context_hydrated = True
     outcome = await _loop(
         provider,
         catalog=_Catalog(empty_first=False),
@@ -3402,7 +3396,6 @@ async def _turn(
         request_id=request_id,
         conversation_id="ledger",
         user_message=message,
-        context_hydrated=True,
         prior_tasks=ledger,
         location_refs=dict(prior.location_refs) if prior else {},
         evidence_refs=list(prior.evidence_refs) if prior else [],
@@ -3502,7 +3495,6 @@ async def _raster_map_run(
         request_id="raster",
         conversation_id="raster",
         user_message=message,
-        context_hydrated=True,
         excluded_capability_ids=list(excluded),
     )
     await make_loop(
@@ -4073,7 +4065,6 @@ async def test_text_answer_ends_the_run_when_no_exposed_tool_can_close_the_pendi
         request_id="off-scope",
         conversation_id="off-scope",
         user_message="How windy is it in Paris right now?",
-        context_hydrated=True,
     )
     result = await make_loop(model, _OffScopeProvider(), CityResolver()).run(
         AgentLoopRequest(
@@ -4177,7 +4168,6 @@ async def test_stored_evidence_follow_up_gets_one_targeted_correction(
         request_id="t2",
         conversation_id="ledger",
         user_message="Which is warmer?",
-        context_hydrated=True,
         location_refs=dict(first.location_refs),
         evidence_refs=refs,
         prior_tasks=list(first.prior_tasks),
@@ -4280,7 +4270,6 @@ async def test_failed_derivation_after_the_targeted_correction_does_not_earn_a_s
         request_id="t2",
         conversation_id="ledger",
         user_message="Which is warmer?",
-        context_hydrated=True,
         location_refs=dict(first.location_refs),
         evidence_refs=refs,
         prior_tasks=list(first.prior_tasks),
@@ -4346,7 +4335,6 @@ async def test_remove_layer_and_show_city_treats_the_layer_label_as_a_layer_not_
         request_id="t2",
         conversation_id="radar-follow-up",
         user_message="Remove that layer and just show Tokyo.",
-        context_hydrated=True,
         location_refs=dict(first.location_refs),
         prior_tasks=merge_ledger(
             [],
@@ -4489,7 +4477,6 @@ async def test_follow_up_map_accepts_only_covering_evidence_from_an_earlier_turn
         phase=AgentPhase.RECEIVE_REQUEST,
         request_id="t2",
         conversation_id="raster",
-        context_hydrated=True,
         user_message="ok, render it please",
         location_refs=places,
         evidence_refs=list(first.evidence_refs),
@@ -4562,7 +4549,6 @@ async def test_text_coordinate_lookup_delivers_the_resolved_coordinates(
         request_id="coords",
         conversation_id="coords",
         user_message="What are the coordinates of Lisbon? Keep the map unchanged.",
-        context_hydrated=True,
     )
     model = _ScriptedProvider(
         [
@@ -4604,7 +4590,6 @@ async def test_text_coordinate_lookup_without_a_location_is_not_completed() -> N
         request_id="coords-unmet",
         conversation_id="coords-unmet",
         user_message="What are the coordinates of Lisbon?",
-        context_hydrated=True,
     )
     model = _ScriptedProvider(
         [
@@ -4782,7 +4767,6 @@ def _geometry_fixture(
     operations: list[str],
 ) -> tuple[AgentRunState, MemoryEvidence, str, str]:
     value = state("Italy")
-    value.context_hydrated = True
     value.route = value.route.model_copy(
         update={"analysis": None, "geometry_operations": operations}
     )
@@ -5023,7 +5007,6 @@ def test_compound_operation_name_becomes_ordered_geometry_steps() -> None:
 ###############################################################################
 def test_place_only_geometry_route_offers_transform_without_evidence() -> None:
     value = state("Italy")
-    value.context_hydrated = True
     value.route = value.route.model_copy(
         update={
             "analysis": None,

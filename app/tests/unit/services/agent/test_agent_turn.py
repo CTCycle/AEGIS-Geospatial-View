@@ -196,6 +196,17 @@ def _route_call() -> LLMResult:
 
 
 ###############################################################################
+def _text_route_call() -> LLMResult:
+    """A route whose answer needs no retrieved data."""
+
+    route = _route_call()
+    route.tool_calls[0].arguments.update(
+        primary_domain="conversation", task_mode="answer", capability_queries=[]
+    )
+    return route
+
+
+###############################################################################
 async def _run(provider: _Provider):
     return await _runner(provider).run(
         AgentTurnRequest(
@@ -212,7 +223,9 @@ async def _run(provider: _Provider):
 ###############################################################################
 @pytest.mark.asyncio
 async def test_native_runner_returns_bounded_response_contract() -> None:
-    response = await _run(_Provider([_route_call(), LLMResult(content="Found them.")]))
+    response = await _run(
+        _Provider([_text_route_call(), LLMResult(content="Found them.")])
+    )
 
     assert response.assistant_message == "Found them."
     assert response.route is not None
@@ -329,11 +342,10 @@ async def test_native_runner_resumes_a_valid_checkpoint_without_rerouting() -> N
         phase=AgentPhase.MODEL_STEP,
         user_message="find hospitals",
         route=CapabilityRoute(
-            primary_domain=CapabilityDomain.DATA_RETRIEVAL,
-            task_mode="execute",
+            primary_domain=CapabilityDomain.CONVERSATION,
+            task_mode="answer",
             presentation="text",
             location_mode="none",
-            capability_queries=["hospitals"],
         ),
         capability_ids=["places:hospitals"],
     )
@@ -368,7 +380,7 @@ async def test_native_runner_persists_safe_checkpoint_boundaries() -> None:
     async def record_checkpoint(state: AgentRunState) -> None:
         checkpoints.append(AgentRunState.from_checkpoint(state.checkpoint()))
 
-    provider = _Provider([_route_call(), LLMResult(content="Completed safely.")])
+    provider = _Provider([_text_route_call(), LLMResult(content="Completed safely.")])
     response = await _runner(provider).run(
         AgentTurnRequest(
             request_id="request-checkpoint",
@@ -543,7 +555,6 @@ def test_factory_hydrates_the_complete_native_context_package() -> None:
         context_package=package,
     )
 
-    assert state.context_hydrated is True
     assert state.active_directives[0]["normalized_text"] == "exclude motorways"
     assert state.task_state == {"active_task_id": "task-1"}
     assert state.map_memory == {"revision": 4}

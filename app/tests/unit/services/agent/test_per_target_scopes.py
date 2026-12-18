@@ -808,7 +808,6 @@ def test_comparison_requires_each_targets_figure_and_fallback_is_not_top_results
             metadata=ToolExecutionMetadata(duration_ms=0),
         )
     )
-    state.context_hydrated = True
     findings = AgentLoop._evidence_findings(state)  # pyright: ignore[reportPrivateUsage]
     assert "Top results" not in findings
     assert "14.2" in findings and "10.9" in findings

@@ -68,9 +68,6 @@ class AgentTurnRequest:
     model: str
     budget: AgentExecutionBudget
     execution_settings: AgentExecutionSettings = AgentExecutionSettings()
-    messages: list[dict[str, Any]] = field(
-        default_factory=lambda: list[dict[str, Any]]()
-    )
     context_package: AgentContextPackage | None = None
     active_map_session: MapSession | None = None
     location_refs: Mapping[str, ResolvedLocation] = field(
@@ -158,7 +155,6 @@ class AgentTurnRunner:
                     model=request.model,
                     state=state,
                     budget=request.budget,
-                    messages=list(request.messages),
                     context_profile_metadata=(
                         dict(request.context_package.context_profile_metadata)
                         if request.context_package is not None
