@@ -4213,9 +4213,14 @@ class AgentLoop:
             result.status == "failed" for result in results
         ):
             state.validation_corrections += 1
-        if results and all(result.status == "failed" for result in results):
-            # One decision failed, however many parallel calls it contained.
-            state.consecutive_tool_failures = failures_before_batch + 1
+        # One decision counts as one failure, however many parallel calls it
+        # contained; a success in the batch restarts the count.
+        state.consecutive_tool_failures = min(
+            state.consecutive_tool_failures,
+            failures_before_batch + 1
+            if all(result.status == "failed" for result in results)
+            else 1,
+        )
         refreshed = await self._refresh_capabilities_after_location(
             request, state, results
         )

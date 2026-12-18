@@ -3069,6 +3069,66 @@ async def test_truncated_tool_batch_answers_every_model_call_id() -> None:
 
 ###############################################################################
 @pytest.mark.asyncio
+async def test_one_mixed_batch_does_not_use_up_the_failure_limit() -> None:
+    async def execute(
+        arguments: ExecuteCapabilityInput, _state: AgentRunState
+    ) -> ToolResult:
+        if arguments.arguments["index"] == 0:
+            return _success("handler-call", arguments.capability_id)
+        return ToolResult(
+            call_id="handler-call",
+            tool_name="execute_geospatial_capability",
+            status="failed",
+            summary="The place is outside the source's coverage.",
+            error=ToolExecutionError(
+                error_type="semantic_validation",
+                code="outside_coverage",
+                message="The place is outside the source's coverage.",
+                retryable=False,
+                recovery="correct_arguments",
+            ),
+            metadata=ToolExecutionMetadata(
+                capability_id="primary-source", provider_id="primary", duration_ms=0
+            ),
+        )
+
+    loop = _loop(
+        _Provider([]), catalog=_Catalog(empty_first=False), execute_handler=execute
+    )
+    request = _request()
+    mixed, failed = (
+        [_execute_call(f"call-{index}", "primary-source", index=index) for index in ids]
+        for ids in (range(6), range(6, 7))
+    )
+
+    request.state.route = CapabilityRoute(
+        primary_domain=CapabilityDomain.DATA_RETRIEVAL,
+        task_mode="execute",
+        presentation="text",
+        location_mode="none",
+        capability_queries=["obscure geospatial data"],
+    )
+    request.state.capability_ids = ["primary-source"]
+
+    first = await loop._execute_calls(request, mixed, request.state)
+    results = await loop._execute_calls(request, failed, request.state)
+
+    assert [result.status for result in first] == ["success"] + ["failed"] * 5
+    assert [result.status for result in results] == ["failed"]
+    assert (
+        loop._evaluate_stop(
+            request.state,
+            results,
+            max_consecutive_tool_failures=request.max_consecutive_tool_failures,
+            max_validation_corrections=request.max_validation_corrections,
+            max_discovery_attempts=request.max_discovery_attempts,
+        )
+        is None
+    )
+
+
+###############################################################################
+@pytest.mark.asyncio
 async def test_cancellation_in_parallel_batch_stops_sibling_tool_handlers() -> None:
     run_signal: dict[str, str | None] = {"value": None}
     completed: list[int] = []
