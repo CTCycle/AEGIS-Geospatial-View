@@ -3802,24 +3802,17 @@ class AgentLoop:
                     call_phase,
                 )
                 return result
-            except asyncio.TimeoutError as exc:
-                usage = self._context_usage_for_request(llm_request)
-                self._record_context_usage(request, usage, attempts, call_phase)
-                error = LLMProviderRequestError(
-                    provider=request.provider,
-                    model=request.model,
-                    stage="model_call",
-                    code="model_call_timeout",
-                    retryable=False,
-                    category="provider_api",
-                    context_usage=usage,
-                    # The call did not complete within this run's per-call
-                    # limit; a slow generation is the usual cause.
-                    timeout_origin="model_call_deadline",
-                    diagnostics={
-                        "exception_type": type(exc).__name__,
-                        "timeout_seconds": round(timeout, 1),
-                    },
+            except AgentRunControlSignal, LLMStructuredOutputError:
+                raise
+            except Exception as exc:
+                error = self._model_call_error(
+                    request, exc, attempts=attempts, timeout=timeout
+                )
+                self._record_context_usage(
+                    request,
+                    self._context_usage_for_request(llm_request, error.context_usage),
+                    attempts,
+                    call_phase,
                 )
                 self._record_provider_failure(
                     request,
@@ -3828,78 +3821,66 @@ class AgentLoop:
                     protocol=protocol,
                     endpoint_host=endpoint_host,
                 )
-                if request.budget.remaining_seconds() <= 0.001:
+                if (
+                    error.timeout_origin == "model_call_deadline"
+                    and request.budget.remaining_seconds() <= 0.001
+                ):
                     raise TimeoutError(
                         "The native agent run deadline expired during a model call."
                     ) from exc
-                raise error from exc
-            except LLMProviderRequestError as exc:
-                self._record_context_usage(
-                    request,
-                    self._context_usage_for_request(llm_request, exc.context_usage),
-                    attempts,
-                    call_phase,
+                delay = (
+                    self._model_retry_delay(request, attempts, error)
+                    if error.retryable and attempts < self._model_attempt_limit(error)
+                    else None
                 )
-                self._record_provider_failure(
-                    request,
-                    exc,
-                    attempts=attempts,
-                    protocol=protocol,
-                    endpoint_host=endpoint_host,
-                )
-                if not exc.retryable or attempts >= self._model_attempt_limit(exc):
-                    raise
-                delay = self._model_retry_delay(request, attempts, exc)
                 if delay is None:
-                    raise
-                request.budget.record_retry()
-                request.budget.ensure_available("model_retry")
-                await asyncio.sleep(delay)
-                self._ensure_run_control(request)
-                request.budget.ensure_available("model_retry")
-            except AgentRunControlSignal, LLMStructuredOutputError:
-                raise
-            except Exception as exc:
-                # Raw exceptions here are adapter or transport faults that the
-                # normalized provider error would otherwise hide.
-                log_unexpected_failure(
-                    LOGGER,
-                    exc,
-                    stage="model_call",
-                    level=logging.WARNING,
-                    run_id=request.state.run_id or request.state.request_id,
-                    provider=request.provider,
-                    model=request.model,
-                    attempt=attempts,
-                )
-                usage = self._context_usage_for_request(llm_request)
-                self._record_context_usage(request, usage, attempts, call_phase)
-                normalized = LLMProviderRequestError.from_exception(
-                    exc,
-                    provider=request.provider,
-                    model=request.model,
-                    stage="model_call",
-                    context_usage=usage,
-                )
-                self._record_provider_failure(
-                    request,
-                    normalized,
-                    attempts=attempts,
-                    protocol=protocol,
-                    endpoint_host=endpoint_host,
-                )
-                if not normalized.retryable or attempts >= self._model_attempt_limit(
-                    normalized
-                ):
-                    raise normalized from exc
-                delay = self._model_retry_delay(request, attempts, normalized)
-                if delay is None:
-                    raise normalized from exc
-                request.budget.record_retry()
-                request.budget.ensure_available("model_retry")
-                await asyncio.sleep(delay)
-                self._ensure_run_control(request)
-                request.budget.ensure_available("model_retry")
+                    if error is exc:
+                        raise
+                    raise error from exc
+            request.budget.record_retry()
+            request.budget.ensure_available("model_retry")
+            await asyncio.sleep(delay)
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _model_call_error(
+        request: AgentLoopRequest, exc: Exception, *, attempts: int, timeout: float
+    ) -> LLMProviderRequestError:
+        """Normalize any failed model call into one structured provider error."""
+
+        if isinstance(exc, LLMProviderRequestError):
+            return exc
+        if isinstance(exc, TimeoutError):
+            return LLMProviderRequestError(
+                provider=request.provider,
+                model=request.model,
+                stage="model_call",
+                code="model_call_timeout",
+                retryable=False,
+                category="provider_api",
+                # The call did not complete within this run's per-call
+                # limit; a slow generation is the usual cause.
+                timeout_origin="model_call_deadline",
+                diagnostics={
+                    "exception_type": type(exc).__name__,
+                    "timeout_seconds": round(timeout, 1),
+                },
+            )
+        # Raw exceptions here are adapter or transport faults that the
+        # normalized provider error would otherwise hide.
+        log_unexpected_failure(
+            LOGGER,
+            exc,
+            stage="model_call",
+            level=logging.WARNING,
+            run_id=request.state.run_id or request.state.request_id,
+            provider=request.provider,
+            model=request.model,
+            attempt=attempts,
+        )
+        return LLMProviderRequestError.from_exception(
+            exc, provider=request.provider, model=request.model, stage="model_call"
+        )
 
     # -------------------------------------------------------------------------
     def _model_attempt_limit(self, error: LLMProviderRequestError) -> int:
