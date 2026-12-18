@@ -918,16 +918,6 @@ class AgentLoop:
                 self._sync_task_state(state)
                 await self._checkpoint(request)
                 await self._emit_iteration_completed(request, "continue")
-                if iteration + 1 >= state.max_iterations:
-                    stalled = await self._stalled_map_outcome(request)
-                    if stalled is not None:
-                        return stalled
-                    final_text = await self._finalize_iteration_exhaustion(
-                        request, provider, messages
-                    )
-                    return self._outcome(
-                        state, final_text, "iteration_budget_exhausted", request
-                    )
                 return None
             location_map_recovery = await self._recover_location_only_map(
                 request,
@@ -1056,16 +1046,6 @@ class AgentLoop:
                 state.termination_reason = reason
                 return self._outcome(state, final_text, reason, request)
             await self._emit_iteration_completed(request, "continue")
-            if iteration + 1 >= state.max_iterations:
-                stalled = await self._stalled_map_outcome(request)
-                if stalled is not None:
-                    return stalled
-                final_text = await self._finalize_iteration_exhaustion(
-                    request, provider, messages
-                )
-                return self._outcome(
-                    state, final_text, "iteration_budget_exhausted", request
-                )
             return None
 
         if not result.content.strip() and self._hit_output_limit(result):
@@ -1175,16 +1155,6 @@ class AgentLoop:
             # An empty assistant turn carries nothing and nudges the model to repeat it.
             messages.append({"role": "assistant", "content": final_text})
         await self._emit_iteration_completed(request, "continue")
-        if iteration + 1 >= state.max_iterations:
-            stalled = await self._stalled_map_outcome(request)
-            if stalled is not None:
-                return stalled
-            final_text = await self._finalize_iteration_exhaustion(
-                request, provider, messages
-            )
-            return self._outcome(
-                state, final_text, "iteration_budget_exhausted", request
-            )
         return None
 
     # -------------------------------------------------------------------------
