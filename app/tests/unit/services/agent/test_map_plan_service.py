@@ -33,7 +33,7 @@ from server.domain.agent.map_plan import (
 )
 from server.domain.agent.tool_result import ToolExecutionMetadata, ToolResult
 from server.services.agent.capability_execution import ToolExecutionContext
-from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.server_recovery import mark_recovery_refs
 from server.services.agent.answer_text import verified_map_fallback
 from server.services.agent.run_obligations import (
     compile_native_goal,
@@ -2094,7 +2094,7 @@ def test_marking_recovery_keeps_each_place_on_its_own_lookup() -> None:
     )
     assert state.route is not None
 
-    assert AgentLoop._mark_recovery_refs(state, state.route) == [  # pyright: ignore[reportPrivateUsage]
+    assert mark_recovery_refs(state, state.route) == [
         "byward market, ottawa",
         "national gallery of canada, ottawa",
     ]

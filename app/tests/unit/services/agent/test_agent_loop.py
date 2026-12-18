@@ -39,6 +39,11 @@ from server.domain.agent.tool_result import (
 from server.domain.agent.tools import RegisteredTool
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.server_recovery import (
+    location_only_map_recovery_ref,
+    needs_location_only_map_recovery,
+    route_target_calls,
+)
 from server.services.agent.route_control import (
     RouteControl,
     budget_profile,
@@ -1745,16 +1750,12 @@ def test_location_only_map_recovery_requires_a_single_resolved_location() -> Non
         confidence=0.87,
         location_type="reef",
     )
-    assert AgentLoop._needs_location_only_map_recovery(  # pyright: ignore[reportPrivateUsage]
-        state, route
-    )
+    assert needs_location_only_map_recovery(state, route)
 
     state.location_refs["australia"] = state.location_refs[
         "great barrier reef, australia"
     ]
-    assert not AgentLoop._needs_location_only_map_recovery(  # pyright: ignore[reportPrivateUsage]
-        state, route
-    )
+    assert not needs_location_only_map_recovery(state, route)
     state.route = route
     state.tool_results.append(
         ToolResult(
@@ -1799,12 +1800,8 @@ def test_location_only_map_recovery_accepts_duplicate_same_location_results() ->
             )
         )
 
-    assert AgentLoop._location_only_map_recovery_ref(state, route) == (
-        "kilimanjaro, tanzania"
-    )  # pyright: ignore[reportPrivateUsage]
-    assert AgentLoop._needs_location_only_map_recovery(  # pyright: ignore[reportPrivateUsage]
-        state, route
-    )
+    assert location_only_map_recovery_ref(state, route) == ("kilimanjaro, tanzania")  # pyright: ignore[reportPrivateUsage]
+    assert needs_location_only_map_recovery(state, route)
 
 
 ###############################################################################
@@ -2006,15 +2003,8 @@ def test_location_only_map_recovery_uses_the_current_location_result() -> None:
         )
     )
 
-    assert AgentLoop._needs_location_only_map_recovery(  # pyright: ignore[reportPrivateUsage]
-        state, route
-    )
-    assert (
-        AgentLoop._location_only_map_recovery_ref(  # pyright: ignore[reportPrivateUsage]
-            state
-        )
-        == "kolkata, india"
-    )
+    assert needs_location_only_map_recovery(state, route)
+    assert location_only_map_recovery_ref(state) == "kolkata, india"
 
 
 ###############################################################################
@@ -2044,12 +2034,7 @@ def test_location_only_map_recovery_can_reuse_one_close_current_route_ref() -> N
         location_type="city",
     )
 
-    assert (
-        AgentLoop._location_only_map_recovery_ref(  # pyright: ignore[reportPrivateUsage]
-            state, route
-        )
-        == "kolkata, india"
-    )
+    assert location_only_map_recovery_ref(state, route) == "kolkata, india"
 
 
 ###############################################################################
@@ -2082,8 +2067,8 @@ def test_hydrated_parent_location_never_satisfies_an_unresolved_landmark() -> No
         )
     )
 
-    assert AgentLoop._location_only_map_recovery_ref(state, route) is None  # pyright: ignore[reportPrivateUsage]
-    assert not AgentLoop._needs_location_only_map_recovery(state, route)  # pyright: ignore[reportPrivateUsage]
+    assert location_only_map_recovery_ref(state, route) is None
+    assert not needs_location_only_map_recovery(state, route)
     # Stored completion and answer agree: the target is unmet and named.
     assert "location_resolved" in pending_native_requirements(state)
     disclosed = limitation_disclosure(state, "Berlin is shown.")
@@ -4227,10 +4212,10 @@ def test_map_route_target_is_resolved_only_after_text_survives_a_correction() ->
     )
     tools = ["resolve_geospatial_location"]
 
-    assert AgentLoop._route_target_calls(state, tools) == []  # pyright: ignore[reportPrivateUsage]
+    assert route_target_calls(state, tools) == []
 
     state.no_progress_corrections = 1
-    calls = AgentLoop._route_target_calls(state, tools)  # pyright: ignore[reportPrivateUsage]
+    calls = route_target_calls(state, tools)
     assert [call.arguments for call in calls] == [{"query": "San Mauro Torinese"}]
 
 

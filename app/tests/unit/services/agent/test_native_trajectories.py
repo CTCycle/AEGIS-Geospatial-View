@@ -20,6 +20,10 @@ from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.geospatial.providers import ProviderResponse
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.server_recovery import (
+    empty_result_alternative_calls,
+    recoverable_evidence_layers,
+)
 from server.services.agent.route_control import bind_search_area
 from server.services.agent.stop_policy import evaluate_stop, evaluate_text_stop
 from server.services.agent.answer_text import (
@@ -4775,7 +4779,7 @@ async def test_empty_result_queries_one_same_kind_source_for_the_place() -> None
 
     first = await loop._run_server_calls(
         request,
-        loop._empty_result_alternative_calls(
+        empty_result_alternative_calls(
             state,
             state.route,
             [empty, second],
@@ -4784,7 +4788,7 @@ async def test_empty_result_queries_one_same_kind_source_for_the_place() -> None
     )
     again = await loop._run_server_calls(
         request,
-        loop._empty_result_alternative_calls(
+        empty_result_alternative_calls(
             state,
             state.route,
             [empty],
@@ -4819,7 +4823,7 @@ async def test_empty_result_from_a_source_the_user_named_stays_the_answer() -> N
 
     results = await loop._run_server_calls(
         request,
-        loop._empty_result_alternative_calls(
+        empty_result_alternative_calls(
             state,
             state.route,
             [_empty_usgs_result()],
@@ -4936,7 +4940,7 @@ async def test_chained_transforms_meet_an_ordered_geometry_request() -> None:
     assert "result_locations_derived" not in pending_native_requirements(value)
     # Map recovery shows the clipped result, not the raw inputs (live
     # 2026-12-06: recovering the raw quakes was rejected as missing geometry).
-    assert AgentLoop._recoverable_evidence_layers(value, value.route) == [
+    assert recoverable_evidence_layers(value, value.route) == [
         (clipped.evidence_refs[0], "geoboundaries_admin")
     ]
 
