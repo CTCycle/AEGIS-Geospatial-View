@@ -5,8 +5,7 @@ from collections import deque
 from dataclasses import replace
 import json
 import logging
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from pydantic import BaseModel
@@ -1842,7 +1841,10 @@ async def test_location_only_map_recovery_replaces_stale_failure_text(
         )
     )
 
-    async def recover_map(*args: Any) -> list[ToolResult]:
+    async def run_server_calls(_request: Any, calls: Any) -> list[ToolResult]:
+        if not calls:
+            return []
+        assert [call.name for call in calls] == ["apply_map_plan"]
         state.prepared_map_session = object()  # type: ignore[assignment]
         return [
             ToolResult(
@@ -1854,7 +1856,7 @@ async def test_location_only_map_recovery_replaces_stale_failure_text(
             )
         ]
 
-    monkeypatch.setattr(loop, "_recover_location_only_map", recover_map)
+    monkeypatch.setattr(loop, "_run_server_calls", run_server_calls)
     outcome = await loop.run(
         AgentLoopRequest(
             provider="fake",
@@ -1935,7 +1937,10 @@ async def test_location_only_map_recovery_runs_after_a_location_tool_result(
 
     monkeypatch.setattr(loop, "_execute_calls", execute_tool)
 
-    async def recover_map(*args: Any, **kwargs: Any) -> list[ToolResult]:
+    async def run_server_calls(_request: Any, calls: Any) -> list[ToolResult]:
+        if not calls:
+            return []
+        assert [call.name for call in calls] == ["apply_map_plan"]
         state.prepared_map_session = object()  # type: ignore[assignment]
         return [
             ToolResult(
@@ -1947,7 +1952,7 @@ async def test_location_only_map_recovery_runs_after_a_location_tool_result(
             )
         ]
 
-    monkeypatch.setattr(loop, "_recover_location_only_map", recover_map)
+    monkeypatch.setattr(loop, "_run_server_calls", run_server_calls)
     outcome = await loop.run(
         AgentLoopRequest(
             provider="fake",
@@ -4211,11 +4216,7 @@ async def test_s12_the_nested_path_a_summary_shows_addresses_the_flat_records() 
 
 
 ###############################################################################
-@pytest.mark.asyncio
-async def test_map_route_target_is_resolved_only_after_text_survives_a_correction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    loop = _loop(FakeProvider([]))
+def test_map_route_target_is_resolved_only_after_text_survives_a_correction() -> None:
     state = _state()
     state.route = CapabilityRoute(
         primary_domain=CapabilityDomain.MAP_RENDERING,
@@ -4224,22 +4225,12 @@ async def test_map_route_target_is_resolved_only_after_text_survives_a_correctio
         location_mode="target",
         target_refs=["San Mauro Torinese"],
     )
-    calls: list[Any] = []
+    tools = ["resolve_geospatial_location"]
 
-    async def execute(
-        _request: Any, batch: Any, *_args: Any, **_kwargs: Any
-    ) -> list[ToolResult]:
-        calls.extend(batch)
-        return []
-
-    monkeypatch.setattr(loop, "_execute_calls", execute)
-    tools = [SimpleNamespace(name="resolve_geospatial_location")]
-
-    await loop._recover_route_target(cast(Any, None), state, cast(Any, tools))  # pyright: ignore[reportPrivateUsage]
-    assert calls == []
+    assert AgentLoop._route_target_calls(state, tools) == []  # pyright: ignore[reportPrivateUsage]
 
     state.no_progress_corrections = 1
-    await loop._recover_route_target(cast(Any, None), state, cast(Any, tools))  # pyright: ignore[reportPrivateUsage]
+    calls = AgentLoop._route_target_calls(state, tools)  # pyright: ignore[reportPrivateUsage]
     assert [call.arguments for call in calls] == [{"query": "San Mauro Torinese"}]
 
 

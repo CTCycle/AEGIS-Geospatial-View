@@ -35,7 +35,6 @@ from server.domain.agent.tool_result import (
 from server.domain.llm.types import (
     LLMResult,
     LLMToolCall,
-    LLMToolDefinition,
 )
 from server.services.agent.capability_router import (
     CapabilityRouter,
@@ -63,6 +62,7 @@ from server.services.agent.tool_registry import (
     ToolRegistry,
     unresolved_route_targets,
 )
+from server.services.agent.policy_engine import PolicyEngine
 from server.services.agent.vision_policy import (
     TERMINAL_CALL_KIND,
     VisionPolicyEngine,
@@ -650,10 +650,8 @@ class AgentLoop:
                 await checkpoint(request)
                 await self._emit_iteration_completed(request, "continue")
                 return None
-            location_map_recovery = await self._recover_location_only_map(
-                request,
-                route,
-                state,
+            location_map_recovery = await self._run_server_calls(
+                request, self._location_only_map_calls(state, route)
             )
             if (
                 not location_map_recovery
@@ -674,8 +672,8 @@ class AgentLoop:
                     for item in tool_results
                 )
             ):
-                location_map_recovery = await self._recover_evidence_map(
-                    request, route, state
+                location_map_recovery = await self._run_server_calls(
+                    request, self._evidence_map_calls(state, route)
                 )
             if location_map_recovery:
                 # A successful location lookup is enough to complete a
@@ -684,8 +682,11 @@ class AgentLoop:
                 # exhausted instead of issuing the required map plan.
                 tool_results.extend(location_map_recovery)
             tool_results.extend(
-                await self._query_empty_result_alternatives(
-                    request, route, state, tool_results
+                await self._run_server_calls(
+                    request,
+                    self._empty_result_alternative_calls(
+                        state, route, tool_results, self.tool_executor.policy_engine
+                    ),
                 )
             )
             ensure_run_control(request)
@@ -778,14 +779,20 @@ class AgentLoop:
                 )
                 or f"{final_text}\n\n{_OUTPUT_LIMIT_DISCLOSURE}"
             )
-        target_results = await self._recover_route_target(request, state, tools)
+        target_results = await self._run_server_calls(
+            request, self._route_target_calls(state, exposed_tool_names)
+        )
         if target_results:
             # The text ignored a required lookup; it must not read as progress.
             final_text = ""
         recovery_results = (
             target_results
-            or await self._recover_location_only_map(request, route, state)
-            or await self._recover_evidence_map(request, route, state)
+            or await self._run_server_calls(
+                request, self._location_only_map_calls(state, route)
+            )
+            or await self._run_server_calls(
+                request, self._evidence_map_calls(state, route)
+            )
         )
         transition(state, AgentPhase.EVALUATE_STOP, request.budget)
         stop = (
@@ -1677,12 +1684,23 @@ class AgentLoop:
         state.unserved_source_names = names
 
     # -------------------------------------------------------------------------
-    async def _recover_location_only_map(
-        self,
-        request: AgentLoopRequest,
-        route: CapabilityRoute,
-        state: AgentRunState,
+    async def _run_server_calls(
+        self, request: AgentLoopRequest, calls: list[LLMToolCall]
     ) -> list[ToolResult]:
+        """Execute calls the server decided through the normal tool boundary."""
+
+        names = {call.name for call in calls}
+        if not calls or any(self.tool_registry.get(name) is None for name in names):
+            return []
+        return await self._execute_calls(
+            request, calls, request.state, exposed_tool_names=names
+        )
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _location_only_map_calls(
+        state: AgentRunState, route: CapabilityRoute
+    ) -> list[LLMToolCall]:
         """Complete a location-only map when the model stops after resolving it.
 
         Some providers can return a polished final answer after a successful
@@ -1692,14 +1710,13 @@ class AgentLoop:
         fabricating a layer or changing the configured provider/model.
         """
 
-        if (
-            not self._needs_location_only_map_recovery(state, route)
-            or self.tool_registry.get("apply_map_plan") is None
-        ):
+        if not AgentLoop._needs_location_only_map_recovery(state, route):
             return []
-        mark_refs = self._mark_recovery_refs(state, route)
+        mark_refs = AgentLoop._mark_recovery_refs(state, route)
         location_ref = (
-            None if mark_refs else self._location_only_map_recovery_ref(state, route)
+            None
+            if mark_refs
+            else AgentLoop._location_only_map_recovery_ref(state, route)
         )
         if not mark_refs and location_ref is None:
             return []
@@ -1719,28 +1736,19 @@ class AgentLoop:
                 }
             ]
         )
-        recovery_call = LLMToolCall(
-            id=f"server-location-map-recovery-{state.request_id}",
-            name="apply_map_plan",
-            arguments={
-                "actions": actions,
-            },
-        )
-
-        return await self._execute_calls(
-            request,
-            [recovery_call],
-            state,
-            exposed_tool_names={"apply_map_plan"},
-        )
+        return [
+            LLMToolCall(
+                id=f"server-location-map-recovery-{state.request_id}",
+                name="apply_map_plan",
+                arguments={"actions": actions},
+            )
+        ]
 
     # -------------------------------------------------------------------------
-    async def _recover_route_target(
-        self,
-        request: AgentLoopRequest,
-        state: AgentRunState,
-        tools: list[LLMToolDefinition],
-    ) -> list[ToolResult]:
+    @staticmethod
+    def _route_target_calls(
+        state: AgentRunState, available_tools: Collection[str]
+    ) -> list[LLMToolCall]:
         """Resolve a map route's one named place when text survived a correction.
 
         The lookup and its argument are already fixed by the validated route.
@@ -1754,31 +1762,26 @@ class AgentLoop:
             or state.route is None
             or state.route.presentation == "text"
             or len(unresolved) != 1
-            or name not in {tool.name for tool in tools}
+            or name not in available_tools
             or any(result.tool_name == name for result in state.tool_results)
         ):
             return []
-        return await self._execute_calls(
-            request,
-            [
-                LLMToolCall(
-                    id=f"server-target-resolution-{state.request_id}",
-                    name=name,
-                    arguments={"query": unresolved[0]},
-                )
-            ],
-            state,
-            exposed_tool_names={name},
-        )
+        return [
+            LLMToolCall(
+                id=f"server-target-resolution-{state.request_id}",
+                name=name,
+                arguments={"query": unresolved[0]},
+            )
+        ]
 
     # -------------------------------------------------------------------------
-    async def _query_empty_result_alternatives(
-        self,
-        request: AgentLoopRequest,
-        route: CapabilityRoute,
+    @staticmethod
+    def _empty_result_alternative_calls(
         state: AgentRunState,
+        route: CapabilityRoute,
         step_results: list[ToolResult],
-    ) -> list[ToolResult]:
+        policy_engine: PolicyEngine | None,
+    ) -> list[LLMToolCall]:
         """Query one same-kind source for each place a source found nothing at.
 
         One catalog's empty result (USGS outside the US, say) is not yet the
@@ -1788,12 +1791,7 @@ class AgentLoop:
         """
 
         name = "execute_geospatial_capability"
-        policy_engine = self.tool_executor.policy_engine
-        if (
-            policy_engine is None
-            or route.explicit_capability_ids
-            or self.tool_registry.get(name) is None
-        ):
+        if policy_engine is None or route.explicit_capability_ids:
             return []
 
         executed = {
@@ -1849,21 +1847,16 @@ class AgentLoop:
                     },
                 )
             )
-        if not calls:
-            return []
-        return await self._execute_calls(
-            request, calls, state, exposed_tool_names={name}
-        )
+        return calls
 
     # -------------------------------------------------------------------------
-    async def _recover_evidence_map(
-        self,
-        request: AgentLoopRequest,
-        route: CapabilityRoute,
+    @staticmethod
+    def _evidence_map_calls(
         state: AgentRunState,
+        route: CapabilityRoute,
         *,
         stalled: bool = False,
-    ) -> list[ToolResult]:
+    ) -> list[LLMToolCall]:
         """Map retrieved evidence when the model stalls with only the map left.
 
         Weaker models re-call a finished retrieval or run out of calls after
@@ -1883,7 +1876,6 @@ class AgentLoop:
             or route.task_mode != "execute"
             or route.presentation not in {"map", "both"}
             or state.prepared_map_session is not None
-            or self.tool_registry.get("apply_map_plan") is None
         ):
             return []
         if stalled:
@@ -1906,38 +1898,39 @@ class AgentLoop:
             pending -= {"result_locations_derived", "measurement_computed"}
         if not pending or not pending <= {"map_candidate_prepared", "render_verified"}:
             return []
-        layers = self._recoverable_evidence_layers(state, route) or (
-            self._recoverable_evidence_layers(state, route, raw=True)
+        layers = AgentLoop._recoverable_evidence_layers(state, route) or (
+            AgentLoop._recoverable_evidence_layers(state, route, raw=True)
             if inputs_lost
             else []
         )
         if not layers:
             return []
         state.evidence_map_recovered = True
-        recovery_call = LLMToolCall(
-            id=f"server-evidence-map-recovery-{state.request_id}",
-            name="apply_map_plan",
-            arguments={
-                "actions": [
-                    *(
+        return [
+            LLMToolCall(
+                id=f"server-evidence-map-recovery-{state.request_id}",
+                name="apply_map_plan",
+                arguments={
+                    "actions": [
+                        *(
+                            {
+                                "action": "add_evidence_layer",
+                                "evidence_ref": evidence_ref,
+                                "capability_id": capability_id,
+                            }
+                            for evidence_ref, capability_id in layers
+                        ),
                         {
-                            "action": "add_evidence_layer",
-                            "evidence_ref": evidence_ref,
-                            "capability_id": capability_id,
-                        }
-                        for evidence_ref, capability_id in layers
-                    ),
-                    {
-                        "action": "set_viewport",
-                        "strategy": "fit_evidence",
-                        "evidence_refs": [evidence_ref for evidence_ref, _ in layers],
-                    },
-                ],
-            },
-        )
-        return await self._execute_calls(
-            request, [recovery_call], state, exposed_tool_names={"apply_map_plan"}
-        )
+                            "action": "set_viewport",
+                            "strategy": "fit_evidence",
+                            "evidence_refs": [
+                                evidence_ref for evidence_ref, _ in layers
+                            ],
+                        },
+                    ],
+                },
+            )
+        ]
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -2241,8 +2234,8 @@ class AgentLoop:
         state = request.state
         try:
             recovered = state.route is not None and bool(
-                await self._recover_evidence_map(
-                    request, state.route, state, stalled=True
+                await self._run_server_calls(
+                    request, self._evidence_map_calls(state, state.route, stalled=True)
                 )
             )
         except ExecutionBudgetExceeded, TimeoutError:

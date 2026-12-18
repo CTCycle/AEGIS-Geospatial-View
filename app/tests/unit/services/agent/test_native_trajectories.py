@@ -4773,17 +4773,23 @@ async def test_empty_result_queries_one_same_kind_source_for_the_place() -> None
     previous.data = {"query": {"location_ref": "rome"}}
     state.tool_results.extend([previous, empty, second])
 
-    first = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
+    first = await loop._run_server_calls(
         request,
-        state.route,
-        state,
-        [empty, second],  # type: ignore[arg-type]
+        loop._empty_result_alternative_calls(
+            state,
+            state.route,
+            [empty, second],
+            loop.tool_executor.policy_engine,  # type: ignore[arg-type]
+        ),
     )
-    again = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
+    again = await loop._run_server_calls(
         request,
-        state.route,
-        state,
-        [empty],  # type: ignore[arg-type]
+        loop._empty_result_alternative_calls(
+            state,
+            state.route,
+            [empty],
+            loop.tool_executor.policy_engine,  # type: ignore[arg-type]
+        ),
     )
 
     assert calls == [("emsc_earthquakes", "sicily")]
@@ -4811,11 +4817,14 @@ async def test_empty_result_from_a_source_the_user_named_stays_the_answer() -> N
         budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
     )
 
-    results = await loop._query_empty_result_alternatives(  # pyright: ignore[reportPrivateUsage]
+    results = await loop._run_server_calls(
         request,
-        state.route,
-        state,
-        [_empty_usgs_result()],  # type: ignore[arg-type]
+        loop._empty_result_alternative_calls(
+            state,
+            state.route,
+            [_empty_usgs_result()],
+            loop.tool_executor.policy_engine,  # type: ignore[arg-type]
+        ),
     )
 
     assert results == [] and calls == []
