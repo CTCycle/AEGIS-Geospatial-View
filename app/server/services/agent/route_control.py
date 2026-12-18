@@ -24,19 +24,12 @@ from server.domain.agent.capability_route import (
     same_target,
     unrouted_obligations,
 )
-from server.domain.agent.reliability import (
-    ExecutionBudgetExceeded,
-)
+from server.domain.agent.reliability import ExecutionBudgetExceeded
 from server.domain.agent.task_ledger import compatible_tasks, freshness_seconds
 from server.domain.agent.tool_result import ToolResult
 from server.domain.agent.trace import redact_trace_value
-from server.domain.llm.types import (
-    LLMResult,
-    LLMToolCall,
-)
-from server.prompts.agent import (
-    build_native_agent_system_prompt,
-)
+from server.domain.llm.types import LLMResult, LLMToolCall
+from server.prompts.agent import build_native_agent_system_prompt
 from server.prompts.capability_route import build_capability_route_prompt
 from server.services.agent.capability_router import (
     ROUTE_COPIED_EXAMPLE,
@@ -45,13 +38,8 @@ from server.services.agent.capability_router import (
     build_conversation_fallback_route,
     build_location_map_fallback_route,
 )
-from server.services.agent.model_client import (
-    AgentProvider,
-    ModelClient,
-)
-from server.services.agent.policy_engine import (
-    route_allows_capability_execution,
-)
+from server.services.agent.model_client import AgentProvider, ModelClient
+from server.services.agent.policy_engine import route_allows_capability_execution
 from server.services.agent.run_context import (
     AgentLoopRequest,
     AgentRunControlSignal,
@@ -59,23 +47,14 @@ from server.services.agent.run_context import (
     ensure_run_control,
     transition,
 )
-from server.services.agent.run_obligations import (
-    active_task_id,
-    compile_native_goal,
-)
-from server.services.agent.stop_policy import (
-    apply_result,
-)
-from server.services.agent.tool_executor import (
-    ToolExecutor,
-)
+from server.services.agent.run_obligations import active_task_id, compile_native_goal
+from server.services.agent.stop_policy import apply_result
+from server.services.agent.tool_executor import ToolExecutor
 from server.services.agent.tool_registry import (
     ToolRegistry,
     route_target_location_available,
 )
-from server.services.llm.errors import (
-    LLMProviderRequestError,
-)
+from server.services.llm.errors import LLMProviderRequestError
 
 # Tools whose unavailability shows the route misread the request.
 _ROUTE_DATA_TOOLS = frozenset(

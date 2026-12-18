@@ -9,10 +9,7 @@ import re
 from collections.abc import Collection
 from typing import Any, Literal
 
-
-from server.common.identifiers import (
-    normalize_target_key,
-)
+from server.common.identifiers import normalize_target_key
 from server.common.logging_handlers import log_unexpected_failure
 from server.domain.agent.capability_route import (
     AgentPhase,
@@ -20,27 +17,15 @@ from server.domain.agent.capability_route import (
     CapabilityRoute,
 )
 from server.domain.agent.capability_domains import CapabilityDomain
-from server.domain.agent.reliability import (
-    ExecutionBudgetExceeded,
-)
-from server.domain.agent.tool_result import (
-    ToolResult,
-)
-from server.domain.llm.types import (
-    LLMResult,
-    LLMToolCall,
-)
-from server.services.agent.capability_router import (
-    CapabilityRouter,
-)
+from server.domain.agent.reliability import ExecutionBudgetExceeded
+from server.domain.agent.tool_result import ToolResult
+from server.domain.llm.types import LLMResult, LLMToolCall
+from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.final_answer_check import (
     drop_unsupported_time_zone_claims,
     only_omissions,
 )
-from server.services.agent.tool_executor import (
-    ToolExecutor,
-    build_rejection_feedback,
-)
+from server.services.agent.tool_executor import ToolExecutor, build_rejection_feedback
 from server.services.agent.completion import (
     CompletionEvaluator,
     data_verified_empty,
@@ -48,14 +33,8 @@ from server.services.agent.completion import (
     evidence_utc_offsets,
     uncovered_data_obligations,
 )
-from server.services.agent.tool_registry import (
-    ToolRegistry,
-    unresolved_route_targets,
-)
-from server.services.agent.vision_policy import (
-    TERMINAL_CALL_KIND,
-    VisionPolicyEngine,
-)
+from server.services.agent.tool_registry import ToolRegistry, unresolved_route_targets
+from server.services.agent.vision_policy import TERMINAL_CALL_KIND, VisionPolicyEngine
 from server.services.agent.run_context import (
     AgentLoopOutcome,
     AgentLoopRequest,

@@ -10,15 +10,9 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from server.common.logging_handlers import log_unexpected_failure
-from server.domain.agent.capability_route import (
-    AgentRunState,
-)
+from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.trace import TraceKind
-from server.domain.llm.types import (
-    LLMRequest,
-    LLMResult,
-    LLMToolDefinition,
-)
+from server.domain.llm.types import LLMRequest, LLMResult, LLMToolDefinition
 from server.prompts.agent import NATIVE_CONTEXT_PREFIX
 from server.services.agent.model_messages import (
     model_context_messages,
@@ -40,10 +34,7 @@ from server.services.llm.context_budget import (
     estimate_input_sections,
     merge_provider_context_usage,
 )
-from server.services.llm.errors import (
-    LLMProviderRequestError,
-    LLMStructuredOutputError,
-)
+from server.services.llm.errors import LLMProviderRequestError, LLMStructuredOutputError
 from server.services.llm.multimodal import attach_image, messages_contain_image
 from server.services.llm.request_deadline import REQUEST_DEADLINE_METADATA_KEY
 from server.services.llm.transport import LLMTransportPolicy
