@@ -34,6 +34,7 @@ from server.domain.agent.map_plan import (
 from server.domain.agent.tool_result import ToolExecutionMetadata, ToolResult
 from server.services.agent.capability_execution import ToolExecutionContext
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.answer_text import verified_map_fallback
 from server.services.agent.run_obligations import (
     compile_native_goal,
     completion_summary,
@@ -807,10 +808,10 @@ async def test_apply_prepares_candidate_without_mutating_active_map() -> None:
     )
     # The later map-plan result names the same evidence but carries no count.
     state.tool_results.append(result)
-    assert "(1 record)" in AgentLoop._verified_map_fallback(state)  # pyright: ignore[reportPrivateUsage]
+    assert "(1 record)" in verified_map_fallback(state)
     assert completion_summary(state).truncations == []
     state.tool_results[-2].data = {"feature_count": 91}
-    assert "(1 of 91 records shown)" in AgentLoop._verified_map_fallback(state)  # pyright: ignore[reportPrivateUsage]
+    assert "(1 of 91 records shown)" in verified_map_fallback(state)
     assert completion_summary(state).truncations == [(1, 91)]
 
 
@@ -1880,7 +1881,7 @@ async def test_marking_places_pins_them_on_the_shown_map_and_keeps_the_view() ->
     assert names == ["Kunsthaus", "Grossmunster"]
     assert unmarked_route_targets(state) == []
     state.active_map_session = candidate
-    assert AgentLoop._verified_map_fallback(state) == (  # pyright: ignore[reportPrivateUsage]
+    assert verified_map_fallback(state) == (
         "Marked 2 places on the map: Kunsthaus, Grossmunster."
     )
 

@@ -20,6 +20,12 @@ from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.geospatial.providers import ProviderResponse
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.answer_text import (
+    evidence_findings,
+    forecast_values,
+    verified_map_state_summary,
+    with_disclosure,
+)
 from server.services.agent.run_obligations import (
     compile_native_goal,
     completion_summary,
@@ -3285,7 +3291,7 @@ def test_fallback_answers_carry_the_values_and_sources_the_question_asked_for() 
         },
         metadata=ToolExecutionMetadata(duration_ms=0),
     )
-    assert "cloud cover 10 to 90 %" in AgentLoop._forecast_values(forecast)
+    assert "cloud cover 10 to 90 %" in forecast_values(forecast)
 
     state = AgentRunState(
         request_id="r",
@@ -3318,10 +3324,7 @@ def test_fallback_answers_carry_the_values_and_sources_the_question_asked_for() 
             metadata=ToolExecutionMetadata(duration_ms=0),
         )
     ]
-    assert (
-        "Wikidata Place Facts: Population of a place."
-        in AgentLoop._evidence_findings(state)
-    )
+    assert "Wikidata Place Facts: Population of a place." in evidence_findings(state)
 
 
 ###############################################################################
@@ -3620,11 +3623,11 @@ async def test_coverage_rejection_hands_over_to_the_covering_equivalent_and_maps
     sentence = f"{rejected_name} only covers {coverage}, so {alternative_name} is shown instead."
     assert "RainViewer" in alternative_name and coverage == "United States"
     assert summary.disclosure().startswith(sentence)
-    assert AgentLoop._with_disclosure(state, "The map is ready.").startswith(
+    assert with_disclosure(state, "The map is ready.").startswith(
         "The map is ready.\n\n" + sentence
     )
     stated = f"{rejected_name} is US-only; {alternative_name} is shown."
-    assert sentence not in AgentLoop._with_disclosure(state, stated)
+    assert sentence not in with_disclosure(state, stated)
 
 
 ###############################################################################
@@ -4459,7 +4462,7 @@ async def test_remove_layer_and_show_city_treats_the_layer_label_as_a_layer_not_
             "render_verified": True,
         }
     )
-    summary = AgentLoop._verified_map_state_summary(committed) or ""
+    summary = verified_map_state_summary(committed) or ""
     assert (
         "The map is framed on Tokyo, Japan." in summary
         and "Visible overlays: none." in summary

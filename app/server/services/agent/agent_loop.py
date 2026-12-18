@@ -17,12 +17,10 @@ from pydantic import ValidationError
 
 from server.common.identifiers import (
     location_ref_matches,
-    mentions_coordinates,
     normalize_target_key,
 )
 from server.common.logging_handlers import log_unexpected_failure
 from server.common.typing import is_json_array, is_json_object, json_array, json_object
-from server.contracts.geospatial import MapSession
 from server.domain.agent.capability_route import (
     AgentPhase,
     AgentRunState,
@@ -40,7 +38,6 @@ from server.domain.agent.decision import normalize_clarification_options
 from server.domain.agent.presentation_contract import CompletionSummary
 from server.domain.agent.task_ledger import compatible_tasks, freshness_seconds
 from server.domain.agent.map_plan import (
-    PLACE_MARKERS_INSTANCE_ID,
     is_mark_locations_operation,
 )
 from server.domain.agent.capability_domains import CapabilityDomain
@@ -66,12 +63,6 @@ from server.prompts.agent import (
     build_native_context_messages,
 )
 from server.prompts.capability_route import build_capability_route_prompt
-from server.services.agent.basemap_intent import (
-    basemap_label,
-    match_requested_basemaps,
-    match_styled_basemaps,
-    unsupported_basemap_styles,
-)
 from server.services.agent.capability_router import (
     CapabilityRouter,
     ROUTE_COPIED_EXAMPLE,
@@ -81,7 +72,6 @@ from server.services.agent.capability_router import (
 )
 from server.services.agent.context_assembler import select_pair_safe_messages
 from server.services.agent.final_answer_check import (
-    check_final_answer,
     drop_unsupported_time_zone_claims,
     only_omissions,
 )
@@ -95,18 +85,10 @@ from server.services.agent.completion import (
     CompletionEvaluator,
     data_verified_empty,
     describe_requirements,
-    evidence_coordinates,
-    evidence_numbers,
     evidence_utc_offsets,
     geometry_result,
-    imagery_only_note,
-    key_names_variable,
-    layer_edit_count,
     lost_data_obligations,
     lost_route_targets,
-    map_layer_counts,
-    needs_numeric_values,
-    prior_evidence_numbers,
     served_source_labels,
     uncovered_data_obligations,
     uncovered_route_targets,
@@ -117,7 +99,6 @@ from server.services.agent.policy_engine import (
 from server.services.agent.tool_registry import (
     route_target_location_available,
     ToolRegistry,
-    resolved_route_target_names,
     unresolved_route_targets,
 )
 from server.services.agent.vision_policy import (
@@ -148,6 +129,21 @@ from server.services.agent.run_obligations import (
     set_terminal_task_state,
     sync_task_state,
     tools_closing_requirements,
+)
+from server.services.agent.answer_text import (
+    answer_violations,
+    basemap_mismatch_note,
+    empty_raster_note,
+    evidence_findings,
+    evidence_summary,
+    limit_stop_text,
+    limitation_disclosure,
+    requested_coordinates_note,
+    sanitize_finalization_candidate,
+    verified_map_fallback,
+    verified_map_state_summary,
+    with_disclosure,
+    with_findings,
 )
 from server.services.llm.context_budget import (
     estimate_input_sections,
@@ -186,16 +182,6 @@ _SOURCE_FAILURE_TYPES = frozenset(
     {"provider_unavailable", "provider_malformed_response", "authentication"}
 )
 
-# Tools whose successful results are evidence worth listing in a fallback.
-_EVIDENCE_TOOLS = frozenset(
-    {
-        "resolve_geospatial_location",
-        "execute_geospatial_capability",
-        "transform_evidence",
-        "measure_geospatial",
-    }
-)
-
 # Tools whose unavailability shows the route misread the request.
 _ROUTE_DATA_TOOLS = frozenset(
     {
@@ -225,50 +211,19 @@ _TERMINAL_CAUSES: dict[str, tuple[str, str | None]] = {
     "model_incapable": ("failed", "model_capability"),
 }
 
-# DeepSeek tool-call markup; models emit single or doubled full-width or ASCII bars.
 # The diagnostic suffix capability execution adds to provider failures.
 _FAILURE_DIAGNOSTIC = re.compile(
     r"\s*\(failure class: [^;)]*; (?P<attempts>\d+) attempt\(s\)\)"
 )
-# A paragraph in which the model wrote its own "Not completed:" note.
-_MODEL_LIMITATION_NOTE = re.compile(r"^\W*not completed\b", re.IGNORECASE)
-# The answer already tells the user that its data is not the full set.
-_INCOMPLETENESS_WORDING = re.compile(
-    r"\b(?:incomplete|partial(?:ly)?|capped|truncated|cut off|sampled|at least|not (?:a |the )?(?:full|complete)|lower bound)\b",
-    re.IGNORECASE,
-)
-_DSML_MARKUP = re.compile(r"<\s*/?\s*[｜|]{1,2}\s*dsml\s*[｜|]{1,2}", re.IGNORECASE)
-
 _OUTPUT_LIMIT_DISCLOSURE = (
     "(This answer was cut off at the model's output-token limit; "
     "'Max output tokens' in Settings raises it.)"
 )
 
-_LIMIT_LABELS = {
-    "iteration_budget_exhausted": "iteration limit",
-    "model_budget_exhausted": "model-call limit",
-    "tool_budget_exhausted": "tool-call limit",
-    "transition_budget_exhausted": "state-transition limit",
-    "no_progress": "repetition guard",
-    "run_deadline_exhausted": "run time limit",
-}
-
 # Tools that only derive from evidence the run already holds.
 _DERIVATION_TOOLS = frozenset(
     {"inspect_evidence", "transform_evidence", "measure_geospatial"}
 )
-
-
-###############################################################################
-def _layer_count_text(count: tuple[int, int] | None) -> str:
-    """ " (91 records)" for a complete layer, " (25 of 91 records shown)" for a cut one."""
-
-    if count is None:
-        return ""
-    shown, total = count
-    if shown < total:
-        return f" ({shown} of {total} records shown)"
-    return f" ({total} record{'s' if total != 1 else ''})"
 
 
 ###############################################################################
@@ -519,7 +474,9 @@ class AgentLoop:
             return self._failed(
                 state,
                 request,
-                self._with_findings(state, message),
+                with_findings(
+                    state, self.capability_router.capability_registry, message
+                ),
                 category=exc.category,
             )
         except TimeoutError:
@@ -528,8 +485,9 @@ class AgentLoop:
             return self._failed(
                 state,
                 request,
-                self._with_findings(
+                with_findings(
                     state,
+                    self.capability_router.capability_registry,
                     "The request no longer fits the selected model's context window.",
                 ),
                 category=exc.category,
@@ -566,15 +524,13 @@ class AgentLoop:
         if not final_text and any(
             result.status != "failed" for result in state.tool_results
         ):
-            final_text = self._limit_stop_text(state, "", "run_deadline_exhausted")
+            final_text = limit_stop_text(
+                state,
+                self.capability_router.capability_registry,
+                "",
+                "run_deadline_exhausted",
+            )
         return self._outcome(state, final_text, "run_deadline_exhausted", request)
-
-    # -------------------------------------------------------------------------
-    def _with_findings(self, state: AgentRunState, message: str) -> str:
-        """Prefix a model-side failure with findings the run already verified."""
-
-        findings = self._gathered_findings(state)
-        return f"{findings}\n\n{message}" if findings else message
 
     # -------------------------------------------------------------------------
     def _narrow_prior_tasks(self, state: AgentRunState) -> None:
@@ -885,7 +841,7 @@ class AgentLoop:
                 "model that reasons less.",
                 category="model_capability",
             )
-        final_text, _ = self._sanitize_finalization_candidate(result.content)
+        final_text, _ = sanitize_finalization_candidate(result.content)
         if final_text and self._hit_output_limit(result):
             # A reply cut off mid-text is not an answer: ask once, tools off,
             # for a complete one grounded on the completion summary.
@@ -946,10 +902,12 @@ class AgentLoop:
                 )
                 if not checked:
                     final_text = (
-                        self._evidence_findings(state)
-                        or self._evidence_summary(state)
+                        evidence_findings(state)
+                        or evidence_summary(
+                            state, self.capability_router.capability_registry
+                        )
                         or (
-                            self._verified_map_fallback(state)
+                            verified_map_fallback(state)
                             if state.active_map_session is not None
                             and state.render_verified
                             else ""
@@ -963,11 +921,11 @@ class AgentLoop:
                 # answer, disclose what is unmet, and do not call it a crash.
                 stop = (
                     "insufficient_evidence",
-                    self._limitation_disclosure(state, final_text),
+                    limitation_disclosure(state, final_text),
                 )
                 final_text = stop[1]
             elif stop[0] == "insufficient_evidence" and final_text:
-                stop = (stop[0], self._limitation_disclosure(state, final_text))
+                stop = (stop[0], limitation_disclosure(state, final_text))
                 final_text = stop[1]
             elif stop[0] == "clarification_required" and recovery_results:
                 # The recovery lookup itself asks; the model wrote nothing.
@@ -1243,16 +1201,6 @@ class AgentLoop:
         return LoopDecision.FAIL
 
     # -------------------------------------------------------------------------
-    @staticmethod
-    def _sanitize_finalization_candidate(content: str | None) -> tuple[str, bool]:
-        """Suppress raw DSML protocol text returned as ordinary content."""
-
-        candidate = (content or "").strip()
-        if _DSML_MARKUP.search(candidate):
-            return "", True
-        return candidate, False
-
-    # -------------------------------------------------------------------------
     async def _finalize_iteration_exhaustion(
         self,
         request: AgentLoopRequest,
@@ -1278,45 +1226,11 @@ class AgentLoop:
             ),
             reason="iteration_exhaustion",
         )
-        final = self._limit_stop_text(state, candidate, stop_reason)
+        final = limit_stop_text(
+            state, self.capability_router.capability_registry, candidate, stop_reason
+        )
         await self._emit_iteration_completed(request, "exhausted")
         return final
-
-    # -------------------------------------------------------------------------
-    def _gathered_findings(self, state: AgentRunState) -> str:
-        """Deterministic findings from the evidence already retrieved, if any."""
-
-        findings = self._evidence_findings(state)
-        summary = self._evidence_summary(state)
-        return "\n\n".join(item for item in (findings, summary) if item)
-
-    # -------------------------------------------------------------------------
-    def _limit_stop_text(
-        self, state: AgentRunState, candidate: str, stop_reason: str
-    ) -> str:
-        """An answer (or the gathered findings) plus what the limit left unfinished."""
-
-        candidate = candidate or self._gathered_findings(state)
-        limit_label = _LIMIT_LABELS.get(stop_reason, "execution limit")
-        pending = pending_native_requirements(state, include_render=False)
-        if state.render_retry_exhausted:
-            suffix = (
-                "The map renderer did not produce a verified result after "
-                f"{state.render_attempts} attempt(s); the previous map remains "
-                "available."
-            )
-        elif pending:
-            suffix = (
-                f"The {limit_label} was reached before the request was complete: "
-                + describe_requirements(pending)
-                + "."
-            )
-        else:
-            suffix = (
-                f"The {limit_label} was reached before completion could be verified."
-            )
-        final = candidate.rstrip()
-        return f"{final}\n\n{suffix}" if final else suffix
 
     # -------------------------------------------------------------------------
     async def _finalize_verified_render(
@@ -1344,7 +1258,7 @@ class AgentLoop:
             and not contract.evidence_required
             and not pending_native_requirements(state)
         ):
-            candidate = self._verified_map_fallback(state)
+            candidate = verified_map_fallback(state)
             await self._emit_finalization_trace(
                 request,
                 reason="verified_render",
@@ -1360,405 +1274,22 @@ class AgentLoop:
                 reason="verified_render",
             )
         final = (
-            self._verified_map_state_summary(state)
+            verified_map_state_summary(state)
             or candidate
-            or self._verified_map_fallback(state)
+            or verified_map_fallback(state)
         )
         notes = [
             item
             for item in (
-                self._requested_coordinates_note(state, final),
-                self._basemap_mismatch_note(state),
-                self._empty_raster_note(state),
+                requested_coordinates_note(state, final),
+                basemap_mismatch_note(
+                    state, self.capability_router.capability_registry
+                ),
+                empty_raster_note(state),
             )
             if item
         ]
-        return "\n\n".join([self._with_disclosure(state, final), *notes])
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _requested_coordinates_note(state: AgentRunState, final: str) -> str | None:
-        """State the mapped place's coordinates when asked for and not yet given."""
-
-        session = state.active_map_session
-        if session is None or not mentions_coordinates(state.user_message):
-            return None
-        location = session.resolved_location
-        if f"{location.latitude:.2f}" in final and f"{location.longitude:.2f}" in final:
-            return None
-        return (
-            f"Coordinates of {location.label}: latitude {location.latitude:.4f}, "
-            f"longitude {location.longitude:.4f}."
-        )
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _empty_raster_note(state: AgentRunState) -> str | None:
-        """Say so when a verified raster overlay drew nothing in the view."""
-
-        session = state.prepared_map_session or state.active_map_session
-        if session is None or not state.render_observations:
-            return None
-        empty = {
-            item.get("capability_id")
-            for item in state.render_observations[-1].overlay_results
-            if item.get("raster_nontransparent_pixel_count") == 0
-        }
-        labels = [
-            item.label
-            for item in session.overlay_collection.instances
-            if item.capability_id in empty
-        ]
-        if not labels:
-            return None
-        return f"Note: {', '.join(labels)} loaded, but there is nothing to draw in the current view."
-
-    # -------------------------------------------------------------------------
-    def _basemap_mismatch_note(self, state: AgentRunState) -> str | None:
-        """Disclose when the rendered basemap differs from the one the user named."""
-
-        session = state.prepared_map_session or state.active_map_session
-        if session is None:
-            return None
-        basemaps = self.capability_router.capability_registry.list_basemaps()
-        shows_data = any(
-            instance.descriptor.get("evidence_ref")
-            for instance in session.overlay_collection.instances
-        )
-        match = match_styled_basemaps if shows_data else match_requested_basemaps
-        requested = match(state.user_message, basemaps)
-        labels = {str(item.get("id")): basemap_label(item) for item in basemaps}
-        rendered = labels.get(session.basemap_id, session.basemap_id)
-        if len(requested) > 1:
-            named = " and ".join(labels.get(item, item) for item in requested)
-            return (
-                f"Note: you asked for {named}, but a map shows one basemap, "
-                f"so it uses {rendered}."
-            )
-        unsupported = unsupported_basemap_styles(state.user_message)
-        if unsupported and not requested:
-            return (
-                f"Note: {' '.join(unsupported)} basemaps are not available, so the "
-                f"map uses {rendered}. Available basemaps: {', '.join(labels.values())}."
-            )
-        if not requested or requested[0] == session.basemap_id:
-            return None
-        return (
-            f"Note: you asked for {labels.get(requested[0], requested[0])}, "
-            f"but the map uses {rendered}."
-        )
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _verified_map_state_summary(state: AgentRunState) -> str | None:
-        """Ground map-lifecycle narration in the committed browser state."""
-
-        route = state.route
-        session = state.active_map_session
-        if (
-            route is None
-            or route.primary_domain is not CapabilityDomain.MAP_STATE
-            or session is None
-        ):
-            return None
-
-        basemap = session.basemap or {}
-        basemap_label = str(
-            basemap.get("label") or basemap.get("name") or session.basemap_id
-        ).strip()
-        visible = [
-            str(instance.label or instance.capability_id).strip()
-            for instance in session.overlay_collection.instances
-            if instance.visible
-        ]
-        hidden = [
-            str(instance.label or instance.capability_id).strip()
-            for instance in session.overlay_collection.instances
-            if not instance.visible
-        ]
-        visible_text = ", ".join(item for item in visible if item) or "none"
-        framed = session.resolved_location.label
-        # Name the place only when this request asked for it, not a view
-        # carried over from an earlier turn.
-        requested = framed and any(
-            location_ref_matches(str(target), str(key), item.label)
-            for target in route.target_refs
-            for key, item in state.location_refs.items()
-            if item.label == framed
-        )
-        summary = (
-            "Map state update verified in the browser. "
-            + (f"The map is framed on {framed}. " if requested else "")
-            + f"Basemap: {basemap_label}. Visible overlays: {visible_text}."
-        )
-        if hidden:
-            hidden_text = ", ".join(item for item in hidden if item)
-            if hidden_text:
-                summary += f" Hidden retained overlays: {hidden_text}."
-        return summary
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _verified_map_fallback(state: AgentRunState) -> str:
-        """Name what the verified map shows when the model returned no text."""
-
-        session = state.active_map_session
-        if session is None:
-            return "The map was updated and confirmed in the browser."
-        places = [spellings[0] for spellings in resolved_route_target_names(state)]
-        place = " and ".join(places) if places else session.resolved_location.label
-        basemap = session.basemap or {}
-        basemap_label = str(
-            basemap.get("label") or basemap.get("name") or session.basemap_id
-        ).strip()
-        counts = map_layer_counts(state, session)
-        layers = [
-            label + _layer_count_text(counts.get(instance.instance_id))
-            for instance in session.overlay_collection.instances
-            if instance.visible
-            and (label := str(instance.label or instance.capability_id).strip())
-        ]
-        marked = AgentLoop._marked_place_names(session)
-        if marked and (
-            len(layers) == 1
-            or (state.route and is_mark_locations_operation(state.route.operation))
-        ):
-            # A marking turn keeps the shown place; name what was added to it.
-            text = f"Marked {len(marked)} place{'s' if len(marked) != 1 else ''} on the map: "
-            return text + ", ".join(marked) + "."
-        text = "The map now shows " + (place or "the requested area")
-        text += f" on the {basemap_label} basemap" if basemap_label else ""
-        text += f" with {', '.join(layers)}." if layers else "."
-        identified = [
-            value
-            for item in completion_summary(state).obligations
-            if item.kind == "identification" and item.status == "met"
-            for value in item.values
-        ]
-        if identified:
-            text += f" Identified place: {'; '.join(identified)}."
-        findings = AgentLoop._evidence_findings(state)
-        return f"{text}\n\n{findings}" if findings else text
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _marked_place_names(session: MapSession) -> list[str]:
-        instance = next(
-            (
-                item
-                for item in session.overlay_collection.instances
-                if item.instance_id == PLACE_MARKERS_INSTANCE_ID and item.visible
-            ),
-            None,
-        )
-        if instance is None:
-            return []
-        features = json_array(
-            json_object(instance.descriptor.get("data")).get("features")
-        )
-        return [
-            name
-            for feature in features
-            if (
-                name := str(
-                    json_object(json_object(feature).get("properties")).get("name")
-                    or ""
-                ).strip()
-            )
-        ]
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _evidence_findings(state: AgentRunState) -> str:
-        """List the leading derived records (name and values) of the run."""
-
-        result = next(
-            (
-                item
-                for item in reversed(state.tool_results)
-                if item.tool_name == "transform_evidence"
-                and item.status == "success"
-                and isinstance(item.data, dict)
-                and item.data.get("preview")
-            ),
-            None,
-        )
-        obligations = completion_summary(state).obligations
-        if any(item.kind == "location" and item.values for item in obligations):
-            # A coordinate lookup's coordinates are its answer.
-            return completion_summary(state).value_lines()
-        analysis = [item for item in obligations if item.kind == "analysis"]
-        if analysis and (
-            result is None
-            or any(
-                item.status != "met" or len(item.cite_groups) > 1 for item in analysis
-            )
-        ):
-            # Records of an unfinished analysis are not its answer, nor are
-            # leading fields the answer to a comparison: state the figures the
-            # obligations delivered (disclosure names the rest).
-            return completion_summary(state).value_lines()
-        if result is None:
-            return AgentLoop._discovery_findings(state)
-        metric = (
-            state.route.analysis.metric
-            if state.route and state.route.analysis
-            else None
-        )
-        lines: list[str] = []
-        for item in json_array(json_object(result.data).get("preview"))[:5]:
-            record = json_object(item)
-            values = json_object(record.get("properties")) or record
-            # A record's own name is more specific than the place its
-            # request targeted (source_place only separates compared sets).
-            label = str(
-                values.get("place_label")
-                or values.get("name")
-                or values.get("label")
-                or values.get("source_place")
-                or ""
-            ).strip()
-            measures = [
-                f"{key.replace('_', ' ')} {value:g}"
-                for key, value in sorted(
-                    values.items(),
-                    key=lambda pair: not key_names_variable(pair[0], metric),
-                )
-                if isinstance(value, (int, float))
-                and not isinstance(value, bool)
-                and key not in {"latitude", "longitude", "id", "time", "elevation"}
-            ][:2]
-            # USGS event time is Unix milliseconds, not a ranked measure.
-            event_time = values.get("time")
-            if (
-                values.get("category") == "earthquake"
-                and isinstance(event_time, int)
-                and not isinstance(event_time, bool)
-                and 0 <= event_time < 253402300800000
-            ):
-                instant = datetime.fromtimestamp(event_time / 1000, UTC)
-                measures.append(instant.strftime("%Y-%m-%d %H:%M:%S UTC"))
-            if label or measures:
-                lines.append(
-                    f"- {label or 'record'}: {', '.join(measures)}".rstrip(": ")
-                )
-        return "Top results:\n" + "\n".join(lines) if lines else ""
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _forecast_values(result: ToolResult) -> str:
-        """Range of each hourly variable a forecast result carries.
-
-        A fallback answer that only says a forecast was returned does not
-        answer the question it was fetched for.
-        """
-
-        data = json_object(result.data)
-        rows = [json_object(row) for row in json_array(data.get("hourly_forecast"))]
-        units = json_object(data.get("units"))
-        parts: list[str] = []
-        for name in dict.fromkeys(key for row in rows for key in row if key != "time"):
-            values = [
-                float(value)
-                for row in rows
-                if isinstance(value := row.get(name), (int, float))
-                and not isinstance(value, bool)
-            ]
-            if values:
-                unit = units.get(name)
-                suffix = f" {unit}" if isinstance(unit, str) else ""
-                parts.append(
-                    f"{name.replace('_', ' ')} {min(values):g} to {max(values):g}{suffix}"
-                )
-        window = ""
-        if (
-            rows
-            and data.get("forecast_window_start")
-            and data.get("forecast_window_end")
-        ):
-            window = f" between {data['forecast_window_start']} and {data['forecast_window_end']}"
-        return f": {', '.join(parts[:8])}{window}" if parts else ""
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _record_values(result: ToolResult) -> str:
-        """Feed identifiers or measurements available in the bounded preview."""
-
-        data = json_object(result.data)
-        records = json_array(data.get("feature_preview"))
-        if isinstance(count := data.get("feed_count"), int) and count:
-            ids = [str(ref) for row in records if (ref := json_object(row).get("id"))]
-            if ids:
-                return f": feed IDs ({len(ids)} of {count} returned) " + ", ".join(ids)
-        if len(records) != 1 or data.get("feature_count") != 1:
-            return ""
-        units = json_object(data.get("units"))
-        parts = [
-            f"{name.replace('_', ' ')} {value:g}"
-            + (f" {units[name]}" if isinstance(units.get(name), str) else "")
-            for name, value in json_object(records[0]).items()
-            if isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and name not in {"id", "latitude", "longitude"}
-        ]
-        return f": {', '.join(parts[:8])}" if parts else ""
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _discovery_findings(state: AgentRunState) -> str:
-        """List the sources a catalog-discovery question found.
-
-        When the question is which data exists, the discovered capabilities
-        are the answer; a resolved place alone never is.
-        """
-
-        if state.goal is None or state.goal.operation != "discover_available_map_data":
-            return ""
-        result = next(
-            (
-                item
-                for item in reversed(state.tool_results)
-                if item.tool_name in DISCOVERY_TOOLS and item.status == "success"
-            ),
-            None,
-        )
-        if result is None:
-            return ""
-        if result.tool_name == "discover_geospatial_provider_layers":
-            layers = json_array(json_object(result.data).get("layers"))
-            identifiers = [
-                str(layer_id)
-                for layer in layers
-                if (layer_id := json_object(layer).get("layer_id"))
-            ]
-            return "Provider layers: " + ", ".join(identifiers) if identifiers else ""
-        lines = [
-            f"- {entry.get('name') or entry.get('id')}: {str(entry.get('summary') or '').strip()}".rstrip(
-                ": "
-            )
-            for entry in (
-                json_object(raw)
-                for raw in json_array(json_object(result.data).get("capabilities"))[:8]
-            )
-        ]
-        return "Available sources:\n" + "\n".join(lines) if lines else ""
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _with_disclosure(state: AgentRunState, text: str) -> str:
-        """Append what the user did not get, unless the text already says it."""
-
-        summary = completion_summary(state)
-        lowered = text.casefold()
-        summary.substitutions = [
-            item
-            for item in summary.substitutions
-            if not (item[0].casefold() in lowered and item[2].casefold() in lowered)
-        ]
-        if _INCOMPLETENESS_WORDING.search(text):
-            summary.incomplete_sources = []
-        note = summary.disclosure()
-        return f"{text.rstrip()}\n\n{note}" if note and note not in text else text
+        return "\n\n".join([with_disclosure(state, final), *notes])
 
     # -------------------------------------------------------------------------
     async def _finalize_completed_request(
@@ -1778,13 +1309,15 @@ class AgentLoop:
             ),
             reason="goal_satisfied",
         )
-        return self._with_disclosure(
+        return with_disclosure(
             request.state,
             candidate
-            or self._evidence_findings(request.state)
-            or self._evidence_summary(request.state)
+            or evidence_findings(request.state)
+            or evidence_summary(
+                request.state, self.capability_router.capability_registry
+            )
             or (
-                self._verified_map_fallback(request.state)
+                verified_map_fallback(request.state)
                 if request.state.active_map_session is not None
                 and request.state.render_verified
                 else ""
@@ -1860,7 +1393,7 @@ class AgentLoop:
                 candidate, protocol_text_suppressed = (
                     ("", False)
                     if result.tool_calls
-                    else self._sanitize_finalization_candidate(result.content)
+                    else sanitize_finalization_candidate(result.content)
                 )
                 outcome = (
                     "tool_calls_suppressed"
@@ -1942,7 +1475,7 @@ class AgentLoop:
         candidate = drop_unsupported_time_zone_claims(
             candidate, evidence_utc_offsets(request.state)
         )
-        violations = self._answer_violations(request.state, candidate)
+        violations = answer_violations(request.state, candidate)
         if not violations:
             return candidate
         if only_omissions(violations) and not any(
@@ -1960,7 +1493,7 @@ class AgentLoop:
                 outcome="disclosure_appended",
                 violations=violations,
             )
-            return self._with_disclosure(request.state, candidate)
+            return with_disclosure(request.state, candidate)
         await self._emit_finalization_trace(
             request,
             reason=reason,
@@ -1988,7 +1521,7 @@ class AgentLoop:
             for item in completion_summary(state).obligations
         )
         answer = drop_unsupported_time_zone_claims(answer, evidence_utc_offsets(state))
-        if not answer.strip() or not cited or self._answer_violations(state, answer):
+        if not answer.strip() or not cited or answer_violations(state, answer):
             return ""
         await self._emit_finalization_trace(
             request,
@@ -1997,149 +1530,6 @@ class AgentLoop:
             outcome="deferred_answer_reused",
         )
         return answer
-
-    # -------------------------------------------------------------------------
-    def _answer_violations(self, state: AgentRunState, candidate: str) -> list[str]:
-        """Claims in ``candidate`` that the run's verified facts contradict."""
-
-        session = state.active_map_session
-        route = state.route
-        visible = (
-            [item for item in session.overlay_collection.instances if item.visible]
-            if session is not None
-            else []
-        )
-        targets = [loc.label for loc in state.location_refs.values() if loc.label]
-        others = [
-            item.resolved_location.label
-            for item in visible
-            if item.resolved_location is not None and item.resolved_location.label
-        ]
-        if session is not None and session.resolved_location.label:
-            others.append(session.resolved_location.label)
-        on_map = session is not None or (
-            route is not None and route.presentation in {"map", "both"}
-        )
-        layers = len(visible) if on_map else None
-        map_requested = route is not None and route.presentation in {"map", "both"}
-        features: int | None = None
-        if on_map:
-            observation = (
-                state.render_observations[-1] if state.render_observations else None
-            )
-            counts = [
-                value
-                for item in (observation.overlay_results if observation else [])
-                if isinstance(value := item.get("rendered_feature_count"), int)
-            ]
-            # An earlier turn's empty map says nothing about a text answer's
-            # "the two cities"; only a requested map is known to be empty.
-            features = (
-                sum(counts)
-                if counts
-                else (0 if not visible and map_requested else None)
-            )
-        summary = completion_summary(state)
-        record_latitudes, record_longitudes = evidence_coordinates(state)
-        return check_final_answer(
-            candidate,
-            target_names=targets,
-            other_places=others,
-            layer_count=layers,
-            feature_count=features,
-            unmet=pending_native_requirements(state),
-            unresolved_targets=unresolved_route_targets(state),
-            required_targets=[
-                *resolved_route_target_names(state),
-                *(
-                    item.answer_must_name
-                    for item in summary.obligations
-                    if item.answer_must_name
-                ),
-            ],
-            undelivered=[
-                item.label or item.obligation_id for item in summary.undelivered()
-            ],
-            map_rendered=(
-                False
-                if summary.map_state == "failed"
-                or (map_requested and summary.map_state == "none")
-                else None
-            ),
-            evidence_numbers=evidence_numbers(state),
-            truncations=summary.truncations,
-            layer_edits=layer_edit_count(state) if on_map else None,
-            cite_groups=[
-                group
-                for item in summary.obligations
-                if item.kind in {"analysis", "location"} and item.status == "met"
-                for group in item.cite_groups
-            ],
-            latitudes=[
-                *(location.latitude for location in state.location_refs.values()),
-                *record_latitudes,
-            ],
-            longitudes=[
-                *(location.longitude for location in state.location_refs.values()),
-                *record_longitudes,
-            ],
-            prior_numbers=prior_evidence_numbers(state),
-            render_settled=state.render_verified,
-        )
-
-    # -------------------------------------------------------------------------
-    def _evidence_summary(self, state: AgentRunState) -> str:
-        """List what the run established when no model synthesis is available."""
-
-        lines = [
-            f"- {result.summary.strip()}"
-            + (
-                f" (source: {result.metadata.provider_id})"
-                if result.metadata.provider_id
-                else ""
-            )
-            + (self._forecast_values(result) or self._record_values(result))
-            for result in state.tool_results
-            if result.status in {"success", "partial", "valid_empty"}
-            and result.tool_name in _EVIDENCE_TOOLS
-            and result.summary.strip()
-            and not (
-                needs_numeric_values(state) and result.metadata.result_type == "raster"
-            )
-        ]
-        sections = (
-            ("Results gathered so far:", lines[-8:]),
-            ("Sources that match but cannot be used:", self._blocked_sources(state)),
-        )
-        return "\n\n".join(
-            "\n".join((title, *entries)) for title, entries in sections if entries
-        )
-
-    # -------------------------------------------------------------------------
-    def _blocked_sources(self, state: AgentRunState) -> list[str]:
-        """Name the gated sources discovery found when no data was retrieved."""
-
-        if any(
-            result.tool_name == "execute_geospatial_capability"
-            and result.status in {"success", "partial"}
-            for result in state.tool_results
-        ):
-            return []
-        registry = self.capability_router.capability_registry
-        blocked: dict[str, str] = {}
-        for result in state.tool_results:
-            if result.tool_name != "discover_geospatial_capabilities":
-                continue
-            diagnostics = json_object(json_object(result.data).get("diagnostics"))
-            for item in json_array(diagnostics.get("unavailable")):
-                entry = json_object(item)
-                identifier = str(entry.get("capability_id") or "")
-                capability = registry.get_capability(identifier) or {}
-                reason = str(entry.get("reason") or "").rstrip(".")
-                blocked[identifier] = (
-                    f"- {capability.get('name') or identifier}: {reason}."
-                )
-        return list(blocked.values())
 
     # -------------------------------------------------------------------------
     async def _emit_finalization_trace(
@@ -4182,7 +3572,7 @@ class AgentLoop:
             return None
         if results and all(result.status == "failed" for result in results):
             if state.consecutive_tool_failures >= max_consecutive_tool_failures:
-                return "failed", AgentLoop._limitation_disclosure(
+                return "failed", limitation_disclosure(
                     state,
                     "The agent stopped after repeated tool failures."
                     + AgentLoop._empty_result_note(state),
@@ -4218,14 +3608,14 @@ class AgentLoop:
                 + " ".join(impossible[:3])
                 + " Ask again with a value inside the valid range."
             )
-            return "unsupported_request", AgentLoop._limitation_disclosure(state, text)
+            return "unsupported_request", limitation_disclosure(state, text)
         last = state.tool_results[-1] if state.tool_results else None
         if (
             last is not None
             and last.error is not None
             and last.error.code == "targets_not_in_view"
         ):
-            return "model_incapable", AgentLoop._limitation_disclosure(
+            return "model_incapable", limitation_disclosure(
                 state,
                 "The map could not be fitted to show every requested place, "
                 "so the request was not completed.",
@@ -4234,7 +3624,7 @@ class AgentLoop:
             "The model repeatedly issued invalid tool calls even though valid "
             "tools and arguments were available, so the request was not completed."
         )
-        return "model_incapable", AgentLoop._limitation_disclosure(state, text)
+        return "model_incapable", limitation_disclosure(state, text)
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -5273,42 +4663,6 @@ class AgentLoop:
             request,
             failure_category=reason,
         )
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _limitation_disclosure(state: AgentRunState, text: str) -> str:
-        pending = pending_native_requirements(state)
-        if not pending:
-            return text
-        # Name what is missing: unresolved places, places and datasets whose
-        # sources failed for good.
-        unresolved = list(
-            dict.fromkeys(
-                [
-                    *unresolved_route_targets(state),
-                    *lost_route_targets(state),
-                    *lost_data_obligations(state),
-                ]
-            )
-        )
-        note = (
-            f"Not completed: {describe_requirements(pending)}"
-            + (f" ({', '.join(unresolved)})" if unresolved else "")
-            + "."
-        )
-        gap = imagery_only_note(state)
-        if gap:
-            note = f"{note} {gap}"
-        if note in text:
-            return text
-        # The verified note replaces the model's own, so it is said once.
-        paragraphs = [
-            part
-            for part in re.split(r"\n\s*\n", text.strip())
-            if not _MODEL_LIMITATION_NOTE.match(part.strip())
-        ]
-        kept = "\n\n".join(paragraphs).rstrip()
-        return f"{kept}\n\n{note}" if kept else note
 
     # -------------------------------------------------------------------------
     @classmethod

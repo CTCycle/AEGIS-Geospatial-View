@@ -10,7 +10,7 @@ from server.domain.agent.tool_result import (
 )
 from server.domain.geospatial.providers import ProviderResponse
 from server.domain.agent.decision import ResolvedLocation
-from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.answer_text import record_values
 from server.services.agent.capability_execution import (
     CapabilityExecutionService,
     ToolExecutionContext,
@@ -3114,7 +3114,7 @@ def test_a_single_record_shows_its_values() -> None:
     )
 
     assert summary["feature_preview"][0]["elevation"] == 512.0
-    fallback = AgentLoop._record_values(  # pyright: ignore[reportPrivateUsage]
+    fallback = record_values(
         ToolResult(
             call_id="elevation-1",
             tool_name="execute_geospatial_capability",
@@ -3137,7 +3137,7 @@ def test_feed_fallback_discloses_the_preview_limit() -> None:
             result_type="metadata",
         )
     )
-    fallback = AgentLoop._record_values(  # pyright: ignore[reportPrivateUsage]
+    fallback = record_values(
         ToolResult(
             call_id="feeds",
             tool_name="execute_geospatial_capability",

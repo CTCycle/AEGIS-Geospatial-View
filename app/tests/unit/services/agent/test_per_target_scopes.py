@@ -30,6 +30,7 @@ from server.domain.llm.types import LLMResult, LLMToolCall
 from server.domain.agent.tool_result import ToolExecutionMetadata, ToolResult
 from server.domain.geospatial.providers import ProviderResponse
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.answer_text import evidence_findings
 from server.services.agent.run_obligations import compile_native_goal, completion_checks
 from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
@@ -810,7 +811,7 @@ def test_comparison_requires_each_targets_figure_and_fallback_is_not_top_results
             metadata=ToolExecutionMetadata(duration_ms=0),
         )
     )
-    findings = AgentLoop._evidence_findings(state)  # pyright: ignore[reportPrivateUsage]
+    findings = evidence_findings(state)
     assert "Top results" not in findings
     assert "14.2" in findings and "10.9" in findings
 

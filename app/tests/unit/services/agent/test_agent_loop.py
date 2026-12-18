@@ -40,6 +40,13 @@ from server.domain.agent.tool_result import (
 from server.domain.agent.tools import RegisteredTool
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.answer_text import (
+    discovery_findings,
+    evidence_findings,
+    limitation_disclosure,
+    with_disclosure,
+    with_findings,
+)
 from server.services.agent.run_obligations import (
     compile_native_goal,
     completion_checks,
@@ -1438,7 +1445,7 @@ def test_provider_directory_retains_layer_ids_and_completes_on_last_page() -> No
         checks = completion_checks(state)
         assert checks["capabilities_discovered"] is (cursor is None)
         assert pending_catalog_discovery_cursor(state) is None
-    assert "MODIS_Terra_9" in AgentLoop._discovery_findings(state)  # pyright: ignore[reportPrivateUsage]
+    assert "MODIS_Terra_9" in discovery_findings(state)
 
 
 ###############################################################################
@@ -2054,9 +2061,7 @@ def test_hydrated_parent_location_never_satisfies_an_unresolved_landmark() -> No
     assert not AgentLoop._needs_location_only_map_recovery(state, route)  # pyright: ignore[reportPrivateUsage]
     # Stored completion and answer agree: the target is unmet and named.
     assert "location_resolved" in pending_native_requirements(state)
-    disclosed = AgentLoop._limitation_disclosure(  # pyright: ignore[reportPrivateUsage]
-        state, "Berlin is shown."
-    )
+    disclosed = limitation_disclosure(state, "Berlin is shown.")
     assert "Brandenburg Gate, Berlin, Germany" in disclosed
 
 
@@ -2592,7 +2597,7 @@ async def test_completed_request_stores_the_deterministic_text_when_the_answer_o
     )
     request = _exhausted_weather_request(provider)
     monkeypatch.setattr(
-        "server.services.agent.agent_loop.pending_native_requirements",
+        "server.services.agent.answer_text.pending_native_requirements",
         lambda state: ["required_data_retrieved"],
     )
     events = []
@@ -3925,7 +3930,7 @@ async def test_answer_describing_a_map_whose_render_failed_is_replaced_and_the_g
     )
 
     assert checked == ""
-    assert "could not be confirmed" in loop._with_disclosure(state, "Hotspots found.")  # pyright: ignore[reportPrivateUsage]
+    assert "could not be confirmed" in with_disclosure(state, "Hotspots found.")
 
 
 ###############################################################################
@@ -3948,7 +3953,7 @@ def test_verified_empty_data_ends_the_run_with_the_unpresented_map_disclosed() -
     )
 
     assert data_verified_empty(state)
-    answer = AgentLoop._with_disclosure(state, "No matching events were found.")  # pyright: ignore[reportPrivateUsage]
+    answer = with_disclosure(state, "No matching events were found.")
     assert "Not delivered: the requested map" in answer
 
 
@@ -4241,7 +4246,7 @@ def test_ranked_earthquake_findings_include_utc_event_time() -> None:
             metadata=ToolExecutionMetadata(duration_ms=1),
         )
     )
-    findings = AgentLoop._evidence_findings(state)  # pyright: ignore[reportPrivateUsage]
+    findings = evidence_findings(state)
     assert "magnitude 5.9" in findings
     assert "2026-12-09 14:49:05 UTC" in findings
 
@@ -4267,8 +4272,10 @@ def test_model_failure_message_keeps_findings_already_retrieved() -> None:
     request = _exhausted_weather_request(provider)
     loop = _loop(provider)
 
-    text = loop._with_findings(  # pyright: ignore[reportPrivateUsage]
-        request.state, "The selected model could not complete this request."
+    text = with_findings(
+        request.state,
+        loop.capability_router.capability_registry,
+        "The selected model could not complete this request.",
     )
 
     assert "27.3 °C" in text
@@ -4353,7 +4360,7 @@ async def test_answer_cut_off_twice_is_kept_with_a_disclosure() -> None:
 ###############################################################################
 def test_limitation_disclosure_replaces_the_models_own_note(monkeypatch) -> None:
     monkeypatch.setattr(
-        "server.services.agent.agent_loop.pending_native_requirements",
+        "server.services.agent.answer_text.pending_native_requirements",
         lambda _state: ["required_data_retrieved"],
     )
     text = (
@@ -4361,7 +4368,7 @@ def test_limitation_disclosure_replaces_the_models_own_note(monkeypatch) -> None
         "Not completed: required data not retrieved, no map prepared."
     )
 
-    disclosed = AgentLoop._limitation_disclosure(_state(), text)  # pyright: ignore[reportPrivateUsage]
+    disclosed = limitation_disclosure(_state(), text)
 
     assert disclosed.count("Not completed:") == 1
     assert disclosed.startswith("Lugano is resolved")
