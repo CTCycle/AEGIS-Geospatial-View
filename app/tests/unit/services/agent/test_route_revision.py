@@ -28,7 +28,8 @@ from server.contracts.geospatial import (
     ViewportPolicy,
 )
 from server.services.llm.errors import LLMProviderRequestError
-from server.services.agent.agent_loop import AgentLoop, AgentLoopRequest
+from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.completion import describe_requirements
 from server.services.agent.native_tools import register_agent_tools

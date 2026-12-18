@@ -26,8 +26,8 @@ from server.domain.geospatial.providers import (
     ProviderExecutionPolicy,
     provider_execution_scope,
 )
-from server.services.agent.agent_loop import (
-    AgentLoop,
+from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_context import (
     AgentLoopOutcome,
     AgentLoopRequest,
 )

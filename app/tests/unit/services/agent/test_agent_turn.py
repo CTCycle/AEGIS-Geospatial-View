@@ -16,7 +16,8 @@ from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.agent.tool_result import ToolExecutionMetadata, ToolResult
 from server.domain.agent.tools import RegisteredTool
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
-from server.services.agent.agent_loop import AgentLoop, AgentLoopOutcome
+from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_context import AgentLoopOutcome
 from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.native_orchestrator import NativeAgentOrchestrator
 from server.services.agent.turn_runner import (

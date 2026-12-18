@@ -5,12 +5,10 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 import hashlib
-import inspect
 import json
 import logging
 import re
-from collections.abc import Awaitable, Collection, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Sequence
 from difflib import SequenceMatcher
 from typing import Any, Callable, Literal, Protocol, cast
 from urllib.parse import urlparse
@@ -56,10 +54,9 @@ from server.domain.agent.map_plan import (
 )
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.reliability import (
-    AgentExecutionBudget,
     ExecutionBudgetExceeded,
 )
-from server.domain.agent.trace import AgentTraceEvent, TraceKind, redact_trace_value
+from server.domain.agent.trace import TraceKind, redact_trace_value
 from server.domain.agent.tool_result import (
     ModelObservation,
     ToolExecutionError,
@@ -142,6 +139,16 @@ from server.services.agent.vision_policy import (
     ITERATION_CALL_KIND,
     TERMINAL_CALL_KIND,
     VisionPolicyEngine,
+)
+from server.services.agent.run_context import (
+    AgentLoopOutcome,
+    AgentLoopRequest,
+    AgentRunControlSignal,
+    checkpoint,
+    emit_trace,
+    ensure_run_control,
+    grant_recovery_budget,
+    transition,
 )
 from server.services.llm.context_budget import (
     estimate_input_sections,
@@ -310,86 +317,6 @@ class AgentProviderFactory(Protocol):
 
 
 ###############################################################################
-class AgentRunControlSignal(RuntimeError):
-    """Internal stop signal for cancellation or version supersession."""
-
-    # -------------------------------------------------------------------------
-    def __init__(self, reason: Literal["cancelled", "superseded"]) -> None:
-        self.reason = reason
-        super().__init__(reason)
-
-
-###############################################################################
-@dataclass(frozen=True)
-class AgentLoopRequest:
-    provider: str
-    model: str
-    state: AgentRunState
-    budget: AgentExecutionBudget
-    context_profile_metadata: dict[str, Any] = field(
-        default_factory=lambda: dict[str, Any]()
-    )
-    temperature: float = 0.2
-    max_model_call_seconds: float = 120.0
-    max_iterations: int = 40
-    max_model_calls: int = 30
-    max_tool_calls: int = 60
-    max_state_transitions: int = 200
-    simple_max_model_calls: int = 12
-    simple_max_tool_calls: int = 20
-    simple_max_state_transitions: int = 100
-    max_parallel_tool_calls: int = 8
-    max_consecutive_tool_failures: int = 5
-    max_same_failed_fingerprint: int = 3
-    max_route_corrections: int = 2
-    max_validation_corrections: int = 4
-    max_discovery_attempts: int = 4
-    max_tool_result_chars: int = 16384
-    max_no_progress_corrections: int = 3
-    max_unproductive_steps: int = 5
-    max_render_attempts: int = 5
-    vision_policy: str = "disabled"
-    vision_max_calls: int = 2
-    max_output_tokens: int = 32768
-    context_usage_callback: Callable[[dict[str, Any]], None] | None = None
-    checkpoint_callback: Callable[[AgentRunState], Awaitable[None]] | None = None
-    trace_callback: Callable[[AgentTraceEvent], Awaitable[None] | None] | None = None
-    run_state_check: Callable[[], str | None] | None = None
-
-
-###############################################################################
-@dataclass(frozen=True)
-class AgentLoopOutcome:
-    final_text: str
-    state: AgentRunState
-    stopped_reason: Literal[
-        "goal_satisfied",
-        "awaiting_render",
-        "clarification_required",
-        "insufficient_evidence",
-        "provider_error",
-        "context_limit",
-        "model_budget_exhausted",
-        "tool_budget_exhausted",
-        "transition_budget_exhausted",
-        "run_deadline_exhausted",
-        "iteration_budget_exhausted",
-        "no_progress",
-        "cancelled",
-        "superseded",
-        "failed",
-        "render_recovery_exhausted",
-    ]
-    model_calls: int
-    tool_results: list[ToolResult] = field(default_factory=lambda: list[ToolResult]())
-    failure_category: str | None = None
-    failure_detail: str | None = None
-    # Set only when the loop suspends for a render handshake: whether the
-    # browser should capture the rendered map for a vision-enabled model step.
-    vision_capture_requested: bool = False
-
-
-###############################################################################
 def _queried_location_ref(result: ToolResult) -> str:
     query = json_object(json_object(result.data).get("query"))
     return str(query.get("location_ref") or "")
@@ -432,8 +359,8 @@ class AgentLoop:
             max_state_transitions=request.max_state_transitions,
         )
         try:
-            self._ensure_run_control(request)
-            self._transition(state, AgentPhase.ROUTE_REQUEST, request.budget)
+            ensure_run_control(request)
+            transition(state, AgentPhase.ROUTE_REQUEST, request.budget)
             resumed_route = state.route is not None
             route_result = (
                 (None, "", state.route)
@@ -504,7 +431,7 @@ class AgentLoop:
             self._narrow_prior_tasks(state)
             await self._refresh_capabilities_after_location(request, state, [])
             self._sync_task_state(state)
-            await self._checkpoint(request)
+            await checkpoint(request)
 
             if state.render_retry_exhausted:
                 final_text = await self._finalize_iteration_exhaustion(
@@ -512,7 +439,7 @@ class AgentLoop:
                     provider,
                     messages,
                 )
-                await self._emit_trace(
+                await emit_trace(
                     request,
                     "render_retry_exhausted",
                     {
@@ -758,7 +685,7 @@ class AgentLoop:
         """Run one model/tool/observation cycle and return only terminal work."""
 
         state = request.state
-        self._ensure_run_control(request)
+        ensure_run_control(request)
         state.current_iteration = iteration + 1
         self._sync_task_state(state)
         iteration_started: dict[str, object] = {
@@ -768,7 +695,7 @@ class AgentLoop:
         }
         state.iteration_trace.append(iteration_started)
         request.budget.record_iteration(iteration_started)
-        await self._emit_trace(
+        await emit_trace(
             request,
             "iteration_started",
             {"status": "started"},
@@ -780,9 +707,9 @@ class AgentLoop:
             return await self._exhausted_outcome(
                 request, provider, messages, "model_budget_exhausted"
             )
-        self._transition(state, AgentPhase.BUILD_TOOL_CONTEXT, request.budget)
+        transition(state, AgentPhase.BUILD_TOOL_CONTEXT, request.budget)
         tools = self.tool_registry.expose(state)
-        await self._emit_trace(
+        await emit_trace(
             request,
             "tools_available",
             {
@@ -798,7 +725,7 @@ class AgentLoop:
                 "No actionable tool is available for this route.",
                 category="model_capability",
             )
-        self._transition(state, AgentPhase.MODEL_STEP, request.budget)
+        transition(state, AgentPhase.MODEL_STEP, request.budget)
         server_call: LLMToolCall | None = None
         if catalog_cursor is not None:
             server_call = LLMToolCall(
@@ -826,7 +753,7 @@ class AgentLoop:
             if server_call is not None
             else await self._model_step(request, provider, messages, tools)
         )
-        await self._emit_trace(
+        await emit_trace(
             request,
             "stage",
             {
@@ -862,7 +789,7 @@ class AgentLoop:
                     dict(item) for item in self._protocol_messages(messages)
                 ]
                 self._sync_task_state(state)
-                await self._checkpoint(request)
+                await checkpoint(request)
                 await self._emit_iteration_completed(request, "continue")
                 return None
             location_map_recovery = await self._recover_location_only_map(
@@ -903,7 +830,7 @@ class AgentLoop:
                     request, route, state, tool_results
                 )
             )
-            self._ensure_run_control(request)
+            ensure_run_control(request)
             if server_call is None:
                 messages.extend(
                     self._tool_result_messages(
@@ -918,9 +845,9 @@ class AgentLoop:
             if any(item.tool_name not in _DERIVATION_TOOLS for item in tool_results):
                 # New data or map work postdates the held-back answer.
                 state.deferred_answer = None
-            self._transition(state, AgentPhase.UPDATE_STATE, request.budget)
+            transition(state, AgentPhase.UPDATE_STATE, request.budget)
             self._sync_task_state(state)
-            self._transition(state, AgentPhase.EVALUATE_STOP, request.budget)
+            transition(state, AgentPhase.EVALUATE_STOP, request.budget)
             stop = self._evaluate_stop(
                 state,
                 tool_results,
@@ -928,7 +855,7 @@ class AgentLoop:
                 max_validation_corrections=request.max_validation_corrections,
                 max_discovery_attempts=request.max_discovery_attempts,
             )
-            await self._checkpoint(request)
+            await checkpoint(request)
             if (
                 stop is None
                 and route.task_mode == "execute"
@@ -1002,7 +929,7 @@ class AgentLoop:
             or await self._recover_location_only_map(request, route, state)
             or await self._recover_evidence_map(request, route, state)
         )
-        self._transition(state, AgentPhase.EVALUATE_STOP, request.budget)
+        transition(state, AgentPhase.EVALUATE_STOP, request.budget)
         stop = (
             self._evaluate_stop(
                 state,
@@ -1025,7 +952,7 @@ class AgentLoop:
         ):
             final_text = "The map is ready."
         self._sync_task_state(state)
-        await self._checkpoint(request)
+        await checkpoint(request)
         if stop is not None:
             if await self._continue_after_no_progress(request, messages, stop):
                 if final_text and not recovery_results:
@@ -1162,7 +1089,7 @@ class AgentLoop:
         messages.append(
             {"role": "system", "content": json.dumps(notice, separators=(",", ":"))}
         )
-        await self._emit_trace(
+        await emit_trace(
             request,
             "stage",
             {
@@ -1275,47 +1202,6 @@ class AgentLoop:
         }
 
     # -------------------------------------------------------------------------
-    async def _emit_trace(
-        self,
-        request: AgentLoopRequest,
-        kind: TraceKind,
-        event_payload: dict[str, Any],
-        **index: Any,
-    ) -> None:
-        """Deliver one operational event to the durable run sink, if wired."""
-
-        callback = request.trace_callback
-        if callback is None:
-            return
-        state = request.state
-        payload, redactions = redact_trace_value(
-            {
-                "request_id": state.request_id,
-                "conversation_id": state.conversation_id,
-                "provider": request.provider,
-                "model": request.model,
-                **event_payload,
-            }
-        )
-        fields: dict[str, Any] = {
-            "iteration": max(1, state.current_iteration),
-            "payload": payload,
-            **index,
-        }
-        result = callback(
-            AgentTraceEvent(
-                kind=kind,
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                redaction={"fields": redactions, "raw_payload_omitted": True},
-                **fields,
-            )
-        )
-        if inspect.isawaitable(result):
-            await result
-
-    # -------------------------------------------------------------------------
     async def _emit_iteration_completed(
         self,
         request: AgentLoopRequest,
@@ -1329,7 +1215,7 @@ class AgentLoop:
         }
         state.iteration_trace.append(record)
         request.budget.record_iteration(record)
-        await self._emit_trace(
+        await emit_trace(
             request,
             "iteration_completed",
             {"status": status},
@@ -1348,7 +1234,7 @@ class AgentLoop:
 
         state = request.state
         decision = self._loop_decision(reason, status)
-        await self._emit_trace(
+        await emit_trace(
             request,
             "completion_decision",
             {
@@ -2315,18 +2201,7 @@ class AgentLoop:
             payload["final_answer_violations"] = violations
         if rejected_answer is not None:
             payload["rejected_answer"] = rejected_answer
-        await self._emit_trace(request, kind, payload)
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _trace_sequence(state: AgentRunState) -> int:
-        return max(
-            1,
-            len(state.transition_trace)
-            + len(state.iteration_trace)
-            + len(state.tool_trace)
-            + len(state.model_trace),
-        )
+        await emit_trace(request, kind, payload)
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -2933,7 +2808,7 @@ class AgentLoop:
         revision: bool,
         details: dict[str, Any],
     ) -> None:
-        await self._emit_trace(
+        await emit_trace(
             request,
             "stage",
             {
@@ -3085,7 +2960,7 @@ class AgentLoop:
         state.capability_ids = list(
             dict.fromkeys([*state.capability_ids, *alternatives])
         )[:12]
-        await self._emit_trace(
+        await emit_trace(
             request,
             "plan_revised",
             {
@@ -3218,13 +3093,13 @@ class AgentLoop:
             state.route_source = prior_route_source
             record["outcome"] = "rejected"
             record["dropped_obligations"] = [item.id for item in dropped]
-            await self._emit_trace(request, "plan_revised", dict(record))
+            await emit_trace(request, "plan_revised", dict(record))
             return False
         self._forgive_route_rejections(state, calls, results)
         self._bind_search_area(state, revised)
         record["outcome"] = "revised"
         await self._refresh_capabilities_after_location(request, state, [])
-        await self._emit_trace(request, "plan_revised", dict(record))
+        await emit_trace(request, "plan_revised", dict(record))
         return True
 
     # -------------------------------------------------------------------------
@@ -3302,7 +3177,7 @@ class AgentLoop:
 
         record["outcome"] = "failed"
         record["failure_reason"] = redact_trace_value(reason[:200])[0]
-        await self._emit_trace(request, "plan_revised", dict(record))
+        await emit_trace(request, "plan_revised", dict(record))
         return False
 
     # -------------------------------------------------------------------------
@@ -3598,7 +3473,7 @@ class AgentLoop:
         payload: dict[str, Any] = {"capture_ref": capture_ref}
         if extra:
             payload.update(extra)
-        await self._emit_trace(
+        await emit_trace(
             request,
             kind,
             payload,
@@ -3703,7 +3578,7 @@ class AgentLoop:
         budget_stage: str = "model_step",
         terminal: bool = False,
     ) -> LLMResult:
-        self._ensure_run_control(request)
+        ensure_run_control(request)
         request.budget.ensure_available(budget_stage)
         messages = await self._attach_user_image(
             request, provider, messages, first_call=budget_stage == "route_request"
@@ -3752,7 +3627,7 @@ class AgentLoop:
         attempts = 0
         while True:
             attempts += 1
-            self._ensure_run_control(request)
+            ensure_run_control(request)
             request.budget.ensure_available(budget_stage)
             timeout = request.budget.operation_timeout(
                 budget_stage,
@@ -3776,7 +3651,7 @@ class AgentLoop:
                         timeout=timeout,
                     )
                     stage_metadata.update(result.provider_timings)
-                self._ensure_run_control(request)
+                ensure_run_control(request)
                 self._record_context_usage(
                     request,
                     self._context_usage_for_request(llm_request, result.context_usage),
@@ -3888,16 +3763,6 @@ class AgentLoop:
         if error.retry_after_seconds is None:
             return min(delay, remaining)
         return delay if delay <= remaining else None
-
-    # -------------------------------------------------------------------------
-    async def _checkpoint(self, request: AgentLoopRequest) -> None:
-        """Persist a safe native state boundary when configured."""
-
-        callback = request.checkpoint_callback
-        if callback is None:
-            return
-        request.state.budget_snapshot = request.budget.snapshot()
-        await callback(request.state)
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -4013,7 +3878,7 @@ class AgentLoop:
         semaphore: asyncio.Semaphore,
         exposed_tool_names: Collection[str] | None,
     ) -> ToolResult:
-        self._ensure_run_control(request)
+        ensure_run_control(request)
         fingerprint = self._fingerprint(call)
         cached = state.successful_fingerprints.get(fingerprint)
         if cached is not None and self._result_cacheable(call.name):
@@ -4088,7 +3953,7 @@ class AgentLoop:
                 task_id=self._active_task_id(state),
                 exposed_tool_names=exposed_tool_names,
             )
-            self._ensure_run_control(request)
+            ensure_run_control(request)
             return result
 
     # -------------------------------------------------------------------------
@@ -4127,7 +3992,7 @@ class AgentLoop:
                 for call in bounded_calls
                 if call.name == "discover_geospatial_capabilities"
             )
-        self._transition(state, AgentPhase.VALIDATE_ACTION, request.budget)
+        transition(state, AgentPhase.VALIDATE_ACTION, request.budget)
 
         if any(call.name == "apply_map_plan" for call in bounded_calls):
             results: list[ToolResult] = []
@@ -4155,13 +4020,13 @@ class AgentLoop:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
                 raise
-        self._transition(state, AgentPhase.NORMALIZE_RESULT, request.budget)
+        transition(state, AgentPhase.NORMALIZE_RESULT, request.budget)
         # A batch is one model decision: several calls sharing a mistake
         # receive one correction before the model has seen any feedback.
         batch_needs_correction = False
         failures_before_batch = state.consecutive_tool_failures
         for call, result in zip(bounded_calls, results, strict=False):
-            self._ensure_run_control(request)
+            ensure_run_control(request)
             fingerprint = self._fingerprint(call)
             if result.status != "failed":
                 # Progress resets the guard: it bounds consecutive invalid
@@ -4184,7 +4049,7 @@ class AgentLoop:
                 ):
                     batch_needs_correction = True
                 if result.error and result.error.error_type in _CORRECTABLE_ERRORS:
-                    self._grant_recovery_budget(request)
+                    grant_recovery_budget(request)
             elif result.tool_name != "apply_map_plan":
                 # Only idempotent observations are replayable; live or
                 # state-dependent tools must be re-executed for fresh results.
@@ -4201,7 +4066,7 @@ class AgentLoop:
                 # candidate, so do not let a stale action fingerprint affect a
                 # later, materially different correction.
                 state.prepared_map_action_fingerprint = None
-            self._ensure_run_control(request)
+            ensure_run_control(request)
             self._apply_result(
                 state,
                 result,
@@ -4341,9 +4206,9 @@ class AgentLoop:
             name="discover_geospatial_capabilities",
             arguments={"limit": 12},
         )
-        self._ensure_run_control(request)
+        ensure_run_control(request)
         state.discovery_attempts += 1
-        self._transition(state, AgentPhase.VALIDATE_ACTION, request.budget)
+        transition(state, AgentPhase.VALIDATE_ACTION, request.budget)
         result = await self.tool_executor.execute_tool(
             call,
             state,
@@ -4353,8 +4218,8 @@ class AgentLoop:
             task_id=self._active_task_id(state),
             exposed_tool_names={"discover_geospatial_capabilities"},
         )
-        self._ensure_run_control(request)
-        self._transition(state, AgentPhase.NORMALIZE_RESULT, request.budget)
+        ensure_run_control(request)
+        transition(state, AgentPhase.NORMALIZE_RESULT, request.budget)
         self._apply_result(state, result)
         return result
 
@@ -5310,37 +5175,6 @@ class AgentLoop:
 
     # -------------------------------------------------------------------------
     @staticmethod
-    def _ensure_run_control(request: AgentLoopRequest) -> None:
-        check = request.run_state_check
-        if check is None:
-            return
-        signal = str(check() or "").strip().casefold()
-        if signal in {"cancelled", "canceled", "cancel_requested"}:
-            raise AgentRunControlSignal("cancelled")
-        if signal in {"superseded", "superseded_by_steering", "stale"}:
-            raise AgentRunControlSignal("superseded")
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _transition(
-        state: AgentRunState,
-        phase: AgentPhase,
-        budget: AgentExecutionBudget | None = None,
-        *,
-        count: bool = True,
-    ) -> None:
-        previous = state.phase.value
-        if state.phase is phase:
-            return
-        if count and budget is not None:
-            budget.record_transition()
-        state.phase = phase
-        if count:
-            state.transitions += 1
-        state.transition_trace.append({"from": previous, "to": phase.value})
-
-    # -------------------------------------------------------------------------
-    @staticmethod
     def _initial_messages(request: AgentLoopRequest) -> list[dict[str, Any]]:
         state = request.state
         return build_native_context_messages(
@@ -5373,25 +5207,6 @@ class AgentLoop:
             location = find_macro_region(ref)
             if location is not None:
                 state.location_refs[ref] = location
-
-    # -------------------------------------------------------------------------
-    @staticmethod
-    def _grant_recovery_budget(request: AgentLoopRequest) -> None:
-        """Give a simple run the complex budget once it must correct a tool call.
-
-        The simple caps fit a clean trajectory; one invalid call would
-        otherwise exhaust them before the model can apply the correction.
-        """
-
-        budget = request.budget
-        if budget.run_profile != "simple":
-            return
-        budget.promote("complex")
-        budget.configure_limits(
-            max_model_calls=request.max_model_calls,
-            max_tool_calls=request.max_tool_calls,
-            max_state_transitions=request.max_state_transitions,
-        )
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -5944,11 +5759,11 @@ class AgentLoop:
             else AgentPhase.FINALIZE
         )
         try:
-            self._transition(state, target_phase, request.budget)
+            transition(state, target_phase, request.budget)
         except ExecutionBudgetExceeded:
             # The terminal record itself must remain writable when the last
             # permitted transition was consumed by the failed operation.
-            self._transition(state, target_phase, count=False)
+            transition(state, target_phase, count=False)
         final_text = self._preserve_render_failure_cause(state, final_text, reason)
         state.budget_snapshot = request.budget.snapshot()
         return AgentLoopOutcome(
@@ -6077,7 +5892,7 @@ class AgentLoop:
         request.budget.terminal_reason = reason
         request.budget.stopping_reason = reason
         # The limit may be the transition budget itself: never count this one.
-        self._transition(state, AgentPhase.FAILED, count=False)
+        transition(state, AgentPhase.FAILED, count=False)
         # Keep the stop reason as the category.  Context pressure, a transition
         # limit, and a no-progress guard have different remediation paths.
         return self._outcome(

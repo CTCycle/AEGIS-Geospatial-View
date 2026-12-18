@@ -39,10 +39,11 @@ from server.domain.agent.tool_result import (
 )
 from server.domain.agent.tools import RegisteredTool
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
-from server.services.agent.agent_loop import (
-    AgentLoop,
+from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_context import (
     AgentLoopOutcome,
     AgentLoopRequest,
+    grant_recovery_budget,
 )
 from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.completion import data_verified_empty
@@ -3747,7 +3748,7 @@ def test_tool_correction_lifts_a_simple_run_to_the_complex_budget(
     request.budget.promote(profile)
     request.budget.configure_limits(max_model_calls=4 if profile == "simple" else 7)
 
-    AgentLoop._grant_recovery_budget(request)  # pyright: ignore[reportPrivateUsage]
+    grant_recovery_budget(request)
 
     assert request.budget.max_model_calls == model_calls
     if profile == "simple":

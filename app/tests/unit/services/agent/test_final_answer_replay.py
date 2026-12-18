@@ -17,7 +17,8 @@ import pytest
 from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.llm.types import LLMResult
-from server.services.agent.agent_loop import AgentLoop, AgentLoopRequest
+from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.tool_executor import ToolExecutor
 from server.services.agent.tool_registry import ToolRegistry

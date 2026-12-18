@@ -29,7 +29,8 @@ from server.domain.agent.evidence import AgentEvidenceSummary
 from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.geospatial.providers import ProviderResponse
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
-from server.services.agent.agent_loop import AgentLoop, AgentLoopRequest
+from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.native_tools import register_agent_tools
 from server.services.agent.policy_engine import PolicyEngine
