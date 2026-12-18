@@ -23,7 +23,7 @@ from server.contracts.geospatial import (
     GeospatialProviderLayerDescriptor,
     GeospatialProviderLayersResponse,
 )
-from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_obligations import compile_native_goal
 from server.services.agent.capability_execution import ToolExecutionContext
 from server.services.agent.completion import uncovered_route_targets
 from server.services.agent.native_tools import register_agent_tools
@@ -707,7 +707,7 @@ def test_analysis_follow_up_can_investigate_a_derived_point_inside_the_area() ->
         target_refs=["Europe"],
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     state.phase = AgentPhase.BUILD_TOOL_CONTEXT
     state.capability_ids = ["places:hospitals"]
     state.location_refs["europe"] = ResolvedLocation(

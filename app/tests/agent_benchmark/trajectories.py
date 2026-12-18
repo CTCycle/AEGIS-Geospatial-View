@@ -30,6 +30,7 @@ from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.geospatial.providers import ProviderResponse
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_obligations import pending_native_requirements
 from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.native_tools import register_agent_tools
@@ -716,7 +717,7 @@ async def run_scenario(scenario: Scenario) -> dict[str, Any]:
         "iterations": state.current_iteration,
         "no_progress_corrections": state.no_progress_corrections,
         "stuck_notices": state.stuck_notices,
-        "unmet_requirements": AgentLoop._pending_native_requirements(state),  # pyright: ignore[reportPrivateUsage]
+        "unmet_requirements": pending_native_requirements(state),
         "estimated_input_tokens": per_call,
         "total_estimated_input_tokens": sum(per_call),
         "wall_ms": round(elapsed_ms, 2),

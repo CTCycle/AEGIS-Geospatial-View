@@ -40,6 +40,13 @@ from server.domain.agent.tool_result import (
 from server.domain.agent.tools import RegisteredTool
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_obligations import (
+    compile_native_goal,
+    completion_checks,
+    completion_summary,
+    pending_catalog_discovery_cursor,
+    pending_native_requirements,
+)
 from server.services.agent.run_context import (
     AgentLoopOutcome,
     AgentLoopRequest,
@@ -113,7 +120,7 @@ async def test_catalog_pages_continue_without_additional_model_calls() -> None:
         operation="discover_available_map_data",
         location_mode="none",
     )
-    AgentLoop._compile_native_goal(state, state.route)
+    compile_native_goal(state, state.route)
     state.max_iterations = 12
     state.model_calls = 1
     state.tool_results = [
@@ -139,7 +146,7 @@ async def test_catalog_pages_continue_without_additional_model_calls() -> None:
     )
     messages = []
     outcome = await loop._run_iterations(request, provider, messages, state.route, 0)
-    assert AgentLoop._pending_catalog_discovery_cursor(state) is None
+    assert pending_catalog_discovery_cursor(state) is None
     assert state.tool_results[-1].data["total"] == 117
     # Nine pages were read by the server; the model only writes the answer.
     assert outcome.stopped_reason == "goal_satisfied"
@@ -1159,7 +1166,7 @@ def test_native_goal_compiles_deterministic_completion_contract() -> None:
         filters={"category": "hospital"},
     )
 
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
 
     assert state.goal is not None
     assert state.goal.operation == "filter"
@@ -1193,11 +1200,11 @@ def test_route_revision_cannot_drop_the_data_obligation() -> None:
         operation="show",
         target_refs=["Canton Ticino"],
     )
-    AgentLoop._compile_native_goal(state, data_route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, data_route)
     previous = state.completion_contract
     assert previous is not None and "required_data_retrieved" in previous.requirements
 
-    AgentLoop._compile_native_goal(  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(
         state,
         data_route.model_copy(
             update={"primary_domain": CapabilityDomain.MAP_RENDERING}
@@ -1229,7 +1236,7 @@ def test_text_coordinate_resolution_does_not_require_provider_evidence() -> None
         temporal_scope=AgentTemporalScope(mode="current"),
     )
 
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
 
     assert state.completion_contract is not None
     assert state.completion_contract.data_requirement == "none"
@@ -1255,16 +1262,11 @@ def test_text_coordinate_resolution_does_not_require_provider_evidence() -> None
         )
     )
 
-    checks = AgentLoop._completion_checks(state)  # pyright: ignore[reportPrivateUsage]
+    checks = completion_checks(state)
 
     assert checks["location_resolved"] is True
     assert checks["required_data_retrieved"] is True
-    assert (
-        AgentLoop._pending_native_requirements(  # pyright: ignore[reportPrivateUsage]
-            state
-        )
-        == []
-    )
+    assert pending_native_requirements(state) == []
 
 
 ###############################################################################
@@ -1288,7 +1290,7 @@ def test_text_evidence_inspection_requires_only_a_saved_inspection_result(
         analysis=analysis,
     )
 
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
 
     assert state.completion_contract is not None
     assert state.completion_contract.data_requirement == "none"
@@ -1306,15 +1308,10 @@ def test_text_evidence_inspection_requires_only_a_saved_inspection_result(
         )
     )
 
-    checks = AgentLoop._completion_checks(state)  # pyright: ignore[reportPrivateUsage]
+    checks = completion_checks(state)
 
     assert checks["evidence_inspected"] is True
-    assert (
-        AgentLoop._pending_native_requirements(  # pyright: ignore[reportPrivateUsage]
-            state
-        )
-        == []
-    )
+    assert pending_native_requirements(state) == []
 
 
 ###############################################################################
@@ -1338,7 +1335,7 @@ def test_map_add_route_requires_provider_data_when_data_retrieval_is_secondary()
         },
     )
 
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
 
     assert state.completion_contract is not None
     assert state.completion_contract.data_requirement == "provider_data"
@@ -1367,7 +1364,7 @@ def test_capability_discovery_route_completes_on_catalog_result() -> None:
         },
     )
 
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
 
     assert state.completion_contract is not None
     assert state.completion_contract.data_requirement == "none"
@@ -1391,25 +1388,20 @@ def test_capability_discovery_route_completes_on_catalog_result() -> None:
         )
     )
 
-    assert AgentLoop._completion_checks(state)["capabilities_discovered"] is True  # pyright: ignore[reportPrivateUsage]
-    assert (
-        AgentLoop._pending_native_requirements(  # pyright: ignore[reportPrivateUsage]
-            state
-        )
-        == []
-    )
+    assert completion_checks(state)["capabilities_discovered"] is True
+    assert pending_native_requirements(state) == []
 
     state.tool_results[-1] = state.tool_results[-1].model_copy(
         update={"data": {"capabilities": [], "next_cursor": "12", "total": 20}}
     )
-    assert AgentLoop._completion_checks(state)["capabilities_discovered"] is False  # pyright: ignore[reportPrivateUsage]
-    continuation = AgentLoop._pending_catalog_discovery_cursor(state)  # pyright: ignore[reportPrivateUsage]
+    assert completion_checks(state)["capabilities_discovered"] is False
+    continuation = pending_catalog_discovery_cursor(state)
     assert continuation == "12"
 
     state.tool_results[-1] = state.tool_results[-1].model_copy(
         update={"data": {"capabilities": [], "next_cursor": None, "total": 20}}
     )
-    assert AgentLoop._pending_catalog_discovery_cursor(state) is None  # pyright: ignore[reportPrivateUsage]
+    assert pending_catalog_discovery_cursor(state) is None
 
 
 ###############################################################################
@@ -1422,7 +1414,7 @@ def test_provider_directory_retains_layer_ids_and_completes_on_last_page() -> No
         capability_queries=["snow cover"],
         operation="discover_available_map_data",
     )
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     layers = [
         {"layer_id": f"MODIS_Terra_{i}", "title": "Snow", "time_extent": "x" * 1500}
         for i in range(10)
@@ -1443,9 +1435,9 @@ def test_provider_directory_retains_layer_ids_and_completes_on_last_page() -> No
             item["layer_id"] for item in layers
         ]
         state.tool_results.append(result)
-        checks = AgentLoop._completion_checks(state)  # pyright: ignore[reportPrivateUsage]
+        checks = completion_checks(state)
         assert checks["capabilities_discovered"] is (cursor is None)
-        assert AgentLoop._pending_catalog_discovery_cursor(state) is None  # pyright: ignore[reportPrivateUsage]
+        assert pending_catalog_discovery_cursor(state) is None
     assert "MODIS_Terra_9" in AgentLoop._discovery_findings(state)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -1459,7 +1451,7 @@ def test_empty_catalog_discovery_can_complete_as_a_reportable_result() -> None:
         location_mode="target",
         operation="discover_available_map_data",
     )
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     state.discovery_attempts = 2
     empty_result = ToolResult(
         call_id="discover-empty",
@@ -1680,7 +1672,7 @@ def test_text_geocode_resolution_satisfies_data_and_spatial_completion() -> None
         },
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     state.location_refs["rome, italy"] = ResolvedLocation(
         label="Rome, Italy",
         latitude=41.9028,
@@ -1702,16 +1694,11 @@ def test_text_geocode_resolution_satisfies_data_and_spatial_completion() -> None
         )
     )
 
-    checks = AgentLoop._completion_checks(state)  # pyright: ignore[reportPrivateUsage]
+    checks = completion_checks(state)
 
     assert checks["required_data_retrieved"] is True
     assert checks["spatial_scope_applied"] is True
-    assert (
-        AgentLoop._pending_native_requirements(  # pyright: ignore[reportPrivateUsage]
-            state
-        )
-        == []
-    )
+    assert pending_native_requirements(state) == []
 
 
 ###############################################################################
@@ -1724,7 +1711,7 @@ def test_location_only_map_recovery_requires_a_single_resolved_location() -> Non
         location_mode="target",
         capability_queries=["place search", "map viewport"],
     )
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     state.location_refs["great barrier reef, australia"] = ResolvedLocation(
         label="Great Barrier Reef, Australia",
         latitude=-16.35,
@@ -1753,7 +1740,7 @@ def test_location_only_map_recovery_requires_a_single_resolved_location() -> Non
             metadata=ToolExecutionMetadata(duration_ms=0),
         )
     )
-    assert AgentLoop._completion_checks(state)["required_data_retrieved"] is False  # pyright: ignore[reportPrivateUsage]
+    assert completion_checks(state)["required_data_retrieved"] is False
 
 
 ###############################################################################
@@ -1766,7 +1753,7 @@ def test_location_only_map_recovery_accepts_duplicate_same_location_results() ->
         location_mode="target",
         capability_queries=["place search", "map viewport"],
     )
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     state.location_refs["kilimanjaro, tanzania"] = ResolvedLocation(
         label="Kilimanjaro, Tanzania",
         latitude=-3.0786,
@@ -1961,7 +1948,7 @@ def test_location_only_map_recovery_uses_the_current_location_result() -> None:
         location_mode="target",
         capability_queries=["basemap", "map rendering"],
     )
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     state.location_refs["paris, france"] = ResolvedLocation(
         label="Paris, France",
         latitude=48.8566,
@@ -2009,7 +1996,7 @@ def test_location_only_map_recovery_can_reuse_one_close_current_route_ref() -> N
         capability_queries=["geocode place name", "basemap"],
         target_refs=["Kolkatta, India"],
     )
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     state.location_refs["paris, france"] = ResolvedLocation(
         label="Paris, France",
         latitude=48.8566,
@@ -2045,7 +2032,7 @@ def test_hydrated_parent_location_never_satisfies_an_unresolved_landmark() -> No
         target_refs=["Brandenburg Gate, Berlin, Germany"],
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     state.location_refs["berlin"] = ResolvedLocation(
         label="Berlin, Germany",
         latitude=52.52,
@@ -2066,7 +2053,7 @@ def test_hydrated_parent_location_never_satisfies_an_unresolved_landmark() -> No
     assert AgentLoop._location_only_map_recovery_ref(state, route) is None  # pyright: ignore[reportPrivateUsage]
     assert not AgentLoop._needs_location_only_map_recovery(state, route)  # pyright: ignore[reportPrivateUsage]
     # Stored completion and answer agree: the target is unmet and named.
-    assert "location_resolved" in AgentLoop._pending_native_requirements(state)  # pyright: ignore[reportPrivateUsage]
+    assert "location_resolved" in pending_native_requirements(state)
     disclosed = AgentLoop._limitation_disclosure(  # pyright: ignore[reportPrivateUsage]
         state, "Berlin is shown."
     )
@@ -2605,9 +2592,8 @@ async def test_completed_request_stores_the_deterministic_text_when_the_answer_o
     )
     request = _exhausted_weather_request(provider)
     monkeypatch.setattr(
-        AgentLoop,
-        "_pending_native_requirements",
-        staticmethod(lambda state: ["required_data_retrieved"]),
+        "server.services.agent.agent_loop.pending_native_requirements",
+        lambda state: ["required_data_retrieved"],
     )
     events = []
 
@@ -3903,7 +3889,7 @@ def _map_request_state() -> AgentRunState:
     state.location_refs = {
         "portugal": ResolvedLocation(label="Portugal", latitude=39.4, longitude=-8.2)
     }
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     return state
 
 
@@ -4171,7 +4157,7 @@ async def test_s12_comparison_answer_survives_and_grounds_on_each_places_figure(
     assert answer == draft
     analysis = next(
         item
-        for item in AgentLoop.completion_summary(request.state).obligations
+        for item in completion_summary(request.state).obligations
         if item.kind == "analysis"
     )
     assert analysis.status == "met"
@@ -4367,9 +4353,8 @@ async def test_answer_cut_off_twice_is_kept_with_a_disclosure() -> None:
 ###############################################################################
 def test_limitation_disclosure_replaces_the_models_own_note(monkeypatch) -> None:
     monkeypatch.setattr(
-        AgentLoop,
-        "_pending_native_requirements",
-        staticmethod(lambda _state: ["required_data_retrieved"]),
+        "server.services.agent.agent_loop.pending_native_requirements",
+        lambda _state: ["required_data_retrieved"],
     )
     text = (
         "Lugano is resolved, but the hospital retrieval failed again.\n\n"

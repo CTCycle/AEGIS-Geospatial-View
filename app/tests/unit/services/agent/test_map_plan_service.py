@@ -34,6 +34,10 @@ from server.domain.agent.map_plan import (
 from server.domain.agent.tool_result import ToolExecutionMetadata, ToolResult
 from server.services.agent.capability_execution import ToolExecutionContext
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_obligations import (
+    compile_native_goal,
+    completion_summary,
+)
 from server.services.agent.completion import unmarked_route_targets
 from server.services.agent.map_plan_service import (
     MapPlanService,
@@ -804,10 +808,10 @@ async def test_apply_prepares_candidate_without_mutating_active_map() -> None:
     # The later map-plan result names the same evidence but carries no count.
     state.tool_results.append(result)
     assert "(1 record)" in AgentLoop._verified_map_fallback(state)  # pyright: ignore[reportPrivateUsage]
-    assert AgentLoop.completion_summary(state).truncations == []
+    assert completion_summary(state).truncations == []
     state.tool_results[-2].data = {"feature_count": 91}
     assert "(1 of 91 records shown)" in AgentLoop._verified_map_fallback(state)  # pyright: ignore[reportPrivateUsage]
-    assert AgentLoop.completion_summary(state).truncations == [(1, 91)]
+    assert completion_summary(state).truncations == [(1, 91)]
 
 
 ###############################################################################
@@ -1717,7 +1721,7 @@ def test_location_only_map_view_must_frame_every_requested_place() -> None:
         target_refs=["Paris", "Berlin"],
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
 
     assert targets_outside_view(state, [2.2, 48.8, 2.5, 48.9]) == ["Berlin"]
     assert targets_outside_view(state, [2.0, 48.0, 14.0, 53.0]) == []
@@ -1743,7 +1747,7 @@ async def test_location_only_map_of_two_places_is_widened_to_frame_both() -> Non
         target_refs=["Paris", "Berlin"],
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
 
     result = await _service().apply(
         MapPlan(
@@ -1788,7 +1792,7 @@ async def test_location_only_map_rejects_a_parent_standing_in_for_an_unresolved_
         target_refs=["Brandenburg Gate"],
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
 
     result = await _service().apply(
         MapPlan(
@@ -1822,7 +1826,7 @@ def _marking_state(
         target_refs=targets or list(places),
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     return state
 
 
@@ -1984,7 +1988,7 @@ async def test_data_beside_a_place_is_framed_together_with_its_centre() -> None:
         capability_queries=["hospitals"],
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
 
     result = await _service().apply(
         MapPlan(

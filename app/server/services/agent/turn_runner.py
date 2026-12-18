@@ -27,6 +27,7 @@ from server.domain.geospatial.providers import (
     provider_execution_scope,
 )
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_obligations import completion_summary
 from server.services.agent.run_context import (
     AgentLoopOutcome,
     AgentLoopRequest,
@@ -260,7 +261,7 @@ class AgentResponseBuilder:
             },
             location_refs=dict(state.location_refs),
             task_outcomes=ledger_outcomes(
-                state, AgentLoop.completion_summary(state), now=datetime.now(UTC)
+                state, completion_summary(state), now=datetime.now(UTC)
             ),
             clarification_options=list(state.clarification_options),
         )

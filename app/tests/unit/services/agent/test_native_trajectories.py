@@ -20,6 +20,11 @@ from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.geospatial.providers import ProviderResponse
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_obligations import (
+    compile_native_goal,
+    completion_summary,
+    pending_native_requirements,
+)
 from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.native_tools import (
@@ -738,9 +743,7 @@ async def test_stale_lyon_does_not_bind_italy_search_area() -> None:
     assert any(location.label == "Italy" for location in value.location_refs.values())
     assert not providers.requests
     # The unfinished data work is recorded as blocked with the stop reason, not dropped.
-    outcomes = ledger_outcomes(
-        value, AgentLoop.completion_summary(value), now=datetime.now(UTC)
-    )
+    outcomes = ledger_outcomes(value, completion_summary(value), now=datetime.now(UTC))
     assert {(item.kind, item.status, item.reason) for item in outcomes} == {
         ("location", "completed", None),
         ("data", "blocked", "insufficient_evidence"),
@@ -1466,7 +1469,7 @@ def test_binding_owns_sampling_extent_and_recent_window(area: str) -> None:
         }
     )
     AgentLoop._bind_search_area(value, value.route)
-    AgentLoop._compile_native_goal(value, value.route)
+    compile_native_goal(value, value.route)
     bound = _bind_execute_request(
         ExecuteCapabilityInput(
             capability_id="weather", arguments={"sampling": "point"}
@@ -1543,11 +1546,11 @@ async def test_geometry_route_requires_evidence_from_the_requested_operation() -
     value.route = value.route.model_copy(
         update={"analysis": None, "geometry_operations": ["buffer"]}
     )
-    AgentLoop._compile_native_goal(value, value.route)
+    compile_native_goal(value, value.route)
     assert _evidence_analysis_required(value)
     assert value.goal is not None and value.goal.geometry_operations == ["buffer"]
     assert any(item.id == "analysis:geometry:buffer" for item in value.goal.obligations)
-    assert "result_locations_derived" in AgentLoop._pending_native_requirements(value)
+    assert "result_locations_derived" in pending_native_requirements(value)
     repo = MemoryEvidence()
     original = repo.create(
         kind="capability_result",
@@ -1568,14 +1571,12 @@ async def test_geometry_route_requires_evidence_from_the_requested_operation() -
         )
         assert result.status == "success"
         value.tool_results.append(result)
-        pending = AgentLoop._pending_native_requirements(value)
+        pending = pending_native_requirements(value)
         assert ("result_locations_derived" in pending) == (operation["op"] != "buffer")
-    assert "result_locations_derived" not in AgentLoop._pending_native_requirements(
-        value
-    )
+    assert "result_locations_derived" not in pending_native_requirements(value)
     outcome = next(
         item
-        for item in AgentLoop.completion_summary(value).obligations
+        for item in completion_summary(value).obligations
         if item.kind == "analysis"
     )
     assert outcome.status == "met"
@@ -1628,8 +1629,8 @@ async def test_inspect_refuses_a_sort_field_no_record_has() -> None:
 def test_text_stop_is_no_progress_while_derived_locations_are_pending() -> None:
     value = state()
     AgentLoop._bind_search_area(value, value.route)
-    AgentLoop._compile_native_goal(value, value.route)
-    assert "result_locations_derived" in AgentLoop._pending_native_requirements(value)
+    compile_native_goal(value, value.route)
+    assert "result_locations_derived" in pending_native_requirements(value)
     assert (
         AgentLoop._evaluate_text_stop(
             value, value.route, "Done", available_tools=["transform_evidence"]
@@ -3447,9 +3448,7 @@ async def _turn(
         if prior is None
         else merge_ledger(
             list(prior.prior_tasks),
-            ledger_outcomes(
-                prior, AgentLoop.completion_summary(prior), now=datetime.now(UTC)
-            ),
+            ledger_outcomes(prior, completion_summary(prior), now=datetime.now(UTC)),
         )
     )
     state = AgentRunState(
@@ -3615,7 +3614,7 @@ async def test_coverage_rejection_hands_over_to_the_covering_equivalent_and_maps
     assert [
         item.tool_name for item in state.tool_results if item.status == "failed"
     ] == ["describe_geospatial_capability"]
-    summary = AgentLoop.completion_summary(state)
+    summary = completion_summary(state)
     assert len(summary.substitutions) == 1
     rejected_name, coverage, alternative_name = summary.substitutions[0]
     sentence = f"{rejected_name} only covers {coverage}, so {alternative_name} is shown instead."
@@ -3669,7 +3668,7 @@ async def test_imagery_only_evidence_on_an_analysis_route_is_mapped_and_the_anal
         item.capability_id
         for item in state.prepared_map_session.overlay_collection.instances
     ] == ["MODIS_Combined_Thermal_Anomalies_Fire"]
-    summary = AgentLoop.completion_summary(state)
+    summary = completion_summary(state)
     assert {
         item.kind: item.status
         for item in summary.obligations
@@ -3679,7 +3678,7 @@ async def test_imagery_only_evidence_on_an_analysis_route_is_mapped_and_the_anal
         "analysis": "unsupported",
     }
     assert "Only map imagery was available" in summary.disclosure()
-    assert set(AgentLoop._pending_native_requirements(state)) <= {"render_verified"}
+    assert set(pending_native_requirements(state)) <= {"render_verified"}
 
 
 ###############################################################################
@@ -3823,7 +3822,7 @@ async def test_changed_filters_exclude_previous_data_from_the_reuse_ledger(
         item.kind == "data" and item.status == "completed"
         for item in ledger_outcomes(
             first,
-            AgentLoop.completion_summary(first),
+            completion_summary(first),
             now=datetime.now(UTC),
         )
     )
@@ -3929,13 +3928,9 @@ async def test_precipitation_follow_up_keeps_places_and_temperature_and_fetches_
     ledger = merge_ledger(
         merge_ledger(
             [],
-            ledger_outcomes(
-                first, AgentLoop.completion_summary(first), now=datetime.now(UTC)
-            ),
+            ledger_outcomes(first, completion_summary(first), now=datetime.now(UTC)),
         ),
-        ledger_outcomes(
-            second, AgentLoop.completion_summary(second), now=datetime.now(UTC)
-        ),
+        ledger_outcomes(second, completion_summary(second), now=datetime.now(UTC)),
     )
     assert {(item.task_id, item.status) for item in ledger} == {
         ("location:paris", "completed"),
@@ -4008,7 +4003,7 @@ async def test_identical_map_request_is_answered_from_the_shown_map_without_a_re
     )
     assert second.prepared_map_session is None
     assert second.termination_reason == "goal_satisfied"
-    assert AgentLoop.completion_summary(second).map_state == "rendered"
+    assert completion_summary(second).map_state == "rendered"
 
 
 ###############################################################################
@@ -4136,7 +4131,7 @@ async def test_text_answer_ends_the_run_when_no_exposed_tool_can_close_the_pendi
         )
     )
 
-    assert AgentLoop._pending_native_requirements(state) == ["temporal_scope_applied"]
+    assert pending_native_requirements(state) == ["temporal_scope_applied"]
     assert result.stopped_reason == "insufficient_evidence"
     assert state.no_progress_corrections == 0
     assert state.model_calls == 4
@@ -4348,7 +4343,7 @@ async def test_failed_derivation_after_the_targeted_correction_does_not_earn_a_s
         item for item in state.tool_results if item.tool_name == "transform_evidence"
     )
     assert transform.status == "failed"
-    assert AgentLoop._pending_native_requirements(state) == [
+    assert pending_native_requirements(state) == [
         "result_locations_derived",
         "required_data_retrieved",
         "requested_transform_applied",
@@ -4399,9 +4394,7 @@ async def test_remove_layer_and_show_city_treats_the_layer_label_as_a_layer_not_
         location_refs=dict(first.location_refs),
         prior_tasks=merge_ledger(
             [],
-            ledger_outcomes(
-                first, AgentLoop.completion_summary(first), now=datetime.now(UTC)
-            ),
+            ledger_outcomes(first, completion_summary(first), now=datetime.now(UTC)),
         ),
         active_map_session=first.prepared_map_session,
     )
@@ -4831,7 +4824,7 @@ def _geometry_fixture(
     value.route = value.route.model_copy(
         update={"analysis": None, "geometry_operations": operations}
     )
-    AgentLoop._compile_native_goal(value, value.route)
+    compile_native_goal(value, value.route)
     repo = MemoryEvidence()
     regions = repo.create(
         kind="capability_result",
@@ -4907,7 +4900,7 @@ async def test_chained_transforms_meet_an_ordered_geometry_request() -> None:
         value,
     )
     value.tool_results.append(buffered)
-    assert "result_locations_derived" in AgentLoop._pending_native_requirements(value)
+    assert "result_locations_derived" in pending_native_requirements(value)
     zone = buffered.evidence_refs[0]
     clipped = await handler.transform(
         TransformEvidenceInput(
@@ -4926,9 +4919,7 @@ async def test_chained_transforms_meet_an_ordered_geometry_request() -> None:
     value.tool_results.append(clipped)
 
     assert clipped.status == "success"
-    assert "result_locations_derived" not in AgentLoop._pending_native_requirements(
-        value
-    )
+    assert "result_locations_derived" not in pending_native_requirements(value)
     # Map recovery shows the clipped result, not the raw inputs (live
     # 2026-12-06: recovering the raw quakes was rejected as missing geometry).
     assert AgentLoop._recoverable_evidence_layers(value, value.route) == [
@@ -4987,7 +4978,7 @@ async def test_clip_without_the_requested_buffer_does_not_meet_the_request() -> 
     value.tool_results.append(clipped)
 
     assert clipped.status == "success"
-    assert "result_locations_derived" in AgentLoop._pending_native_requirements(value)
+    assert "result_locations_derived" in pending_native_requirements(value)
 
 
 ###############################################################################
@@ -5078,11 +5069,9 @@ def test_place_only_geometry_route_offers_transform_without_evidence() -> None:
     value.location_refs["rome"] = ResolvedLocation(
         label="Rome, Italy", latitude=41.9, longitude=12.5
     )
-    AgentLoop._compile_native_goal(value, value.route)
+    compile_native_goal(value, value.route)
 
-    assert "required_data_retrieved" not in AgentLoop._pending_native_requirements(
-        value
-    )
+    assert "required_data_retrieved" not in pending_native_requirements(value)
     assert _evidence_available_for_route(value)
 
 

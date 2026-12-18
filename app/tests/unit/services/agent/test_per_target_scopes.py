@@ -30,6 +30,7 @@ from server.domain.llm.types import LLMResult, LLMToolCall
 from server.domain.agent.tool_result import ToolExecutionMetadata, ToolResult
 from server.domain.geospatial.providers import ProviderResponse
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_obligations import compile_native_goal, completion_checks
 from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
 from server.domain.agent.presentation_contract import (
@@ -172,7 +173,7 @@ def _state(route: CapabilityRoute) -> AgentRunState:
         },
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)
+    compile_native_goal(state, route)
     return state
 
 
@@ -521,7 +522,7 @@ def test_a_render_acknowledgment_satisfies_only_the_presentation_obligation() ->
     )
     state.render_verified = True
 
-    summary = build_completion_summary(state, AgentLoop._completion_checks(state))  # pyright: ignore[reportPrivateUsage]
+    summary = build_completion_summary(state, completion_checks(state))
     status = {item.kind: item.status for item in summary.obligations}
 
     assert summary.map_state == "rendered"
@@ -637,7 +638,7 @@ def test_marking_a_landmark_on_the_shown_city_map_keeps_the_city_view(
         },
     )
     state.route = route
-    AgentLoop._compile_native_goal(state, route)  # pyright: ignore[reportPrivateUsage]
+    compile_native_goal(state, route)
     if has_map:
         state.active_map_session = cast(Any, object())
     markers = cast(

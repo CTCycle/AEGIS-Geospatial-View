@@ -18,6 +18,7 @@ from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.llm.types import LLMResult
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_obligations import completion_summary
 from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.tool_executor import ToolExecutor
@@ -170,7 +171,7 @@ def test_disclosure_names_a_targetless_obligation_without_an_empty_value() -> No
     state.location_refs = {}
     state.render_verified = False
     state.completion_contract = None
-    disclosure = AgentLoop.completion_summary(state).disclosure()
+    disclosure = completion_summary(state).disclosure()
 
     assert "the name of the requested place" in disclosure
     assert "the requested place" in disclosure.replace(

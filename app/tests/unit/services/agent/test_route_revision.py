@@ -29,6 +29,10 @@ from server.contracts.geospatial import (
 )
 from server.services.llm.errors import LLMProviderRequestError
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.run_obligations import (
+    compile_native_goal,
+    pending_native_requirements,
+)
 from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
 from server.services.agent.completion import describe_requirements
@@ -298,9 +302,7 @@ async def test_both_route_drops_to_text_when_only_non_rendering_sources_match(
         }
     )
     state.route = route
-    loop._compile_native_goal(
-        state, route, requests_entities=False, servable_queries=list
-    )  # type: ignore[arg-type]
+    compile_native_goal(state, route, requests_entities=False, servable_queries=list)  # type: ignore[arg-type]
     request = AgentLoopRequest(
         provider="scripted",
         model="scripted",
@@ -376,9 +378,7 @@ async def test_unfixable_filter_ends_unmet_and_revises_only_once() -> None:
     assert result.stopped_reason != "goal_satisfied"
     assert state.prepared_map_session is None
     assert "could not be applied" in result.final_text
-    assert "requested_transform_applied" in AgentLoop._pending_native_requirements(
-        state
-    )  # pyright: ignore[reportPrivateUsage]
+    assert "requested_transform_applied" in pending_native_requirements(state)  # pyright: ignore[reportPrivateUsage]
     assert "filter or data operation" in describe_requirements(
         ["requested_transform_applied"]
     )
