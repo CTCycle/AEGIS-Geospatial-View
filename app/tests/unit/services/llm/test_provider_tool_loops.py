@@ -121,7 +121,10 @@ def test_native_parts_survive_sequential_parallel_checkpoint_continuation() -> N
     from google.genai import types as genai_types
     from server.domain.agent.capability_route import AgentRunState
     from server.domain.llm.types import LLMResult
-    from server.services.agent.agent_loop import AgentLoop
+    from server.services.agent.model_messages import (
+        assistant_and_tool_messages,
+        protocol_messages,
+    )
 
     history = []
     for step in range(10):
@@ -151,7 +154,7 @@ def test_native_parts_survive_sequential_parallel_checkpoint_continuation() -> N
             tool_calls=GoogleProvider._parse_tool_calls(raw),
             provider_continuation=GoogleProvider._continuation_content(response),
         )
-        history.extend(AgentLoop._assistant_and_tool_messages(result))
+        history.extend(assistant_and_tool_messages(result))
         history.extend(
             {"role": "tool", "name": "foo", "tool_call_id": call.id, "content": "ok"}
             for call in result.tool_calls
@@ -159,7 +162,7 @@ def test_native_parts_survive_sequential_parallel_checkpoint_continuation() -> N
     state = AgentRunState(
         request_id="r", conversation_id="c", user_message="test", phase="execute_tool"
     )
-    state.provider_continuation = AgentLoop._protocol_messages(history)
+    state.provider_continuation = protocol_messages(history)
     restored = AgentRunState.from_checkpoint(json.loads(json.dumps(state.checkpoint())))
     contents = GoogleProvider._contents_from_messages(restored.provider_continuation)
     assert len(contents) == 20

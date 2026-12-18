@@ -40,6 +40,12 @@ from server.domain.agent.tool_result import (
 from server.domain.agent.tools import RegisteredTool
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.model_messages import (
+    assistant_and_tool_messages,
+    model_context_messages,
+    tool_result_messages,
+    working_state_message,
+)
 from server.services.agent.stop_policy import (
     empty_result_note,
     evaluate_stop,
@@ -2772,7 +2778,7 @@ def test_tool_observation_preserves_bounded_result_data() -> None:
         metadata=ToolExecutionMetadata(duration_ms=3),
     )
 
-    message = AgentLoop._tool_result_messages(  # pyright: ignore[reportPrivateUsage]
+    message = tool_result_messages(
         [LLMToolCall(id="call-1", name=result.tool_name, arguments={})],
         [result],
     )[0]
@@ -2811,7 +2817,7 @@ def test_capability_description_observation_preserves_contract_and_schema() -> N
         metadata=ToolExecutionMetadata(duration_ms=3),
     )
 
-    message = AgentLoop._tool_result_messages(  # pyright: ignore[reportPrivateUsage]
+    message = tool_result_messages(
         [LLMToolCall(id="call-1", name=result.tool_name, arguments={})],
         [result],
     )[0]
@@ -2864,9 +2870,7 @@ def test_trimmed_tool_results_stay_visible_through_canonical_context() -> None:
         budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
     )
 
-    messages = _loop(FakeProvider([]))._model_context_messages(  # pyright: ignore[reportPrivateUsage]
-        request, protocol
-    )
+    messages = model_context_messages(request, protocol)
 
     canonical = next(
         message["content"]
@@ -2875,9 +2879,7 @@ def test_trimmed_tool_results_stay_visible_through_canonical_context() -> None:
     )
     assert "trimmed observation" in canonical
     assert "retained observation" not in canonical
-    working = json.loads(
-        AgentLoop._working_state_message(state, 4096)  # pyright: ignore[reportPrivateUsage]
-    )
+    working = json.loads(working_state_message(state, 4096))
     assert "tool_results" not in working and "render_observations" not in working
 
 
@@ -2900,9 +2902,7 @@ def test_working_state_remains_valid_json_when_compacted() -> None:
         )
     ]
 
-    working = AgentLoop._working_state_message(  # pyright: ignore[reportPrivateUsage]
-        state, 256
-    )
+    working = working_state_message(state, 256)
 
     payload = json.loads(working)
     assert payload["phase"] == state.phase.value
@@ -2935,11 +2935,7 @@ def test_compacted_working_state_retains_goal_and_completion_invariants() -> Non
         evidence_required=True,
     )
 
-    payload = json.loads(
-        AgentLoop._working_state_message(  # pyright: ignore[reportPrivateUsage]
-            state, 256
-        )
-    )
+    payload = json.loads(working_state_message(state, 256))
 
     assert payload["goal"]["operation"] == "show"
     assert payload["completion_contract"]["requirements"] == [
@@ -2967,9 +2963,7 @@ def test_responses_protocol_items_are_retained_for_the_next_model_turn() -> None
         tool_calls=[LLMToolCall(id="call-1", name="test_tool", arguments={})],
     )
 
-    messages = AgentLoop._assistant_and_tool_messages(  # pyright: ignore[reportPrivateUsage]
-        result
-    )
+    messages = assistant_and_tool_messages(result)
 
     assert [item["type"] for item in messages] == ["reasoning", "function_call"]
 
