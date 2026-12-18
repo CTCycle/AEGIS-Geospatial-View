@@ -166,6 +166,32 @@ _DERIVATION_TOOLS = frozenset(
 
 
 ###############################################################################
+def _provider_failure_message(exc: LLMProviderRequestError) -> str:
+    transport_failure = exc.retryable or exc.timeout_origin == "provider_transport"
+    if exc.timeout_origin == "model_call_deadline":
+        seconds = exc.diagnostics.get("timeout_seconds")
+        return (
+            "The selected model did not finish a response within "
+            + (
+                f"{seconds:g} seconds"
+                if isinstance(seconds, int | float)
+                else "its time limit"
+            )
+            + ", so the request was stopped. A faster model or a longer "
+            "'Native model call seconds' limit under Settings > Agent "
+            "Runtime may help."
+        )
+    elif transport_failure:
+        return (
+            "The model provider could not be reached or answered with a "
+            f"transient error ({exc.code}) and retries did not recover. "
+            "This is a model-service outage, not a map-data failure; try again shortly."
+        )
+    else:
+        return "The selected model could not complete this request."
+
+
+###############################################################################
 class AgentLoop:
     """Own routing, progressive tool exposure, execution, and stopping."""
 
@@ -242,28 +268,7 @@ class AgentLoop:
                 )
             state.route = route
             bind_search_area(state, route)
-            profile = budget_profile(route)
-            request.budget.promote(profile)
-            request.budget.configure_limits(
-                max_model_calls=(
-                    min(request.max_model_calls, request.simple_max_model_calls)
-                    if profile == "simple"
-                    else request.max_model_calls
-                ),
-                max_tool_calls=(
-                    min(request.max_tool_calls, request.simple_max_tool_calls)
-                    if profile == "simple"
-                    else request.max_tool_calls
-                ),
-                max_state_transitions=(
-                    min(
-                        request.max_state_transitions,
-                        request.simple_max_state_transitions,
-                    )
-                    if profile == "simple"
-                    else request.max_state_transitions
-                ),
-            )
+            self._apply_budget_profile(request, route)
             compile_native_goal(
                 state,
                 route,
@@ -295,63 +300,9 @@ class AgentLoop:
             sync_task_state(state)
             await checkpoint(request)
 
-            if state.render_retry_exhausted:
-                final_text = await self._finalize_iteration_exhaustion(
-                    request,
-                    provider,
-                    messages,
-                )
-                await emit_trace(
-                    request,
-                    "render_retry_exhausted",
-                    {
-                        "attempts": state.render_attempts,
-                        "max_attempts": request.max_render_attempts,
-                        "last_observation": (
-                            state.render_observations[-1].model_dump(mode="json")
-                            if state.render_observations
-                            else None
-                        ),
-                        "termination_reason": "render_recovery_exhausted",
-                    },
-                )
-                return await self._finish(
-                    request, final_text, "render_recovery_exhausted"
-                )
-
-            # A render can be acknowledged after the final ordinary
-            # iteration.  It still gets the required tools-disabled response
-            # synthesis; do not turn an otherwise verified map into an
-            # iteration-budget failure merely because no decision slot
-            # remains.
-            if (
-                state.render_verified
-                and state.prepared_map_session is None
-                and not pending_native_requirements(state)
-            ):
-                final_text = await self._finalize_verified_render(
-                    request,
-                    provider,
-                    messages,
-                )
-                return await self._finish(request, final_text, "goal_satisfied")
-            if (
-                state.render_verified
-                and state.prepared_map_session is None
-                and (
-                    # The server mapped the evidence of a stalled run.
-                    state.evidence_map_recovered
-                    or pending_native_requirements(state) == ["required_data_retrieved"]
-                )
-                and CompletionEvaluator.data_checks(state)["retrievable_data_retrieved"]
-            ):
-                # The verified map shows everything that could be retrieved;
-                # no further step can supply the rest. The answer's disclosure
-                # names what was not delivered.
-                final_text = await self._finalize_verified_render(
-                    request, provider, messages
-                )
-                return await self._finish(request, final_text, "insufficient_evidence")
+            outcome = await self._outcome_after_render(request, provider, messages)
+            if outcome is not None:
+                return outcome
 
             # A render acknowledgement resumes the same checkpoint.  Continue
             # from the next unconsumed iteration instead of resetting the
@@ -378,35 +329,13 @@ class AgentLoop:
         except LLMProviderRequestError as exc:
             if exc.timeout_origin == "application_deadline":
                 return self._deadline_outcome(state, request, final_text)
-            transport_failure = (
-                exc.retryable or exc.timeout_origin == "provider_transport"
-            )
-            if exc.timeout_origin == "model_call_deadline":
-                seconds = exc.diagnostics.get("timeout_seconds")
-                message = (
-                    "The selected model did not finish a response within "
-                    + (
-                        f"{seconds:g} seconds"
-                        if isinstance(seconds, int | float)
-                        else "its time limit"
-                    )
-                    + ", so the request was stopped. A faster model or a longer "
-                    "'Native model call seconds' limit under Settings > Agent "
-                    "Runtime may help."
-                )
-            elif transport_failure:
-                message = (
-                    "The model provider could not be reached or answered with a "
-                    f"transient error ({exc.code}) and retries did not recover. "
-                    "This is a model-service outage, not a map-data failure; try again shortly."
-                )
-            else:
-                message = "The selected model could not complete this request."
             return self._failed(
                 state,
                 request,
                 with_findings(
-                    state, self.capability_router.capability_registry, message
+                    state,
+                    self.capability_router.capability_registry,
+                    _provider_failure_message(exc),
                 ),
                 category=exc.category,
             )
@@ -445,6 +374,103 @@ class AgentLoop:
                 "The agent stopped after an unexpected execution failure.",
                 category="internal_error",
             )
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _apply_budget_profile(
+        request: AgentLoopRequest, route: CapabilityRoute
+    ) -> None:
+        """Keep a simple route under the tighter simple-request limits."""
+
+        profile = budget_profile(route)
+        request.budget.promote(profile)
+        request.budget.configure_limits(
+            max_model_calls=(
+                min(request.max_model_calls, request.simple_max_model_calls)
+                if profile == "simple"
+                else request.max_model_calls
+            ),
+            max_tool_calls=(
+                min(request.max_tool_calls, request.simple_max_tool_calls)
+                if profile == "simple"
+                else request.max_tool_calls
+            ),
+            max_state_transitions=(
+                min(
+                    request.max_state_transitions,
+                    request.simple_max_state_transitions,
+                )
+                if profile == "simple"
+                else request.max_state_transitions
+            ),
+        )
+
+    # -------------------------------------------------------------------------
+    async def _outcome_after_render(
+        self,
+        request: AgentLoopRequest,
+        provider: AgentProvider,
+        messages: list[dict[str, Any]],
+    ) -> AgentLoopOutcome | None:
+        """End a run resumed by a render acknowledgement that settles it."""
+
+        state = request.state
+        if state.render_retry_exhausted:
+            final_text = await self._finalize_iteration_exhaustion(
+                request,
+                provider,
+                messages,
+            )
+            await emit_trace(
+                request,
+                "render_retry_exhausted",
+                {
+                    "attempts": state.render_attempts,
+                    "max_attempts": request.max_render_attempts,
+                    "last_observation": (
+                        state.render_observations[-1].model_dump(mode="json")
+                        if state.render_observations
+                        else None
+                    ),
+                    "termination_reason": "render_recovery_exhausted",
+                },
+            )
+            return await self._finish(request, final_text, "render_recovery_exhausted")
+
+        # A render can be acknowledged after the final ordinary
+        # iteration.  It still gets the required tools-disabled response
+        # synthesis; do not turn an otherwise verified map into an
+        # iteration-budget failure merely because no decision slot
+        # remains.
+        if (
+            state.render_verified
+            and state.prepared_map_session is None
+            and not pending_native_requirements(state)
+        ):
+            final_text = await self._finalize_verified_render(
+                request,
+                provider,
+                messages,
+            )
+            return await self._finish(request, final_text, "goal_satisfied")
+        if (
+            state.render_verified
+            and state.prepared_map_session is None
+            and (
+                # The server mapped the evidence of a stalled run.
+                state.evidence_map_recovered
+                or pending_native_requirements(state) == ["required_data_retrieved"]
+            )
+            and CompletionEvaluator.data_checks(state)["retrievable_data_retrieved"]
+        ):
+            # The verified map shows everything that could be retrieved;
+            # no further step can supply the rest. The answer's disclosure
+            # names what was not delivered.
+            final_text = await self._finalize_verified_render(
+                request, provider, messages
+            )
+            return await self._finish(request, final_text, "insufficient_evidence")
+        return None
 
     # -------------------------------------------------------------------------
     def _deadline_outcome(
