@@ -2141,6 +2141,36 @@ async def test_opencode_go_native_calls_use_conversation_session_and_compatible_
 
 ###############################################################################
 @pytest.mark.asyncio
+async def test_a_call_lost_to_an_unexpected_error_still_reports_its_tokens() -> None:
+    class _DroppedOnce(FakeProvider):
+        async def achat(self, request: Any, **kwargs: Any) -> LLMResult:
+            if not self.requests:
+                self.requests.append({"request": request, "kwargs": kwargs})
+                raise ConnectionError("connection reset")
+            return await super().achat(request, **kwargs)
+
+    provider = _DroppedOnce([LLMResult(content="ready")])
+    request = AgentLoopRequest(
+        provider="fake",
+        model="fake-model",
+        state=_state(),
+        budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
+    )
+
+    await _loop(provider)._model_call(  # pyright: ignore[reportPrivateUsage]
+        request,
+        provider,  # type: ignore[arg-type]
+        [{"role": "user", "content": "hello"}],
+        [],
+        tool_choice="none",
+    )
+
+    assert request.state.model_calls == 2
+    assert [item["attempt"] for item in request.state.context_usage_trace] == [1, 2]
+
+
+###############################################################################
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("budget_seconds", "failures", "expected_sleeps", "expected_calls"),
     # One 429 waits its Retry-After; sustained throttling backs off past the

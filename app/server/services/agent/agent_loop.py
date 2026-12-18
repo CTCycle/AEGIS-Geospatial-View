@@ -3872,12 +3872,14 @@ class AgentLoop:
                     model=request.model,
                     attempt=attempts,
                 )
+                usage = self._context_usage_for_request(llm_request)
+                self._record_context_usage(request, usage, attempts, call_phase)
                 normalized = LLMProviderRequestError.from_exception(
                     exc,
                     provider=request.provider,
                     model=request.model,
                     stage="model_call",
-                    context_usage=self._context_usage_for_request(llm_request),
+                    context_usage=usage,
                 )
                 self._record_provider_failure(
                     request,
