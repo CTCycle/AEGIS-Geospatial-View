@@ -7,7 +7,7 @@ from server.domain.agent.tool_result import (
     ToolExecutionMetadata,
     ToolResult,
 )
-from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.stop_policy import apply_result
 from server.services.agent.native_tools import _bind_execute_request  # pyright: ignore[reportPrivateUsage]
 from server.services.agent.policy_engine import _is_substitute  # pyright: ignore[reportPrivateUsage]
 from server.services.agent.tool_definitions import ExecuteCapabilityInput
@@ -95,13 +95,13 @@ def test_rate_limit_is_retried_once_then_the_target_fails_without_a_pivot() -> N
     state = _state({"Lugano": "city", "Milan": "city"})
     state.capability_ids = ["open_meteo"]
 
-    AgentLoop._apply_result(state, _rate_limited(), target="milan")  # pyright: ignore[reportPrivateUsage]
+    apply_result(state, _rate_limited(), target="milan")
     assert state.excluded_capability_ids == [] and state.capability_ids == [
         "open_meteo"
     ]
     assert state.failed_data_targets == {}
 
-    AgentLoop._apply_result(state, _rate_limited(), target="milan")  # pyright: ignore[reportPrivateUsage]
+    apply_result(state, _rate_limited(), target="milan")
     assert state.excluded_capability_ids == ["open_meteo"]
     assert state.failed_data_targets == {"milan": "open_meteo"}
 

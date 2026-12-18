@@ -20,6 +20,7 @@ from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.geospatial.providers import ProviderResponse
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.stop_policy import evaluate_stop, evaluate_text_stop
 from server.services.agent.answer_text import (
     evidence_findings,
     forecast_values,
@@ -1638,7 +1639,7 @@ def test_text_stop_is_no_progress_while_derived_locations_are_pending() -> None:
     compile_native_goal(value, value.route)
     assert "result_locations_derived" in pending_native_requirements(value)
     assert (
-        AgentLoop._evaluate_text_stop(
+        evaluate_text_stop(
             value, value.route, "Done", available_tools=["transform_evidence"]
         )[0]
         == "no_progress"
@@ -1728,7 +1729,7 @@ async def test_transform_on_raster_imagery_fails_fast_and_ends_a_request_for_val
         values,
     )
     assert result.error is not None and result.error.recovery == "terminal"
-    stop = AgentLoop._evaluate_stop(
+    stop = evaluate_stop(
         values,
         [result],
         max_consecutive_tool_failures=3,
@@ -1753,7 +1754,7 @@ async def test_transform_on_raster_imagery_fails_fast_and_ends_a_request_for_val
     assert shown.error is not None and shown.error.recovery == "choose_alternate_tool"
     assert "apply_map_plan" in shown.error.message
     assert (
-        AgentLoop._evaluate_stop(
+        evaluate_stop(
             display,
             [shown],
             max_consecutive_tool_failures=3,
@@ -1855,7 +1856,7 @@ def test_unresolvable_extra_place_asks_only_while_a_route_target_is_unresolved()
     )
 
     def stop() -> tuple[str, str] | None:
-        return AgentLoop._evaluate_stop(
+        return evaluate_stop(
             value,
             [resolved, extra],
             max_consecutive_tool_failures=3,
@@ -3124,7 +3125,7 @@ async def test_one_mixed_batch_does_not_use_up_the_failure_limit() -> None:
     assert [result.status for result in first] == ["success"] + ["failed"] * 5
     assert [result.status for result in results] == ["failed"]
     assert (
-        loop._evaluate_stop(
+        evaluate_stop(
             request.state,
             results,
             max_consecutive_tool_failures=request.max_consecutive_tool_failures,

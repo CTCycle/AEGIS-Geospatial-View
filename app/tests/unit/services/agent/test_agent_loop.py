@@ -40,6 +40,14 @@ from server.domain.agent.tool_result import (
 from server.domain.agent.tools import RegisteredTool
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.stop_policy import (
+    empty_result_note,
+    evaluate_stop,
+    evaluate_text_stop,
+    provider_failure_clause,
+    provider_failure_subject,
+    render_retry_blocked,
+)
 from server.services.agent.answer_text import (
     discovery_findings,
     evidence_findings,
@@ -643,7 +651,7 @@ def test_question_instead_of_unresolved_place_is_a_clarification(
         operation="show", requirements=["location_resolved"]
     )
 
-    stop = AgentLoop._evaluate_text_stop(  # pyright: ignore[reportPrivateUsage]
+    stop = evaluate_text_stop(
         state, route, text, available_tools=["resolve_geospatial_location"]
     )
 
@@ -711,7 +719,7 @@ def test_verified_render_closes_map_completion_contract() -> None:
         )
     ]
 
-    stop = _loop(FakeProvider([]))._evaluate_text_stop(  # pyright: ignore[reportPrivateUsage]
+    stop = evaluate_text_stop(
         state,
         state.route,
         "The map is ready.",
@@ -747,8 +755,8 @@ def test_identical_map_plan_is_retried_once_only_after_a_render_timeout(
         for attempt, code in enumerate(failure_codes, start=1)
     ]
 
-    assert AgentLoop._render_retry_blocked(state, "plan-a") is blocked  # pyright: ignore[reportPrivateUsage]
-    assert AgentLoop._render_retry_blocked(state, "plan-b") is False  # pyright: ignore[reportPrivateUsage]
+    assert render_retry_blocked(state, "plan-a") is blocked
+    assert render_retry_blocked(state, "plan-b") is False
 
 
 ###############################################################################
@@ -843,7 +851,7 @@ def test_failed_render_requires_a_new_map_candidate_for_tool_progress() -> None:
         "The map could not be corrected after it failed its display check.",
     )
     assert (
-        AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+        evaluate_stop(
             state,
             [discovery],
             max_consecutive_tool_failures=3,
@@ -853,7 +861,7 @@ def test_failed_render_requires_a_new_map_candidate_for_tool_progress() -> None:
         == expected
     )
     assert (
-        AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+        evaluate_stop(
             state,
             [failed_map],
             max_consecutive_tool_failures=3,
@@ -1470,7 +1478,7 @@ def test_empty_catalog_discovery_can_complete_as_a_reportable_result() -> None:
     )
 
     assert (
-        AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+        evaluate_stop(
             state,
             [empty_result],
             max_consecutive_tool_failures=3,
@@ -1515,7 +1523,7 @@ def test_coverage_rejection_stops_only_without_an_in_coverage_alternative() -> N
     )
 
     def _stop(results: list[ToolResult]) -> tuple[str, str] | None:
-        return AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+        return evaluate_stop(
             state,
             results,
             max_consecutive_tool_failures=3,
@@ -1538,9 +1546,10 @@ def test_coverage_rejection_stops_only_without_an_in_coverage_alternative() -> N
     clarify_route = route.model_copy(
         update={"task_mode": "clarify", "clarification_options": ["A", "B"]}
     )
-    assert AgentLoop._evaluate_text_stop(  # pyright: ignore[reportPrivateUsage]
-        state, clarify_route, "Which?"
-    ) == ("clarification_required", "Which?")
+    assert evaluate_text_stop(state, clarify_route, "Which?") == (
+        "clarification_required",
+        "Which?",
+    )
     assert state.clarification_options == ["A", "B"]
 
 
@@ -1568,7 +1577,7 @@ def test_a_date_without_imagery_names_the_layer_and_the_source_it_replaced() -> 
     state.tool_results = [no_imagery]
     state.unserved_source_names = ["MODIS"]
 
-    reason, text = AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+    reason, text = evaluate_stop(
         state,
         [no_imagery],
         max_consecutive_tool_failures=3,
@@ -1619,7 +1628,7 @@ def test_exhausted_discovery_after_provider_failure_names_the_provider() -> None
         metadata=ToolExecutionMetadata(duration_ms=1),
     )
 
-    stop = AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+    stop = evaluate_stop(
         state,
         [empty_result],
         max_consecutive_tool_failures=3,
@@ -1639,7 +1648,7 @@ def test_exhausted_discovery_after_provider_failure_names_the_provider() -> None
     )
     # Data from another source keeps the run going so it reaches the user.
     assert (
-        AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+        evaluate_stop(
             state,
             [empty_result],
             max_consecutive_tool_failures=3,
@@ -1649,7 +1658,7 @@ def test_exhausted_discovery_after_provider_failure_names_the_provider() -> None
         is None
     )
     state.tool_results = []
-    assert AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+    assert evaluate_stop(
         state,
         [empty_result],
         max_consecutive_tool_failures=3,
@@ -3823,10 +3832,10 @@ def test_stop_text_carries_the_provider_reason_for_an_empty_result() -> None:
         )
     ]
 
-    note = AgentLoop._empty_result_note(state)  # pyright: ignore[reportPrivateUsage]
+    note = empty_result_note(state)
 
     assert "latest available date is 2026-11-02" in note
-    assert AgentLoop._empty_result_note(_state()) == ""  # pyright: ignore[reportPrivateUsage]
+    assert empty_result_note(_state()) == ""
 
 
 ###############################################################################
@@ -3853,7 +3862,7 @@ def test_impossible_argument_value_ends_as_unsupported_request_with_the_valid_ra
             metadata=ToolExecutionMetadata(duration_ms=0),
         )
     ]
-    stop = AgentLoop._evaluate_stop(  # pyright: ignore[reportPrivateUsage]
+    stop = evaluate_stop(
         state,
         state.tool_results,
         max_consecutive_tool_failures=3,
@@ -4388,8 +4397,7 @@ def test_provider_failure_sentence_names_the_source_without_diagnostics() -> Non
     )
 
     sentence = (
-        f"{AgentLoop._provider_failure_subject(metadata)} "  # pyright: ignore[reportPrivateUsage]
-        f"{AgentLoop._provider_failure_clause(message)}"  # pyright: ignore[reportPrivateUsage]
+        f"{provider_failure_subject(metadata)} {provider_failure_clause(message)}"
     )
 
     assert sentence == (
