@@ -11,7 +11,7 @@ from server.domain.agent.vision_policy import (
 )
 
 # Model-step call kinds that can carry a vision attachment.  The routing call
-# bypasses ``_model_step`` entirely and is therefore never eligible.
+# bypasses ``ModelClient.step`` entirely and is therefore never eligible.
 ITERATION_CALL_KIND = "iteration"
 TERMINAL_CALL_KIND = "terminal"
 
@@ -130,7 +130,7 @@ class VisionPolicyEngine:
         capture_present: bool,
         call_kind: str,
     ) -> bool:
-        """Whether the next ``_model_step`` should attach the captured image."""
+        """Whether the next ``ModelClient.step`` should attach the captured image."""
 
         if not self.vision_supported or self.policy_enum == VisionPolicy.DISABLED:
             return False

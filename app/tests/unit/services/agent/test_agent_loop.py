@@ -2132,7 +2132,7 @@ async def test_native_calls_use_the_conversation_as_provider_session() -> None:
         budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
     )
 
-    await loop._model_call(  # pyright: ignore[reportPrivateUsage]
+    await loop.model_client.call(
         request,
         provider,  # type: ignore[arg-type]
         [],
@@ -2162,7 +2162,7 @@ async def test_a_call_lost_to_an_unexpected_error_still_reports_its_tokens() -> 
         budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
     )
 
-    await _loop(provider)._model_call(  # pyright: ignore[reportPrivateUsage]
+    await _loop(provider).model_client.call(
         request,
         provider,  # type: ignore[arg-type]
         [{"role": "user", "content": "hello"}],
@@ -2194,7 +2194,7 @@ async def test_model_retry_honors_provider_retry_after_within_budget(
     async def _sleep(delay: float) -> None:
         sleeps.append(delay)
 
-    monkeypatch.setattr("server.services.agent.agent_loop.asyncio.sleep", _sleep)
+    monkeypatch.setattr("server.services.agent.model_client.asyncio.sleep", _sleep)
 
     ###############################################################################
     class _RateLimitedProvider(FakeProvider):
@@ -2230,9 +2230,7 @@ async def test_model_retry_honors_provider_retry_after_within_budget(
     )
     loop = _loop(provider, transport_policy=LLMTransportPolicy(max_attempts=2))
 
-    call = loop._model_call(  # pyright: ignore[reportPrivateUsage]
-        request, provider, [], [], tool_choice="none"
-    )
+    call = loop.model_client.call(request, provider, [], [], tool_choice="none")
     if not expected_sleeps:
         with pytest.raises(LLMProviderRequestError):
             await call
@@ -2290,7 +2288,7 @@ async def test_model_retry_uses_same_provider_and_records_safe_transport_trace()
             retry_backoff_base_seconds=0.0,
             retry_backoff_max_seconds=0.0,
         ),
-    )._model_call(  # pyright: ignore[reportPrivateUsage]
+    ).model_client.call(
         request,
         provider,
         [],
@@ -2333,7 +2331,7 @@ async def test_native_model_context_usage_is_recorded_and_emitted() -> None:
         context_usage_callback=emitted.append,
     )
 
-    await _loop(provider)._model_call(  # pyright: ignore[reportPrivateUsage]
+    await _loop(provider).model_client.call(
         request,
         provider,  # type: ignore[arg-type]
         [],
@@ -3034,7 +3032,7 @@ async def test_model_retry_cannot_restart_after_run_deadline() -> None:
     )
 
     with pytest.raises(TimeoutError):
-        await loop._model_call(  # pyright: ignore[reportPrivateUsage]
+        await loop.model_client.call(
             request,
             provider,  # type: ignore[arg-type]
             [],
@@ -3491,7 +3489,7 @@ async def test_always_policy_attaches_captured_map_to_next_model_step() -> None:
         vision_policy="always",
         vision_max_calls=2,
     )
-    await loop._model_step(request, provider, [], [])  # pyright: ignore[reportPrivateUsage]
+    await loop.model_client.step(request, provider, [], [])
 
     image_parts = _image_parts(provider.requests[0]["request"])
     assert image_parts and image_parts[-1]["type"] == "image"
@@ -3517,7 +3515,7 @@ async def test_non_vision_model_never_attaches() -> None:
         vision_policy="always",
         vision_max_calls=2,
     )
-    await loop._model_step(request, provider, [], [])  # pyright: ignore[reportPrivateUsage]
+    await loop.model_client.step(request, provider, [], [])
 
     assert _image_parts(provider.requests[0]["request"]) == []
     assert state.vision_state is None
@@ -3549,7 +3547,7 @@ async def test_user_attached_image_reaches_every_model_call_or_is_declared_unvie
         state=state,
         budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
     )
-    await loop._model_step(request, provider, [], [])  # pyright: ignore[reportPrivateUsage]
+    await loop.model_client.step(request, provider, [], [])
 
     sent = provider.requests[0]["request"]
     if vision:
@@ -3600,7 +3598,7 @@ async def test_on_failure_policy_attaches_only_after_a_relevant_failure() -> Non
         vision_policy="on_failure",
         vision_max_calls=2,
     )
-    await loop._model_step(request, provider, [], [])  # pyright: ignore[reportPrivateUsage]
+    await loop.model_client.step(request, provider, [], [])
 
     assert _image_parts(provider.requests[0]["request"])[-1]["type"] == "image"
     assert state.vision_state is not None
@@ -3624,9 +3622,11 @@ async def test_final_check_policy_skips_iteration_and_attaches_on_terminal_call(
         vision_policy="final_check",
         vision_max_calls=2,
     )
-    await loop._model_step(request, provider, [], [])  # pyright: ignore[reportPrivateUsage]
+    await loop.model_client.step(request, provider, [], [])
     assert _image_parts(provider.requests[0]["request"]) == []
-    await loop._model_step(request, provider, [], [], call_kind=TERMINAL_CALL_KIND)  # pyright: ignore[reportPrivateUsage]
+    await loop.model_client.step(
+        request, provider, [], [], call_kind=TERMINAL_CALL_KIND
+    )
     assert _image_parts(provider.requests[1]["request"])[-1]["type"] == "image"
     assert state.vision_state is not None
     assert state.vision_state.vision_calls == 1
@@ -3647,7 +3647,7 @@ async def test_missing_capture_degrades_to_non_vision_without_failing() -> None:
         vision_policy="always",
         vision_max_calls=2,
     )
-    await loop._model_step(request, provider, [], [])  # pyright: ignore[reportPrivateUsage]
+    await loop.model_client.step(request, provider, [], [])
 
     assert _image_parts(provider.requests[0]["request"]) == []
     assert state.vision_state is None
@@ -3660,7 +3660,7 @@ async def test_missing_capture_degrades_to_non_vision_without_failing() -> None:
     [("always", ["capture_missing"]), ("on_failure", []), ("disabled", [])],
 )
 async def test_capture_missing_is_traced_only_when_an_image_was_wanted(
-    policy: str, expected: list[str]
+    policy: str, expected: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     provider = VisionFakeProvider([LLMResult(content="ok")])
     state = _vision_state()
@@ -3670,7 +3670,9 @@ async def test_capture_missing_is_traced_only_when_an_image_was_wanted(
     async def _record(request: Any, kind: str, *args: Any) -> None:
         traced.append(kind)
 
-    loop._emit_vision_trace = _record  # type: ignore[method-assign]
+    monkeypatch.setattr(
+        "server.services.agent.model_client._emit_vision_trace", _record
+    )
     request = AgentLoopRequest(
         provider="fake",
         model="vision-model",
@@ -3679,7 +3681,9 @@ async def test_capture_missing_is_traced_only_when_an_image_was_wanted(
         vision_policy=policy,
         vision_max_calls=2,
     )
-    await loop._model_step(request, provider, [], [], call_kind=TERMINAL_CALL_KIND)  # pyright: ignore[reportPrivateUsage]
+    await loop.model_client.step(
+        request, provider, [], [], call_kind=TERMINAL_CALL_KIND
+    )
 
     assert traced == expected
     assert _image_parts(provider.requests[0]["request"]) == []
