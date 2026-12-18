@@ -1,6 +1,30 @@
 # Project Status Ledger
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18
+
+## 2026-12-18 Â· Agent loop split into modules (unreleased)
+
+Refactor with two fixes; no API, prompt or dependency change. `agent_loop.py` went from 6,476 to 1,912 lines. The modules are listed in `geospatial/agent_runtime_v2.md`. Live checks used a copy of an existing database and installed Chrome, on the commit before the refactor and after it.
+
+| Check | Before | After |
+|---|---|---|
+| Backend unit suite | 1,880 passed, 1 failed | 1,894 passed, the same 1 failed |
+| Ten scripted trajectories | recorded | no differences |
+| OpenCode Go / DeepSeek V4.1 Flash, 38 scenarios | 30 passed | 31 passed |
+| The same model, 10 scenarios, three times | 8, 8, 8 passed | 8, 8, 8 passed |
+| Ollama `qwen3.5:2b`, the same 10 scenarios | 5 passed | 6 passed |
+| False successes, all live runs | 0 | 0 |
+| OpenCode Go, all 68 runs: model calls, tool calls | 399, 284 | 399, 289 |
+| OpenCode Go, all 68 runs: input, output tokens | 2.32M, 50.6k | 2.33M, 53.7k |
+| Browser end-to-end suite | not run | 57 passed, 2 failed, 28 skipped |
+
+Differences between the live runs are within run-to-run variation. The failing unit test is the launcher's missing-PowerShell check, which fails on this machine. The two end-to-end failures are the visual comparisons already listed for 1.1.1. Stopping and steering a run were checked in the browser.
+
+**Defects found and fixed.** Failures listed after a success in one parallel batch were counted one by one, so one later failure could end the run. The tokens of a model call that ended in an unexpected error were not counted.
+
+**Not checked.** OpenAI, Google, DeepSeek direct and OpenCode Zen were covered by adapter tests only; no key was stored.
+
+**Open items.** `capability_router._validate_route`, `capability_execution.execute_capability`, `tool_executor._execute_tool` and `map_plan_service.apply` are still long functions.
 
 ## 2026-12-17 · Release 1.1.1 validation
 
