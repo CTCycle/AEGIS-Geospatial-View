@@ -446,7 +446,6 @@ class AgentLoop:
             )
             if route_result[0] is not None:
                 final_text, reason = route_result[0], route_result[1]
-                state.termination_reason = reason
                 return self._outcome(state, final_text, reason, request)
             route = route_result[2]
             if route is None:
@@ -516,7 +515,6 @@ class AgentLoop:
                     provider,
                     messages,
                 )
-                state.termination_reason = "render_recovery_exhausted"
                 await self._emit_trace(
                     request,
                     AgentTraceEvent(
@@ -537,16 +535,8 @@ class AgentLoop:
                         },
                     ),
                 )
-                await self._emit_completion_decision(
-                    request,
-                    reason="render_recovery_exhausted",
-                    status="terminal",
-                )
-                return self._outcome(
-                    state,
-                    final_text,
-                    "render_recovery_exhausted",
-                    request,
+                return await self._finish(
+                    request, final_text, "render_recovery_exhausted"
                 )
 
             # A render can be acknowledged after the final ordinary
@@ -564,13 +554,7 @@ class AgentLoop:
                     provider,
                     messages,
                 )
-                await self._emit_completion_decision(
-                    request,
-                    reason="goal_satisfied",
-                    status="terminal",
-                )
-                state.termination_reason = "goal_satisfied"
-                return self._outcome(state, final_text, "goal_satisfied", request)
+                return await self._finish(request, final_text, "goal_satisfied")
             if (
                 state.render_verified
                 and state.prepared_map_session is None
@@ -588,13 +572,7 @@ class AgentLoop:
                 final_text = await self._finalize_verified_render(
                     request, provider, messages
                 )
-                await self._emit_completion_decision(
-                    request, reason="insufficient_evidence", status="terminal"
-                )
-                state.termination_reason = "insufficient_evidence"
-                return self._outcome(
-                    state, final_text, "insufficient_evidence", request
-                )
+                return await self._finish(request, final_text, "insufficient_evidence")
 
             # A render acknowledgement resumes the same checkpoint.  Continue
             # from the next unconsumed iteration instead of resetting the
@@ -611,10 +589,8 @@ class AgentLoop:
                 start_iteration,
             )
         except AgentRunControlSignal as exc:
-            state.termination_reason = exc.reason
             return self._outcome(state, final_text, exc.reason, request)
         except asyncio.CancelledError:
-            state.termination_reason = "cancelled"
             return self._outcome(state, final_text, "cancelled", request)
         except ExecutionBudgetExceeded as exc:
             return await self._exhausted_outcome(
@@ -694,7 +670,6 @@ class AgentLoop:
     ) -> AgentLoopOutcome:
         """Stop at the run deadline, keeping what the run already established."""
 
-        state.termination_reason = "run_deadline_exhausted"
         if not final_text and any(
             result.status != "failed" for result in state.tool_results
         ):
@@ -987,34 +962,21 @@ class AgentLoop:
                 stop is None
                 and route.task_mode == "execute"
                 and state.prepared_map_session is None
-                and data_verified_empty(state)
-            ):
-                # A completed empty query is the answer: nothing to map, rank or
-                # compare, so say so instead of presenting empty data.
-                final_text = await self._finalize_completed_request(
-                    request, provider, messages
+                and (
+                    # A completed empty query is the answer: nothing to map, rank
+                    # or compare, so say so instead of presenting empty data.
+                    data_verified_empty(state)
+                    or (
+                        state.context_hydrated
+                        and bool(state.completion_requirements)
+                        and not self._pending_native_requirements(state)
+                    )
                 )
-                await self._emit_completion_decision(
-                    request, reason="goal_satisfied", status="terminal"
-                )
-                state.termination_reason = "goal_satisfied"
-                return self._outcome(state, final_text, "goal_satisfied", request)
-            if (
-                stop is None
-                and state.context_hydrated
-                and route.task_mode == "execute"
-                and state.prepared_map_session is None
-                and bool(state.completion_requirements)
-                and not self._pending_native_requirements(state)
             ):
                 final_text = await self._finalize_completed_request(
                     request, provider, messages
                 )
-                await self._emit_completion_decision(
-                    request, reason="goal_satisfied", status="terminal"
-                )
-                state.termination_reason = "goal_satisfied"
-                return self._outcome(state, final_text, "goal_satisfied", request)
+                return await self._finish(request, final_text, "goal_satisfied")
             if stop is not None:
                 if await self._continue_after_no_progress(request, messages, stop):
                     return None
@@ -1022,11 +984,7 @@ class AgentLoop:
                     stalled = await self._stalled_map_outcome(request)
                     if stalled is not None:
                         return stalled
-                await self._emit_completion_decision(
-                    request, reason=stop[0], status="terminal"
-                )
-                state.termination_reason = stop[0]
-                return self._outcome(state, stop[1], stop[0], request)
+                return await self._finish(request, stop[1], stop[0])
             if await self._unproductive_step_detected(request, messages):
                 stalled = await self._stalled_map_outcome(request)
                 if stalled is not None:
@@ -1040,11 +998,7 @@ class AgentLoop:
                     if any(item.status == "success" for item in state.tool_results)
                     else "no_progress"
                 )
-                await self._emit_completion_decision(
-                    request, reason=reason, status="terminal"
-                )
-                state.termination_reason = reason
-                return self._outcome(state, final_text, reason, request)
+                return await self._finish(request, final_text, reason)
             await self._emit_iteration_completed(request, "continue")
             return None
 
@@ -1146,11 +1100,7 @@ class AgentLoop:
             elif stop[0] == "clarification_required" and recovery_results:
                 # The recovery lookup itself asks; the model wrote nothing.
                 final_text = stop[1]
-            await self._emit_completion_decision(
-                request, reason=stop[0], status="terminal"
-            )
-            state.termination_reason = stop[0]
-            return self._outcome(state, final_text, stop[0], request)
+            return await self._finish(request, final_text, stop[0])
         if final_text:
             # An empty assistant turn carries nothing and nudges the model to repeat it.
             messages.append({"role": "assistant", "content": final_text})
@@ -6168,31 +6118,40 @@ class AgentLoop:
         )
 
     # -------------------------------------------------------------------------
+    async def _finish(
+        self, request: AgentLoopRequest, final_text: str, reason: str
+    ) -> AgentLoopOutcome:
+        """Trace the terminal decision, then build its outcome."""
+
+        await self._emit_completion_decision(request, reason=reason, status="terminal")
+        return self._outcome(request.state, final_text, reason, request)
+
+    # -------------------------------------------------------------------------
     def _outcome(
         self,
         state: AgentRunState,
         final_text: str,
         reason: str,
         request: AgentLoopRequest,
+        *,
+        failure_category: str | None = None,
     ) -> AgentLoopOutcome:
-        # Terminal causes map onto the existing public stop reasons and
-        # failure categories; the cause itself stays in the trace.
-        stopped_reason, failure_category = _TERMINAL_CAUSES.get(reason, (reason, None))
-        if reason in _TERMINAL_CAUSES or reason in _LIMIT_LABELS:
-            # Limit stops are terminal causes too: the task ledger and the
-            # trace must record why the run ended, not "unmet".
-            state.termination_reason = reason
-        reason = stopped_reason
+        """Record why the run ended; a failure category marks it as failed."""
+
+        # The ledger and the trace record why the run ended; terminal causes
+        # then map onto the existing public stop reasons and failure categories.
+        state.termination_reason = reason
+        reason, mapped_category = _TERMINAL_CAUSES.get(reason, (reason, None))
         if reason != "clarification_required":
             state.clarification_options = []
         self._sync_task_state(state)
         self._set_terminal_task_state(state, reason)
-        state.budget_snapshot = request.budget.snapshot()
         target_phase = (
             AgentPhase.AWAIT_RENDER
             if reason == "awaiting_render"
             else AgentPhase.FAILED
-            if reason in {"failed", "provider_error", "run_deadline_exhausted"}
+            if failure_category is not None
+            or reason in {"failed", "provider_error", "run_deadline_exhausted"}
             else AgentPhase.FINALIZE
         )
         try:
@@ -6209,7 +6168,8 @@ class AgentLoop:
             stopped_reason=reason,  # type: ignore[arg-type]
             model_calls=state.model_calls,
             tool_results=list(state.tool_results),
-            failure_category=failure_category,
+            failure_category=failure_category or mapped_category,
+            failure_detail=final_text if failure_category is not None else None,
             vision_capture_requested=(
                 self._capture_requested_for_outcome(request)
                 if reason == "awaiting_render"
@@ -6253,23 +6213,8 @@ class AgentLoop:
         *,
         category: str,
     ) -> AgentLoopOutcome:
-        state.termination_reason = "failed"
-        self._sync_task_state(state)
-        self._set_terminal_task_state(state, "failed")
-        state.budget_snapshot = request.budget.snapshot()
-        try:
-            self._transition(state, AgentPhase.FAILED, request.budget)
-        except ExecutionBudgetExceeded:
-            self._transition(state, AgentPhase.FAILED, count=False)
-        detail = self._preserve_render_failure_cause(state, detail, "failed")
-        return AgentLoopOutcome(
-            final_text=detail,
-            state=state,
-            stopped_reason="failed",
-            model_calls=state.model_calls,
-            tool_results=list(state.tool_results),
-            failure_category=category,
-            failure_detail=detail,
+        return self._outcome(
+            state, detail, "failed", request, failure_category=category
         )
 
     # -------------------------------------------------------------------------
@@ -6291,15 +6236,10 @@ class AgentLoop:
             return None
         # The server prepared the map; the render acknowledgement resumes
         # the run, which then reports what was not delivered.
-        await self._emit_completion_decision(
-            request, reason="awaiting_render", status="terminal"
-        )
-        state.termination_reason = "awaiting_render"
-        return self._outcome(
-            state,
+        return await self._finish(
+            request,
             "The map is being prepared from the evidence already retrieved.",
             "awaiting_render",
-            request,
         )
 
     # -------------------------------------------------------------------------
@@ -6329,11 +6269,7 @@ class AgentLoop:
                 request, provider, messages, reason="conversation_answer"
             )
             if text:
-                await self._emit_completion_decision(
-                    request, reason="goal_satisfied", status="terminal"
-                )
-                state.termination_reason = "goal_satisfied"
-                return self._outcome(state, text, "goal_satisfied", request)
+                return await self._finish(request, text, "goal_satisfied")
         if any(result.status != "failed" for result in state.tool_results):
             text = await self._finalize_iteration_exhaustion(
                 request, provider, messages, stop_reason=reason
@@ -6349,28 +6285,18 @@ class AgentLoop:
         *,
         final_text: str | None = None,
     ) -> AgentLoopOutcome:
-        state.termination_reason = reason
         request.budget.terminal_reason = reason
         request.budget.stopping_reason = reason
-        self._sync_task_state(state)
-        self._set_terminal_task_state(state, reason)
-        state.budget_snapshot = request.budget.snapshot()
+        # The limit may be the transition budget itself: never count this one.
         self._transition(state, AgentPhase.FAILED, count=False)
-        final_text = self._preserve_render_failure_cause(
+        # Keep the stop reason as the category.  Context pressure, a transition
+        # limit, and a no-progress guard have different remediation paths.
+        return self._outcome(
             state,
             final_text or "The agent reached its configured execution limit.",
             reason,
-        )
-        return AgentLoopOutcome(
-            final_text=final_text,
-            state=state,
-            stopped_reason=reason,  # type: ignore[arg-type]
-            model_calls=state.model_calls,
-            tool_results=list(state.tool_results),
-            # Keep the stop reason intact.  Context pressure, a transition
-            # limit, and a no-progress guard have different remediation paths.
+            request,
             failure_category=reason,
-            failure_detail=final_text,
         )
 
     # -------------------------------------------------------------------------
