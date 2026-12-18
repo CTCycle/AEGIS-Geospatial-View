@@ -153,7 +153,11 @@ class RunLifecycleService:
             payload=payload,
         )
         if result.resume_required:
-            self._schedule_run_if_idle(result.run_id)
+            # The worker that prepared the candidate can still be unwinding its
+            # ``awaiting_render`` return when the browser acknowledges it. Queue
+            # another worker either way: ``mark_started_if_current`` ensures
+            # only one continuation wins.
+            self._schedule_run(result.run_id)
         return result
 
     # -------------------------------------------------------------------------
@@ -218,19 +222,6 @@ class RunLifecycleService:
                 self._tasks_by_run.pop(run_id, None)
 
         task.add_done_callback(discard_task)
-
-    # -------------------------------------------------------------------------
-    def _schedule_run_if_idle(self, run_id: str) -> None:
-        existing = self._tasks_by_run.get(run_id)
-        if existing is not None and not existing.done():
-            # The worker that prepared the candidate can still be unwinding
-            # its ``awaiting_render`` return when the browser acknowledges it.
-            # Queue a second CAS-protected worker instead of dropping the
-            # resume: the first worker is already past model execution and
-            # ``mark_started_if_current`` ensures only one continuation wins.
-            self._schedule_run(run_id)
-            return
-        self._schedule_run(run_id)
 
     # -------------------------------------------------------------------------
     async def shutdown(self) -> None:
