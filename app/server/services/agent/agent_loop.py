@@ -517,23 +517,17 @@ class AgentLoop:
                 )
                 await self._emit_trace(
                     request,
-                    AgentTraceEvent(
-                        kind="render_retry_exhausted",
-                        run_id=state.run_id or state.request_id,
-                        run_version=state.run_version,
-                        sequence=self._trace_sequence(state),
-                        iteration=max(1, state.current_iteration),
-                        payload={
-                            "attempts": state.render_attempts,
-                            "max_attempts": request.max_render_attempts,
-                            "last_observation": (
-                                state.render_observations[-1].model_dump(mode="json")
-                                if state.render_observations
-                                else None
-                            ),
-                            "termination_reason": "render_recovery_exhausted",
-                        },
-                    ),
+                    "render_retry_exhausted",
+                    {
+                        "attempts": state.render_attempts,
+                        "max_attempts": request.max_render_attempts,
+                        "last_observation": (
+                            state.render_observations[-1].model_dump(mode="json")
+                            if state.render_observations
+                            else None
+                        ),
+                        "termination_reason": "render_recovery_exhausted",
+                    },
                 )
                 return await self._finish(
                     request, final_text, "render_recovery_exhausted"
@@ -779,15 +773,9 @@ class AgentLoop:
         request.budget.record_iteration(iteration_started)
         await self._emit_trace(
             request,
-            AgentTraceEvent(
-                kind="iteration_started",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=state.current_iteration,
-                task_id=self._active_task_id(state),
-                payload={"status": "started"},
-            ),
+            "iteration_started",
+            {"status": "started"},
+            task_id=self._active_task_id(state),
         )
         model_limit = request.budget.max_model_calls or request.max_model_calls
         catalog_cursor = self._pending_catalog_discovery_cursor(state)
@@ -799,17 +787,11 @@ class AgentLoop:
         tools = self.tool_registry.expose(state)
         await self._emit_trace(
             request,
-            AgentTraceEvent(
-                kind="tools_available",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=state.current_iteration,
-                payload={
-                    "tools": [tool.name for tool in tools],
-                    "phase": state.phase.value,
-                },
-            ),
+            "tools_available",
+            {
+                "tools": [tool.name for tool in tools],
+                "phase": state.phase.value,
+            },
         )
         exposed_tool_names = frozenset(item.name for item in tools)
         if not tools and route.task_mode == "execute" and not state.tool_results:
@@ -849,21 +831,13 @@ class AgentLoop:
         )
         await self._emit_trace(
             request,
-            AgentTraceEvent(
-                kind="stage",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=state.current_iteration,
-                payload={
-                    "stage": "model_decision"
-                    if server_call is None
-                    else "server_decision",
-                    "tool_names": [call.name for call in result.tool_calls],
-                    "finish_reason": result.finish_reason,
-                    "model_calls": state.model_calls,
-                },
-            ),
+            "stage",
+            {
+                "stage": "model_decision" if server_call is None else "server_decision",
+                "tool_names": [call.name for call in result.tool_calls],
+                "finish_reason": result.finish_reason,
+                "model_calls": state.model_calls,
+            },
         )
         if result.tool_calls:
             if server_call is None:
@@ -1194,18 +1168,12 @@ class AgentLoop:
         )
         await self._emit_trace(
             request,
-            AgentTraceEvent(
-                kind="stage",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=max(1, state.current_iteration),
-                payload={
-                    "stage": "no_progress_detected",
-                    "unproductive_steps": state.unproductive_steps,
-                    "recent_actions": notice["recent_actions"],
-                },
-            ),
+            "stage",
+            {
+                "stage": "no_progress_detected",
+                "unproductive_steps": state.unproductive_steps,
+                "recent_actions": notice["recent_actions"],
+            },
         )
         return False
 
@@ -1314,29 +1282,40 @@ class AgentLoop:
     async def _emit_trace(
         self,
         request: AgentLoopRequest,
-        event: AgentTraceEvent,
+        kind: TraceKind,
+        event_payload: dict[str, Any],
+        **index: Any,
     ) -> None:
         """Deliver one operational event to the durable run sink, if wired."""
 
         callback = request.trace_callback
         if callback is None:
             return
+        state = request.state
         payload, redactions = redact_trace_value(
             {
-                "request_id": request.state.request_id,
-                "conversation_id": request.state.conversation_id,
+                "request_id": state.request_id,
+                "conversation_id": state.conversation_id,
                 "provider": request.provider,
                 "model": request.model,
-                **event.payload,
+                **event_payload,
             }
         )
-        event = event.model_copy(
-            update={
-                "payload": payload,
-                "redaction": {"fields": redactions, "raw_payload_omitted": True},
-            }
+        fields: dict[str, Any] = {
+            "iteration": max(1, state.current_iteration),
+            "payload": payload,
+            **index,
+        }
+        result = callback(
+            AgentTraceEvent(
+                kind=kind,
+                run_id=state.run_id or state.request_id,
+                run_version=state.run_version,
+                sequence=self._trace_sequence(state),
+                redaction={"fields": redactions, "raw_payload_omitted": True},
+                **fields,
+            )
         )
-        result = callback(event)
         if inspect.isawaitable(result):
             await result
 
@@ -1356,15 +1335,9 @@ class AgentLoop:
         request.budget.record_iteration(record)
         await self._emit_trace(
             request,
-            AgentTraceEvent(
-                kind="iteration_completed",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=max(1, state.current_iteration),
-                task_id=self._active_task_id(state),
-                payload={"status": status},
-            ),
+            "iteration_completed",
+            {"status": status},
+            task_id=self._active_task_id(state),
         )
 
     # -------------------------------------------------------------------------
@@ -1381,21 +1354,15 @@ class AgentLoop:
         decision = self._loop_decision(reason, status)
         await self._emit_trace(
             request,
-            AgentTraceEvent(
-                kind="completion_decision",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=max(1, state.current_iteration),
-                payload={
-                    "decision": decision.value,
-                    "status": status,
-                    "reason": reason,
-                    "pending_requirements": self._pending_native_requirements(state),
-                    "render_verified": state.render_verified,
-                    "render_attempts": state.render_attempts,
-                },
-            ),
+            "completion_decision",
+            {
+                "decision": decision.value,
+                "status": status,
+                "reason": reason,
+                "pending_requirements": self._pending_native_requirements(state),
+                "render_verified": state.render_verified,
+                "render_attempts": state.render_attempts,
+            },
         )
 
     # -------------------------------------------------------------------------
@@ -2357,17 +2324,7 @@ class AgentLoop:
             payload["final_answer_violations"] = violations
         if rejected_answer is not None:
             payload["rejected_answer"] = rejected_answer
-        await self._emit_trace(
-            request,
-            AgentTraceEvent(
-                kind=kind,
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=max(1, state.current_iteration),
-                payload=payload,
-            ),
-        )
+        await self._emit_trace(request, kind, payload)
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -3004,23 +2961,18 @@ class AgentLoop:
         revision: bool,
         details: dict[str, Any],
     ) -> None:
-        state = request.state
         await self._emit_trace(
             request,
-            AgentTraceEvent(
-                kind="stage",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                tool_name="route_request",
-                payload={
-                    "stage": "route_validation",
-                    "attempt": attempt + 1,
-                    "status": status,
-                    "revision": revision,
-                    **details,
-                },
-            ),
+            "stage",
+            {
+                "stage": "route_validation",
+                "attempt": attempt + 1,
+                "status": status,
+                "revision": revision,
+                **details,
+            },
+            iteration=None,
+            tool_name="route_request",
         )
 
     # -------------------------------------------------------------------------
@@ -3163,18 +3115,12 @@ class AgentLoop:
         )[:12]
         await self._emit_trace(
             request,
-            AgentTraceEvent(
-                kind="plan_revised",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=max(1, state.current_iteration),
-                payload={
-                    "reason": "text_only_capability_available",
-                    "previous_route": previous,
-                    "outcome": "revised",
-                },
-            ),
+            "plan_revised",
+            {
+                "reason": "text_only_capability_available",
+                "previous_route": previous,
+                "outcome": "revised",
+            },
         )
         return True
 
@@ -3300,33 +3246,13 @@ class AgentLoop:
             state.route_source = prior_route_source
             record["outcome"] = "rejected"
             record["dropped_obligations"] = [item.id for item in dropped]
-            await self._emit_trace(
-                request,
-                AgentTraceEvent(
-                    kind="plan_revised",
-                    run_id=state.run_id or state.request_id,
-                    run_version=state.run_version,
-                    sequence=self._trace_sequence(state),
-                    iteration=max(1, state.current_iteration),
-                    payload=dict(record),
-                ),
-            )
+            await self._emit_trace(request, "plan_revised", dict(record))
             return False
         self._forgive_route_rejections(state, calls, results)
         self._bind_search_area(state, revised)
         record["outcome"] = "revised"
         await self._refresh_capabilities_after_location(request, state, [])
-        await self._emit_trace(
-            request,
-            AgentTraceEvent(
-                kind="plan_revised",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=max(1, state.current_iteration),
-                payload=dict(record),
-            ),
-        )
+        await self._emit_trace(request, "plan_revised", dict(record))
         return True
 
     # -------------------------------------------------------------------------
@@ -3402,20 +3328,9 @@ class AgentLoop:
     ) -> bool:
         """Record a failed revision call and let the run continue on its route."""
 
-        state = request.state
         record["outcome"] = "failed"
         record["failure_reason"] = redact_trace_value(reason[:200])[0]
-        await self._emit_trace(
-            request,
-            AgentTraceEvent(
-                kind="plan_revised",
-                run_id=state.run_id or state.request_id,
-                run_version=state.run_version,
-                sequence=self._trace_sequence(state),
-                iteration=max(1, state.current_iteration),
-                payload=dict(record),
-            ),
-        )
+        await self._emit_trace(request, "plan_revised", dict(record))
         return False
 
     # -------------------------------------------------------------------------
@@ -3713,16 +3628,9 @@ class AgentLoop:
             payload.update(extra)
         await self._emit_trace(
             request,
-            AgentTraceEvent(
-                kind=kind,
-                run_id=state.run_id or state.request_id,
-                run_version=max(1, int(state.run_version or 1)),
-                sequence=self._trace_sequence(state),
-                iteration=state.current_iteration
-                if state.current_iteration > 0
-                else None,
-                payload=payload,
-            ),
+            kind,
+            payload,
+            iteration=state.current_iteration if state.current_iteration > 0 else None,
         )
 
     # -------------------------------------------------------------------------
