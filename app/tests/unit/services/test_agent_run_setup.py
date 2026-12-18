@@ -1,7 +1,13 @@
 from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any, cast
+
+import pytest
+
 from server.services.geospatial.providers.base import ProviderAuthError
 from tests.conftest import run_async_in_thread
-from datetime import UTC, datetime
 from server.domain.agent.decision import ResolvedLocation
 from server.contracts.runs import AgentRunSnapshot, AgentRunState
 from server.contracts.chat import (
@@ -15,6 +21,7 @@ from server.contracts.geospatial import (
     ViewportPolicy,
 )
 from server.contracts.events import RunEventType
+from server.domain.agent.trace import AgentTraceEvent
 from server.repositories.agent_runs import AgentRunControl
 from server.services.agent_runs.orchestrator import AgentRunOrchestrator
 from server.domain.agent.presentation_contract import (
@@ -65,6 +72,19 @@ class _FakeRunRepository:
         self.prepared: dict[str, object] | None = None
 
     # -------------------------------------------------------------------------
+    def _lost(self, expected_run_version: int) -> bool:
+        """Mirror the repository's compare-and-swap on version and cancellation."""
+
+        return (
+            expected_run_version != self.snapshot.active_run_version
+            or self.snapshot.cancel_requested_at is not None
+        )
+
+    # -------------------------------------------------------------------------
+    def change(self, **update: object) -> None:
+        self.snapshot = self.snapshot.model_copy(update=update)
+
+    # -------------------------------------------------------------------------
     def get_run(self, run_id: str) -> AgentRunSnapshot | None:
         return self.snapshot if run_id == self.snapshot.run_id else None
 
@@ -94,8 +114,9 @@ class _FakeRunRepository:
     def mark_completed_if_current(
         self, run_id: str, expected_run_version: int
     ) -> tuple[AgentRunSnapshot, bool]:
-        assert expected_run_version == self.snapshot.active_run_version
         assert run_id == self.snapshot.run_id
+        if self._lost(expected_run_version):
+            return self.snapshot, False
         self.completed = True
         self.snapshot = self.snapshot.model_copy(
             update={"state": AgentRunState.COMPLETED}
@@ -110,7 +131,8 @@ class _FakeRunRepository:
         presentation: dict[str, object],
     ) -> tuple[AgentRunSnapshot, bool]:
         assert run_id == self.snapshot.run_id
-        assert expected_run_version == self.snapshot.active_run_version
+        if self._lost(expected_run_version):
+            return self.snapshot, False
         self.prepared = presentation
         self.snapshot = self.snapshot.model_copy(
             update={
@@ -130,8 +152,9 @@ class _FakeRunRepository:
         message: str,
         **_kwargs,
     ) -> tuple[AgentRunSnapshot, bool]:
-        assert expected_run_version == self.snapshot.active_run_version
         assert run_id == self.snapshot.run_id
+        if self._lost(expected_run_version):
+            return self.snapshot, False
         self.failed = (code, message)
         self.snapshot = self.snapshot.model_copy(
             update={
@@ -413,6 +436,265 @@ def test_execute_run_publishes_context_samples_before_terminal_event() -> None:
         if event["type"] == RunEventType.COMPLETED
     )
     assert context_index < terminal_index
+
+
+###############################################################################
+class _ScriptedAgentOrchestrator:
+    """Run one step per turn; a step may steer, cancel, trace, raise or answer."""
+
+    # -------------------------------------------------------------------------
+    def __init__(self, *steps: Callable[..., ChatTurnResponse]) -> None:
+        self.steps = list(steps)
+        self.versions: list[int] = []
+
+    # -------------------------------------------------------------------------
+    async def run_turn(self, _payload, **kwargs):  # noqa: ANN001, ANN003
+        self.versions.append(kwargs["agent_run_version"])
+        await kwargs["trace_callback"](
+            AgentTraceEvent(
+                kind="tool_selected",
+                run_id="run_1",
+                run_version=kwargs["agent_run_version"],
+                sequence=1,
+                payload={"tool_name": "inspect_evidence"},
+            )
+        )
+        return self.steps.pop(0)()
+
+
+###############################################################################
+def _answer() -> ChatTurnResponse:
+    return _failed_response().model_copy(
+        update={
+            "operation": ChatOperationResult(
+                kind="direct_answer", status="success", message="Completed"
+            )
+        }
+    )
+
+
+###############################################################################
+def _event_stream(publisher: _FakeEventPublisher) -> list[str]:
+    """Name every published event in order, versioned, without its payload."""
+
+    stream = []
+    for event in publisher.events:
+        payload = cast("dict[str, Any]", event["payload"])
+        kind = cast(RunEventType, event["type"]).value
+        detail = {
+            "progress": payload.get("stage"),
+            "trace": payload.get("kind"),
+            "error": payload.get("code"),
+        }.get(kind)
+        stream.append(
+            f"v{event['run_version']} {kind}" + (f":{detail}" if detail else "")
+        )
+    return stream
+
+
+###############################################################################
+def _execute(
+    repository: _FakeRunRepository,
+    agent: _ScriptedAgentOrchestrator,
+    render_service: _FakeRenderCompletionService | None = None,
+) -> tuple[ChatTurnResponse | None, _FakeEventPublisher]:
+    publisher = _FakeEventPublisher()
+    orchestrator = AgentRunOrchestrator(
+        agent_orchestrator=agent,  # type: ignore[arg-type]
+        run_repository=repository,  # type: ignore[arg-type]
+        event_publisher=publisher,  # type: ignore[arg-type]
+        conversation_repository=object(),  # type: ignore[arg-type]
+        render_completion_service=render_service,  # type: ignore[arg-type]
+        defer_map_completion=render_service is not None,
+    )
+    return run_async_in_thread(orchestrator.execute_run("run_1")), publisher
+
+
+def _started(version: int = 1) -> list[str]:
+    return [
+        f"v{version} progress:understanding_request",
+        f"v{version} trace:run_started",
+        f"v{version} trace:tool_selected",
+        f"v{version} tool_started",
+    ]
+
+
+###############################################################################
+def _completed(version: int = 1) -> list[str]:
+    return [
+        f"v{version} checkpoint",
+        f"v{version} progress:drafting_answer",
+        f"v{version} assistant_text_completed",
+        f"v{version} trace:stage",
+        f"v{version} progress:completed",
+        f"v{version} completed",
+        f"v{version} trace:completion",
+    ]
+
+
+###############################################################################
+def test_execute_run_publishes_the_terminal_events_of_an_answer_in_order() -> None:
+    repository = _FakeRunRepository(_snapshot())
+
+    _, publisher = _execute(repository, _ScriptedAgentOrchestrator(_answer))
+
+    assert repository.snapshot.state is AgentRunState.COMPLETED
+    assert _event_stream(publisher) == [*_started(), *_completed()]
+
+
+###############################################################################
+def test_a_run_steered_while_it_executes_reruns_on_the_new_version() -> None:
+    repository = _FakeRunRepository(_snapshot())
+
+    def steered() -> ChatTurnResponse:
+        repository.change(active_run_version=2)
+        return _answer()
+
+    agent = _ScriptedAgentOrchestrator(steered, _answer)
+    _, publisher = _execute(repository, agent)
+
+    assert agent.versions == [1, 2]
+    assert repository.snapshot.state is AgentRunState.COMPLETED
+    assert _event_stream(publisher) == [
+        *_started(),
+        "v2 error:stale_result_discarded",
+        *_started(2),
+        *_completed(2),
+    ]
+
+
+###############################################################################
+def test_a_run_steered_before_its_failure_is_recorded_reruns() -> None:
+    repository = _FakeRunRepository(_snapshot())
+
+    def steered_then_failed() -> ChatTurnResponse:
+        repository.change(active_run_version=2)
+        raise RuntimeError("superseded")
+
+    agent = _ScriptedAgentOrchestrator(steered_then_failed, _answer)
+    _, publisher = _execute(repository, agent)
+
+    assert agent.versions == [1, 2]
+    assert repository.failed is None
+    assert "v1 error:agent_execution_failed" not in _event_stream(publisher)
+    assert repository.snapshot.state is AgentRunState.COMPLETED
+
+
+###############################################################################
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_run_cancelled_while_it_executes_publishes_only_the_cancellation(
+    fails: bool,
+) -> None:
+    repository = _FakeRunRepository(_snapshot())
+
+    def cancelled() -> ChatTurnResponse:
+        repository.change(cancel_requested_at=datetime.now(UTC))
+        if fails:
+            raise RuntimeError("stopped")
+        return _answer()
+
+    _, publisher = _execute(repository, _ScriptedAgentOrchestrator(cancelled))
+
+    assert repository.snapshot.state is AgentRunState.CANCELLED
+    assert _event_stream(publisher) == [
+        *_started(),
+        "v1 progress:cancelled",
+        "v1 cancelled",
+    ]
+
+
+###############################################################################
+def test_an_unexpected_agent_failure_hides_its_cause_from_the_user() -> None:
+    repository = _FakeRunRepository(_snapshot())
+
+    def failed() -> ChatTurnResponse:
+        raise RuntimeError("secret internals")
+
+    _, publisher = _execute(repository, _ScriptedAgentOrchestrator(failed))
+
+    assert repository.failed is not None
+    assert repository.failed[0] == "agent_execution_failed"
+    assert "secret internals" not in repr(publisher.events)
+    assert _event_stream(publisher) == [
+        *_started(),
+        "v1 error:agent_execution_failed",
+        "v1 trace:completion",
+    ]
+
+
+###############################################################################
+def test_a_prepared_map_suspends_the_run_with_ordered_events() -> None:
+    repository = _FakeRunRepository(_snapshot())
+
+    response, publisher = _execute(
+        repository,
+        _ScriptedAgentOrchestrator(_pending_map_response),
+        _FakeRenderCompletionService(repository),
+    )
+
+    assert response is not None
+    assert response.assistant_message == "Data prepared; the map is loading."
+    assert _event_stream(publisher) == [
+        *_started(),
+        "v1 progress:drafting_answer",
+        "v1 assistant_text_completed",
+        "v1 trace:stage",
+        "v1 progress:awaiting_render",
+        "v1 map_prepared",
+        "v1 trace:run_suspended",
+    ]
+
+
+###############################################################################
+def test_a_map_whose_data_failed_ends_as_a_failed_run_without_a_candidate() -> None:
+    repository = _FakeRunRepository(_snapshot())
+    service = _FakeRenderCompletionService(repository)
+    service.has_blocking_data_failure = lambda _map: True  # type: ignore[method-assign]
+
+    _execute(repository, _ScriptedAgentOrchestrator(_pending_map_response), service)
+
+    assert repository.prepared is None
+    assert repository.failed == (
+        "agent_operation_failed",
+        "The requested map data was unavailable; the previous map remains available.",
+    )
+
+
+###############################################################################
+def test_a_metadata_only_map_completes_without_waiting_for_a_browser() -> None:
+    repository = _FakeRunRepository(_snapshot())
+    service = _FakeRenderCompletionService(repository)
+    service.requires_browser_ack = lambda _map: False  # type: ignore[method-assign]
+
+    _, publisher = _execute(
+        repository, _ScriptedAgentOrchestrator(_pending_map_response), service
+    )
+
+    assert repository.prepared is None
+    assert repository.snapshot.state is AgentRunState.COMPLETED
+    completed = cast("dict[str, Any]", publisher.events[-2]["payload"])
+    assert completed["operation"]["status"] == "partial"
+    assert "metadata-only" in completed["operation"]["message"]
+
+
+###############################################################################
+def test_a_map_that_cannot_be_prepared_fails_the_run() -> None:
+    repository = _FakeRunRepository(_snapshot())
+    service = _FakeRenderCompletionService(repository)
+
+    def reject(**_kwargs: object) -> tuple[dict[str, object], bool]:
+        raise ValueError("bad candidate")
+
+    service.prepare = reject  # type: ignore[method-assign]
+    _, publisher = _execute(
+        repository, _ScriptedAgentOrchestrator(_pending_map_response), service
+    )
+
+    assert repository.failed == ("map_preparation_failed", "bad candidate")
+    assert _event_stream(publisher)[-2:] == [
+        "v1 progress:failed",
+        "v1 error:map_preparation_failed",
+    ]
 
 
 ###############################################################################

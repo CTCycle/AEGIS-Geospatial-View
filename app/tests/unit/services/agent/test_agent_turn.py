@@ -449,6 +449,52 @@ async def test_run_policy_snapshot_survives_settings_change_and_checkpoint(
     assert current_provider_policy(ProviderExecutionPolicy()).timeout_seconds == 10
 
 
+###############################################################################
+@pytest.mark.asyncio
+async def test_each_run_calls_the_model_under_its_own_transport_policy() -> None:
+    from server.configurations.settings import AgentExecutionSettings
+    from server.services.llm.factory import LLMFactory
+
+    attempts_allowed: list[int] = []
+
+    class _ScopedFactory(LLMFactory):
+        def get_provider(self, _provider: str) -> Any:
+            factory = self
+
+            class _Unavailable:
+                async def achat(self, _request: Any, **_kwargs: Any) -> LLMResult:
+                    attempts_allowed.append(factory.transport_policy.max_attempts)
+                    raise ConnectionError("connection refused")
+
+            return _Unavailable()
+
+    runner = _runner(_Provider([]))
+    runner.agent_loop.provider_factory = _ScopedFactory(
+        settings_repo=cast(Any, None),
+        credentials_repo=cast(Any, None),
+        crypto_service=cast(Any, None),
+    )
+    for attempts in (1, 3):
+        attempts_allowed.clear()
+        await runner.run(
+            AgentTurnRequest(
+                request_id="r",
+                conversation_id="c",
+                user_message="find hospitals",
+                provider="fake",
+                model="fake-model",
+                budget=AgentExecutionBudget(),
+                execution_settings=AgentExecutionSettings(
+                    model_max_attempts=attempts,
+                    retry_backoff_base_seconds=0.001,
+                    retry_backoff_max_seconds=0.001,
+                ),
+            )
+        )
+        # The provider and the loop's own retry limit both follow the request.
+        assert attempts_allowed == [attempts] * attempts
+
+
 # --- test_agent_state_factory.py ---
 
 
