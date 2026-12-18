@@ -97,7 +97,8 @@ Key backend directories under `app/server`:
   and settings workflows.
 - `services/agent/`
   Native agent loop and orchestrator, typed tool registry and executor,
-  routing, policy, and map planning.
+  routing, policy, and map planning. The loop's modules are listed in
+  `geospatial/agent_runtime_v2.md`.
 - `services/catalog/loader.py`
   Loader for the country and macro-region reference files.
 - `services/agent_runs/`

@@ -1,6 +1,6 @@
 # AEGIS native-agent harness reference
 
-Last updated: 2026-12-16
+Last updated: 2026-12-18
 
 AEGIS keeps one orchestrating agent.  Planning, scheduling, validation, and
 checkpointing are ordinary typed Python services; no LangGraph/LangChain agent
@@ -20,6 +20,31 @@ flowchart TD
   Q -->|Text complete| Y["Grounded synthesis"]
   A --> Y
 ```
+
+## Modules
+
+`AgentLoop` only orchestrates: it runs iterations and tool batches, executes the
+calls other modules decide on, and ends the run. Everything below sits beside it
+in `services/agent/`. Imports point one way, from the loop towards `run_context`.
+
+| Module | Owns |
+|---|---|
+| `agent_loop.py` | Run, iteration (server-decided call, tool step, text step), tool-batch execution, finalization, outcomes |
+| `route_control.py` | Routing calls, route validation retries, revision, downgrade and search-area binding |
+| `server_recovery.py` | Tool calls the server decides without the model; it plans them, the loop executes them |
+| `stop_policy.py` | Stop evaluation, progress signatures, failure classification |
+| `answer_text.py` | Findings, disclosures, notes and fallback answers built from state |
+| `run_obligations.py` | Goal compilation, completion checks, pending requirements, task ledger sync |
+| `model_client.py` | Model calls, retry and backoff, context usage, image attachment |
+| `model_messages.py` | The message window, tool-call pairing and tool-result messages |
+| `run_context.py` | Run request and outcome, control checks, checkpoints, traces and transitions |
+
+Each run executes on its own copy of the loop with its own transport policy,
+tool executor and provider factory. `model_client` and `route_control` are
+therefore built on use; do not build them once in `__init__`.
+
+Provider differences, such as request options, timing fields and the protocol
+name, belong to the adapters in `services/llm/`.
 
 ## State boundary
 
