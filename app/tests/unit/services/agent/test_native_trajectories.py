@@ -20,6 +20,7 @@ from server.domain.agent.reliability import AgentExecutionBudget
 from server.domain.geospatial.providers import ProviderResponse
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.route_control import bind_search_area
 from server.services.agent.stop_policy import evaluate_stop, evaluate_text_stop
 from server.services.agent.answer_text import (
     evidence_findings,
@@ -1475,7 +1476,7 @@ def test_binding_owns_sampling_extent_and_recent_window(area: str) -> None:
             )
         }
     )
-    AgentLoop._bind_search_area(value, value.route)
+    bind_search_area(value, value.route)
     compile_native_goal(value, value.route)
     bound = _bind_execute_request(
         ExecuteCapabilityInput(
@@ -1524,7 +1525,7 @@ def test_stale_location_and_analysis_map_gate() -> None:
         frozenset({"location_if_required"}), value
     )
     value = state()
-    AgentLoop._bind_search_area(value, value.route)
+    bind_search_area(value, value.route)
     assert ToolRegistry._prerequisites_satisfied(
         frozenset({"location_if_required"}), value
     )
@@ -1635,7 +1636,7 @@ async def test_inspect_refuses_a_sort_field_no_record_has() -> None:
 ###############################################################################
 def test_text_stop_is_no_progress_while_derived_locations_are_pending() -> None:
     value = state()
-    AgentLoop._bind_search_area(value, value.route)
+    bind_search_area(value, value.route)
     compile_native_goal(value, value.route)
     assert "result_locations_derived" in pending_native_requirements(value)
     assert (

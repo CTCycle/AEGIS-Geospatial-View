@@ -310,7 +310,7 @@ async def test_both_route_drops_to_text_when_only_non_rendering_sources_match(
         budget=AgentExecutionBudget(total_seconds=15, hard_max_seconds=15),
     )
 
-    changed = await loop._downgrade_unrenderable_route(
+    changed = await loop.route_control.downgrade_unrenderable_route(
         request, route, [_unrenderable_discovery(constraint)]
     )
 
@@ -485,7 +485,7 @@ def test_route_revision_does_not_charge_the_revised_route_for_old_route_rejectio
     state.validation_corrections = 1
     state.consecutive_tool_failures = 1
 
-    loop._forgive_route_rejections(state, [call], [rejected])  # pyright: ignore[reportPrivateUsage]
+    loop.route_control._forgive_route_rejections(state, [call], [rejected])  # pyright: ignore[reportPrivateUsage]
 
     assert state.validation_corrections == 0
     assert state.consecutive_tool_failures == 0

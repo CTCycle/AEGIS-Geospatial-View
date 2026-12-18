@@ -40,6 +40,11 @@ from server.domain.agent.tool_result import (
 from server.domain.agent.tools import RegisteredTool
 from server.domain.llm.types import LLMResult, LLMToolCall, LLMToolDefinition
 from server.services.agent.agent_loop import AgentLoop
+from server.services.agent.route_control import (
+    RouteControl,
+    budget_profile,
+    keep_data_obligation,
+)
 from server.services.agent.model_messages import (
     assistant_and_tool_messages,
     model_context_messages,
@@ -687,10 +692,10 @@ def test_native_route_promotes_the_execution_profile_once() -> None:
         update={"presentation": "map", "location_mode": "target"}
     )
 
-    assert AgentLoop._budget_profile(simple_route) == "simple"  # pyright: ignore[reportPrivateUsage]
-    assert AgentLoop._budget_profile(complex_route) == "complex"  # pyright: ignore[reportPrivateUsage]
-    simple_budget.promote(AgentLoop._budget_profile(simple_route))  # pyright: ignore[reportPrivateUsage]
-    complex_budget.promote(AgentLoop._budget_profile(complex_route))  # pyright: ignore[reportPrivateUsage]
+    assert budget_profile(simple_route) == "simple"
+    assert budget_profile(complex_route) == "complex"
+    simple_budget.promote(budget_profile(simple_route))
+    complex_budget.promote(budget_profile(complex_route))
 
     assert simple_budget.total_seconds == 150
     assert complex_budget.total_seconds == 300
@@ -1233,7 +1238,7 @@ def test_route_revision_cannot_drop_the_data_obligation() -> None:
     )
     assert state.completion_contract is not None
     assert "required_data_retrieved" not in state.completion_contract.requirements
-    AgentLoop._keep_data_obligation(state, previous)  # pyright: ignore[reportPrivateUsage]
+    keep_data_obligation(state, previous)
 
     contract = state.completion_contract
     assert contract is not None
@@ -3082,7 +3087,9 @@ async def test_map_route_text_cannot_stop_before_a_map_candidate_exists() -> Non
 
 ###############################################################################
 @pytest.mark.asyncio
-async def test_exhausted_model_transport_retries_name_a_model_service_outage() -> None:
+async def test_exhausted_model_transport_retries_name_a_model_service_outage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     loop = _loop(FakeProvider([]))
 
     async def unreachable(*args: Any, **kwargs: Any) -> Any:
@@ -3094,7 +3101,7 @@ async def test_exhausted_model_transport_retries_name_a_model_service_outage() -
             retryable=True,
         )
 
-    loop._route = unreachable  # type: ignore[method-assign]
+    monkeypatch.setattr(RouteControl, "route", unreachable)
     outcome = await loop.run(
         AgentLoopRequest(
             provider="fake",
@@ -3136,15 +3143,15 @@ async def test_a_model_call_past_its_time_limit_is_not_called_an_outage() -> Non
 
 ###############################################################################
 @pytest.mark.asyncio
-async def test_unexpected_loop_exception_is_an_internal_error_not_a_provider_error() -> (
-    None
-):
+async def test_unexpected_loop_exception_is_an_internal_error_not_a_provider_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     loop = _loop(FakeProvider([]))
 
     async def defective_route(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("internal defect")
 
-    loop._route = defective_route  # type: ignore[method-assign]
+    monkeypatch.setattr(RouteControl, "route", defective_route)
     outcome = await loop.run(
         AgentLoopRequest(
             provider="fake",
