@@ -30,6 +30,7 @@ from server.services.geospatial.credential_resolver import GeospatialCredentialR
 from server.services.geospatial.providers.base import (
     ProviderAuthError,
     ProviderCircuitOpenError,
+    ProviderInvalidQueryError,
     ProviderRequest,
     ProviderRateLimitError,
     ProviderResponse,
@@ -953,6 +954,35 @@ def test_provider_registry_opens_circuit_after_repeated_failures() -> None:
         pass
     else:
         raise AssertionError("Open circuit did not reject the provider.")
+
+
+###############################################################################
+def test_an_invalid_query_does_not_take_the_provider_out_of_service() -> None:
+    class _Picky:
+        provider_id = "picky"
+
+        async def fetch(self, request: ProviderRequest) -> ProviderResponse:
+            if request.params.get("bad"):
+                raise ProviderInvalidQueryError("Unknown filter.")
+            return ProviderResponse(
+                provider_id="picky", capability_id=request.capability_id, payload={}
+            )
+
+    registry = ProviderRegistry(
+        providers=[_Picky()],
+        execution_policy=ProviderExecutionPolicy(circuit_breaker_failures=1),
+    )
+    with pytest.raises(ProviderInvalidQueryError):
+        run_async_in_thread(
+            registry.fetch(
+                "picky", ProviderRequest(capability_id="layer", params={"bad": True})
+            )
+        )
+
+    response = run_async_in_thread(
+        registry.fetch("picky", ProviderRequest(capability_id="layer"))
+    )
+    assert response.provider_id == "picky"
 
 
 ###############################################################################
