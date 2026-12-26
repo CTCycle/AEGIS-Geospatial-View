@@ -404,10 +404,17 @@ class CatalogToolHandler:
                 "capability_id": capability_id,
                 # Selection and audit metadata is spent by the time a capability
                 # is described, and this result stays in every later model call.
+                # Where the manifest was loaded from is local to this machine.
                 "manifest": {
                     key: value
                     for key, value in capability.items()
-                    if key not in {"agenticUse", "reliability"}
+                    if key
+                    not in {
+                        "agenticUse",
+                        "reliability",
+                        "source_filename",
+                        "source_path",
+                    }
                 },
                 "argument_schema": argument_schema,
                 "execution_contract": self.capability_registry.execution_contract(

@@ -1223,6 +1223,32 @@ def test_capabilities_from_later_discovery_pages_stay_describable() -> None:
 
 
 ###############################################################################
+def test_a_description_does_not_reveal_where_the_manifest_is_stored() -> None:
+    from server.services.agent.tool_definitions import DescribeCapabilityInput
+    from server.services.geospatial.capability_registry import CapabilityRegistry
+
+    registry = CapabilityRegistry()
+    handler = CatalogToolHandler(
+        capability_registry=registry,
+        runtime_registry=_RuntimeRegistry(),  # type: ignore[arg-type]
+    )
+    state = AgentRunState(
+        request_id="r",
+        conversation_id="c",
+        phase=AgentPhase.BUILD_TOOL_CONTEXT,
+        user_message="describe",
+    )
+    result = asyncio.run(
+        handler.describe(
+            DescribeCapabilityInput(capability_id="gdacs_disaster_events"), state
+        )
+    )
+
+    assert result.status == "success"
+    assert not {"source_path", "source_filename"} & set(result.data["manifest"])
+
+
+###############################################################################
 def test_extent_of_a_full_longitude_box_is_measured_along_the_parallel() -> None:
     from server.services.agent.tool_handlers.measure import _extent
 
