@@ -102,7 +102,14 @@ _GEOJSON_GEOMETRY_TYPES = frozenset(
     }
 )
 _RASTER_RENDERING_MODES = frozenset({"xyz", "raster-tile", "wmts", "wms", "tile"})
-_RENDERING_MODE_ALIASES = {"vector": "geojson", "feature-collection": "geojson"}
+# Applied only to a descriptor that carries features, so a source without a layer
+# of its own still draws the places it returned.
+_RENDERING_MODE_ALIASES = {
+    "vector": "geojson",
+    "feature-collection": "geojson",
+    "metadata-only": "geojson",
+    "metadata_only": "geojson",
+}
 
 
 ###############################################################################

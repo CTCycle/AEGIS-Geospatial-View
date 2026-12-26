@@ -1037,6 +1037,67 @@ async def test_an_action_on_a_superseded_layer_follows_its_replacement() -> None
 
 ###############################################################################
 @pytest.mark.asyncio
+async def test_a_layer_is_drawn_as_the_capability_that_produced_its_evidence() -> None:
+    class _Sourced(FakeEvidenceRepository):
+        def get_summary(
+            self, evidence_id: str, *, conversation_id: str | None = None
+        ) -> AgentEvidenceSummary | None:
+            summary = super().get_summary(evidence_id, conversation_id=conversation_id)
+            return summary and summary.model_copy(
+                update={"provenance": {"capability_id": "get_nearby_poi"}}
+            )
+
+    class _Places(FakeCapabilityRegistry):
+        def get_capability(self, capability_id: str) -> dict[str, object] | None:
+            if capability_id == "get_nearby_poi":
+                # It has no layer of its own, only the places it returns.
+                return {
+                    "id": capability_id,
+                    "name": "Nearby places",
+                    "provider": "overpass",
+                    "renderingMode": "metadata-only",
+                }
+            return super().get_capability(capability_id)
+
+    state = _state()
+    mistaken = "fema_nfhl_flood_zones"
+    result = await MapPlanService(
+        capability_registry=_Places(),  # type: ignore[arg-type]
+        evidence_repository=_Sourced(),
+    ).apply(
+        MapPlan(
+            expected_collection_revision=0,
+            actions=[
+                AddEvidenceLayerAction(
+                    action="add_evidence_layer",
+                    evidence_ref="evidence:hospitals",
+                    capability_id=mistaken,
+                ),
+                SetLayerOpacityAction(
+                    action="set_layer_opacity",
+                    instance_id=f"evidence:evidence:hospitals:{mistaken}",
+                    opacity=0.5,
+                ),
+            ],
+        ),
+        state,
+        ToolExecutionContext(conversation_id="conversation-1"),
+    )
+
+    assert result.status == "success"
+    assert state.prepared_map_session is not None
+    [layer] = state.prepared_map_session.overlay_collection.instances
+    assert (layer.capability_id, layer.label, layer.provider, layer.opacity) == (
+        "get_nearby_poi",
+        "Nearby places",
+        "overpass",
+        0.5,
+    )
+    assert layer.descriptor["rendering_mode"] == "geojson"
+
+
+###############################################################################
+@pytest.mark.asyncio
 async def test_location_only_plan_gets_catalog_default_basemap() -> None:
     state = _state()
     state.evidence_refs = []

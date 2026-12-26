@@ -97,7 +97,7 @@ def _ungrounded_annotation(plan: MapPlan, state: AgentRunState) -> str | None:
 def _addressed_to_replacements(
     actions: list[MapAction], replaced: dict[str, str]
 ) -> list[MapAction]:
-    """Point actions that address a superseded layer at the layer replacing it."""
+    """Point actions that address a renamed or superseded layer at its successor."""
 
     return [
         action.model_copy(update={"instance_id": replaced[action.instance_id]})
@@ -403,6 +403,9 @@ class MapPlanService:
         effective_plan = plan.model_copy(update={"actions": effective_actions})
         try:
             evidence = self._evidence_for_plan(effective_plan, state, context)
+            effective_actions = self._bound_to_evidence_source(
+                effective_actions, evidence
+            )
             replaced = self._superseded_layer_removals(
                 effective_actions, evidence, active_session, context
             )
@@ -669,6 +672,38 @@ class MapPlanService:
                 }
             )
         return layers
+
+    # -------------------------------------------------------------------------
+    def _bound_to_evidence_source(
+        self, actions: list[MapAction], evidence: list[AgentEvidenceEnvelope]
+    ) -> list[MapAction]:
+        """Draw each evidence layer as the capability that produced it.
+
+        The label, legend and attribution come from the layer's capability, so
+        a mistaken capability id would credit the data to another source.
+        """
+
+        registry = self.session_builder.capability_registry
+        sources = {
+            item.evidence_ref: str(item.provenance.get("capability_id") or "")
+            for item in evidence
+        }
+        renamed: dict[str, str] = {}
+        bound: list[MapAction] = []
+        for action in actions:
+            if isinstance(action, AddEvidenceLayerAction):
+                source = sources.get(action.evidence_ref, "")
+                if (
+                    source
+                    and source != action.capability_id
+                    and registry.get_capability(source) is not None
+                ):
+                    renamed[
+                        f"evidence:{action.evidence_ref}:{action.capability_id}"
+                    ] = f"evidence:{action.evidence_ref}:{source}"
+                    action = action.model_copy(update={"capability_id": source})
+            bound.append(action)
+        return _addressed_to_replacements(bound, renamed)
 
     # -------------------------------------------------------------------------
     def _superseded_layer_removals(
