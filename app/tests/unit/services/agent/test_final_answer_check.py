@@ -612,8 +612,10 @@ def test_records_said_to_be_left_out_are_not_map_claims() -> None:
     for text in (
         "The map shows 120 stop records, with 199 features outside the area removed.",
         "The map leaves out nothing else: I excluded 199 features beyond the city.",
+        "The layer plots 120 stop records, with 199 features outside the area removed.",
     ):
-        assert not check_final_answer(text, **kwargs)
+        assert not check_final_answer(text, layer_edits=0, **kwargs)
+    assert check_final_answer("I removed the stops layer.", layer_edits=0, **kwargs)
     assert check_final_answer(
         "The map shows 199 features, with 5 records removed.", **kwargs
     )

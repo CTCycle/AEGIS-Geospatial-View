@@ -236,7 +236,22 @@ def _coordinate_violation(
     return None
 
 
-# -----------------------------------------------------------------------------
+###############################################################################
+def _left_out(sentence: str, count: re.Match[str]) -> bool:
+    """Whether a count of records is said to have been left out."""
+
+    return bool(
+        _LEFT_OUT_BEFORE.search(sentence[: count.start()])
+        or _LEFT_OUT_AFTER.search(sentence[count.end() :])
+    )
+
+
+###############################################################################
+def _counts_left_out(sentence: str) -> bool:
+    return any(_left_out(sentence, item) for item in _MAP_ITEM_CLAIM.finditer(sentence))
+
+
+###############################################################################
 def check_final_answer(
     text: str,
     *,
@@ -316,9 +331,7 @@ def check_final_answer(
         if not _MAP_CONTEXT.search(sentence) or _TRUNCATION_DISCLOSURE.search(sentence):
             continue
         for match in _MAP_ITEM_CLAIM.finditer(sentence):
-            if _LEFT_OUT_BEFORE.search(
-                sentence[: match.start()]
-            ) or _LEFT_OUT_AFTER.search(sentence[match.end() :]):
+            if _left_out(sentence, match):
                 continue
             claimed = int(match.group("n").replace(",", ""))
             cut_total = any(claimed == total > shown for shown, total in truncations)
@@ -379,6 +392,8 @@ def check_final_answer(
                 # "Loaded but hidden" describes a layer that is switched off.
                 and not (has_hidden_layers and claim.group(0).casefold() == "hidden")
                 and _LAYER_WORD.search(sentence)
+                # "199 features outside the area removed" counts records.
+                and not _counts_left_out(sentence)
                 and not _NEGATION.search(
                     sentence[max(0, claim.start() - 24) : claim.start()]
                 )
