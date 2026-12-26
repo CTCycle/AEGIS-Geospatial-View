@@ -82,6 +82,8 @@ def test_spatial_join_counts_attaches_and_filters_by_distance() -> None:
         point(1, 1, ref="schools", name="far"),
         square("flood", 0.01, -0.5, 0.5, ref="flood"),
     ]
+    # Live 2026-12-26: a join gave only a count, and the answer guessed which
+    # hospital each pharmacy was near.
     kept, error = _apply_operations(
         near,
         [
@@ -96,6 +98,7 @@ def test_spatial_join_counts_attaches_and_filters_by_distance() -> None:
         ],
     )
     assert error is None and [item["name"] for item in kept] == ["near"]
+    assert kept[0]["joined_names"] == "flood"
 
 
 ###############################################################################

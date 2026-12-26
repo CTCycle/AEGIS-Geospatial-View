@@ -26,6 +26,7 @@ MAX_GEOMETRY_RECORDS = 5_000
 MAX_TOTAL_VERTICES = 250_000
 MAX_BUFFER_KM = 500.0
 MAX_ATTACHED_FIELDS = 12
+MAX_JOINED_NAMES = 3
 POLYGONAL = frozenset({"Polygon", "MultiPolygon"})
 
 
@@ -210,7 +211,9 @@ def spatial_join(
     ``within``: the join geometry lies within the target; ``intersects``: they
     share any point; ``within_distance``: the join geometry is within
     ``distance_km`` of the target (the target is buffered by that distance).
-    ``count`` adds ``joined_count``; ``attach`` also copies the scalar fields
+    Each result carries ``joined_count`` and, for a few matches, their names in
+    ``joined_names``, so an answer need not guess which record matched.
+    ``count`` adds nothing more; ``attach`` also copies the scalar fields
     of the first matching join record as ``join_<field>``; ``filter`` keeps only
     matched targets.
     """
@@ -246,6 +249,14 @@ def spatial_join(
         if mode == "filter" and not matched:
             continue
         properties(item)["joined_count"] = len(matched)
+        properties(item).pop("joined_names", None)  # From an earlier join.
+        names = [
+            str(name)
+            for index in sorted(matched)
+            if (name := properties(joins[index]).get("name"))
+        ]
+        if names and len(matched) <= MAX_JOINED_NAMES:
+            properties(item)["joined_names"] = "; ".join(dict.fromkeys(names))
         if mode == "attach" and matched:
             first = properties(joins[min(matched)])
             scalars = [
