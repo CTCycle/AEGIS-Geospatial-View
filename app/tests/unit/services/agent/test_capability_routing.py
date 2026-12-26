@@ -2990,6 +2990,29 @@ def test_basemap_named_as_capability_query_is_presentation_not_data() -> None:
 
 
 ###############################################################################
+def test_a_map_style_that_is_the_subject_leaves_no_data_owed() -> None:
+    decision = _catalog_router().validate_route(
+        _route(
+            capability_queries=["elevation"],
+            target_refs=["Switzerland"],
+            obligations=[
+                {"kind": "location", "target_refs": ["Switzerland"]},
+                {
+                    "kind": "data",
+                    "target_refs": ["Switzerland"],
+                    "variable": "elevation",
+                },
+            ],
+        ),
+        user_message="Show a colour shaded elevation map of Switzerland",
+        active_state=_state(),
+    )
+
+    assert "presentation_query_route_normalized" in decision.reason_codes
+    assert [item.kind for item in decision.route.obligations] == ["location"]
+
+
+###############################################################################
 def test_provider_layer_named_with_basemap_wording_keeps_the_data_route() -> None:
     decision = _catalog_router().validate_route(
         _route(

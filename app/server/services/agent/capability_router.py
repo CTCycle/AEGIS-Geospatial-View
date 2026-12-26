@@ -1283,6 +1283,12 @@ def _reconcile_declared_obligations(
         dropped_kinds.add("analysis")
     if is_mark_locations_operation(validated.operation):
         dropped_kinds.update({"data", "analysis"})
+    if (
+        validated.operation == "show_location_on_map"
+        and proposed.operation != "show_location_on_map"
+    ):
+        # The map style the user named is the data ("a shaded elevation map").
+        dropped_kinds.add("data")
     if is_text_location_lookup(validated):
         # The resolved position is the whole deliverable of this route.
         dropped_kinds.update({"data", "analysis", "presentation"})
