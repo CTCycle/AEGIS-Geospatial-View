@@ -26,7 +26,7 @@ from server.repositories.database.sqlite import SQLiteRepository
 from sqlalchemy import case, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from server.repositories.schemas.models import (
     AgentRunEventRecord,
@@ -418,7 +418,12 @@ class AgentRunRepository:
         sort_cursor = _decode_run_cursor(cursor)
 
         with self._session_factory() as session:
-            if session.get(ConversationRecord, normalized_conversation_id) is None:
+            known = session.scalar(
+                select(ConversationRecord.id).where(
+                    ConversationRecord.id == normalized_conversation_id
+                )
+            )
+            if known is None:
                 raise ValueError("Conversation not found.")
             filters = [AgentRunRecord.conversation_id == normalized_conversation_id]
             if not include_terminal:
@@ -456,6 +461,7 @@ class AgentRunRepository:
             rows = list(
                 session.scalars(
                     select(AgentRunRecord)
+                    .options(defer(AgentRunRecord.presentation_json))
                     .where(*filters)
                     .order_by(*page.order_by)
                     .limit(bounded_limit + 1)

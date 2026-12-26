@@ -8,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy.orm import defer
 
 from server.domain.agent.conversation import ConversationState
 from server.repositories.database.sqlite import NewestFirstPage, contains_pattern
@@ -151,6 +152,8 @@ class ConversationRepository:
             rows = list(
                 session.scalars(
                     select(ConversationRecord)
+                    # Summaries never read it, and it can hold a whole map.
+                    .options(defer(ConversationRecord.conversation_state))
                     .where(*filters)
                     .order_by(*page.order_by)
                     .limit(bounded_limit + 1)
