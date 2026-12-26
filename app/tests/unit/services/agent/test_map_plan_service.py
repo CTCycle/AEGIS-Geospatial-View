@@ -564,15 +564,16 @@ def _service() -> MapPlanService:
 ###############################################################################
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "count,extent,tight",
+    "summary,extent,tight",
     [
-        (5, [12.474, 41.896, 12.478, 41.900], True),
-        (1, [12.476, 41.898, 12.476, 41.898], False),
-        (5, [12.476, 41.898, 12.476, 41.898], False),
+        ({"located_record_count": 5}, [12.474, 41.896, 12.478, 41.900], True),
+        ({"feature_count": 41}, [12.474, 41.896, 12.478, 41.900], True),
+        ({"located_record_count": 1}, [12.476, 41.898, 12.476, 41.898], False),
+        ({"located_record_count": 5}, [12.476, 41.898, 12.476, 41.898], False),
     ],
 )
-async def test_derived_viewport_distinguishes_nearby_results_but_keeps_single_point_guard(
-    count: int,
+async def test_viewport_distinguishes_nearby_results_but_keeps_single_point_guard(
+    summary: dict[str, object],
     extent: list[float],
     tight: bool,
 ) -> None:
@@ -585,7 +586,7 @@ async def test_derived_viewport_distinguishes_nearby_results_but_keeps_single_po
                 ok=True,
                 status="available",
                 evidence_ref="ranked",
-                summary={"located_record_count": count, "bbox": extent},
+                summary={**summary, "bbox": extent},
             )
         ],
         actions=[

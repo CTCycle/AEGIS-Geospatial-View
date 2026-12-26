@@ -449,21 +449,17 @@ class MapSessionBuilder:
         if action.strategy == "fit_evidence":
             bbox = _evidence_bbox(evidence)
             if bbox is not None:
-                distinct_results = (
+                # Nearby results must remain distinguishable, whether a provider
+                # returned them or a transform derived them; only an extent with
+                # no size of its own falls back to the city-scale safeguard.
+                nearby_results = (
                     0
                     < max(bbox[2] - bbox[0], bbox[3] - bbox[1])
                     < MIN_EVIDENCE_VIEWPORT_SPAN_DEGREES
-                ) and any(
-                    isinstance(count := item.summary.get("located_record_count"), int)
-                    and count > 1
-                    for item in evidence
                 )
-                # A ranked set of nearby results must remain distinguishable.
-                # This changes presentation only; provider query extents and
-                # the broad single-point viewport safeguard remain unchanged.
                 min_span = (
                     MIN_LOCATION_VIEWPORT_SPAN_DEGREES
-                    if distinct_results
+                    if nearby_results
                     else MIN_EVIDENCE_VIEWPORT_SPAN_DEGREES
                 )
                 viewport = _viewport_for_bbox(
