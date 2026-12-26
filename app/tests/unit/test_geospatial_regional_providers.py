@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from typing import Any
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from tests.conftest import run_async_in_thread
 import json
 from urllib.parse import parse_qs, urlsplit
@@ -15,6 +16,7 @@ from server.services.geospatial.providers.base import (
     ProviderTimeoutError,
     ProviderMalformedPayloadError,
     ProviderRequest,
+    ProviderResponse,
     ProviderUnavailableError,
 )
 from server.services.geospatial.providers.fema import FEMA_NFHL_EXPORT_URL, FEMAProvider
@@ -485,15 +487,33 @@ def test_nasa_firms_requires_key_before_descriptor() -> None:
 
 
 ###############################################################################
-def test_nasa_firms_normalizes_live_csv() -> None:
-    async def fetcher(url: str) -> str:
-        assert "test-key" in url
-        return (
-            "latitude,longitude,bright_ti4,confidence,acq_date,acq_time,satellite,instrument,frp,daynight\n"
-            "38.2,-122.1,345.6,h,2026-05-11,0930,N,VIIRS,12.4,D\n"
-        )
+def _firms_fetcher(rows: dict[str, str], *, ended: str = "") -> Callable[[str], str]:
+    """FIRMS answering with ``rows`` per feed, one feed having ended long ago."""
 
-    response = run_async_in_thread(
+    today = datetime.now(UTC).date().isoformat()
+
+    def fetcher(url: str) -> str:
+        assert "test-key" in url
+        if "data_availability" in url:
+            return "data_id,min_date,max_date\nMODIS_NRT,2026-01-01,9999-01-01\n" + (
+                "".join(
+                    f"{feed},2020-01-01,{'2020-02-01' if feed == ended else today}\n"
+                    for feed in rows
+                )
+            )
+        feed = next(feed for feed in rows if f"/{feed}/" in url)
+        assert feed != ended
+        return rows[feed]
+
+    return fetcher
+
+
+FIRMS_HEADER = "latitude,longitude,bright_ti4,confidence,acq_date,acq_time,frp\n"
+
+
+###############################################################################
+def _fetch_fires(fetcher: Callable[[str], str]) -> ProviderResponse:
+    return run_async_in_thread(
         NASAFIRMSProvider(api_key="test-key", fetcher=fetcher).fetch(
             ProviderRequest(
                 capability_id="nasa_firms_active_fires",
@@ -503,9 +523,48 @@ def test_nasa_firms_normalizes_live_csv() -> None:
         )
     )
 
-    assert response.payload["totalResults"] == 1
+
+###############################################################################
+def test_nasa_firms_merges_publishing_satellites_over_the_last_day() -> None:
+    now = datetime.now(UTC)
+    recent = (now - timedelta(hours=20)).strftime("%Y-%m-%d,%H%M")
+    old = (now - timedelta(hours=30)).strftime("%Y-%m-%d,%H%M")
+
+    response = _fetch_fires(
+        _firms_fetcher(
+            {
+                "VIIRS_SNPP_NRT": "",
+                "VIIRS_NOAA20_NRT": f"{FIRMS_HEADER}38.2,-122.1,345.6,h,{recent},12.4\n",
+                "VIIRS_NOAA21_NRT": f"{FIRMS_HEADER}38.3,-122.2,340.0,n,{recent},3.0\n"
+                f"38.4,-122.3,340.0,n,{old},9.0\n",
+            },
+            ended="VIIRS_SNPP_NRT",
+        )
+    )
+
+    assert response.result_status == "ok"
+    assert [item["latitude"] for item in response.payload["features"]] == [38.2, 38.3]
     assert response.payload["features"][0]["category"] == "active_fire"
-    assert response.payload["features"][0]["timestamp"] == "2026-05-11T09:30:00Z"
+    assert response.payload["features"][0]["timestamp"] == (
+        now - timedelta(hours=20)
+    ).strftime("%Y-%m-%dT%H:%M:00Z")
+    assert response.coverage is not None
+    assert response.coverage["feeds"] == ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT"]
+
+
+###############################################################################
+def test_nasa_firms_reports_no_fires_only_from_a_publishing_satellite() -> None:
+    assert (
+        _fetch_fires(_firms_fetcher({"VIIRS_NOAA20_NRT": FIRMS_HEADER})).result_status
+        == "valid_empty"
+    )
+    with pytest.raises(ProviderUnavailableError):
+        _fetch_fires(
+            _firms_fetcher({"VIIRS_SNPP_NRT": FIRMS_HEADER}, ended="VIIRS_SNPP_NRT")
+        )
+    for body in ("", "<html>maintenance</html>", '{"error": "x"}'):
+        with pytest.raises(ProviderMalformedPayloadError):
+            _fetch_fires(_firms_fetcher({"VIIRS_NOAA20_NRT": body}))
 
 
 ###############################################################################

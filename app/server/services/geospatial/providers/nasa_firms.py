@@ -1,15 +1,19 @@
 from __future__ import annotations
 
-import inspect
+import asyncio
 import csv
+import inspect
 import io
+import re
 from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from server.services.geospatial.normalizers import float_or_none
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderAuthError,
+    ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
     ProviderUnavailableError,
@@ -18,6 +22,12 @@ from server.services.geospatial.providers.http import fetch_text_url
 from server.services.geospatial.spatial_constraints import geodesic_distance_m
 
 TextFetcher = Callable[[str], Awaitable[str] | str]
+
+FIRMS_API = "https://firms.modaps.eosdis.nasa.gov/api"
+CURRENT_WINDOW = timedelta(hours=24)
+# The map draws at most this many points of one layer.
+MAX_FEATURES = 5000
+_VIIRS_NRT_FEED = re.compile(r"VIIRS_\w+_NRT")
 
 
 ###############################################################################
@@ -38,26 +48,8 @@ class NASAFIRMSProvider(GeospatialProvider):
             raise ProviderAuthError(
                 "NASA_API_KEY is required for NASA FIRMS active fire access."
             )
-        west, south, east, north = request.bbox or (-180.0, -90.0, 180.0, 90.0)
-        features_url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{api_key}/VIIRS_SNPP_NRT/{west},{south},{east},{north}/1"
         if request.params.get("live"):
-            csv_text = await _call_text_fetcher(self.fetcher, features_url)
-            features = _normalize_firms_csv(csv_text)
-            features = _filter_features_to_radius(features, request.params)
-            return ProviderResponse(
-                capability_id=request.capability_id,
-                provider_id=self.provider_id,
-                payload={
-                    "renderingMode": "clustered-points",
-                    "features": features,
-                    "totalResults": len(features),
-                    "legend": {"type": "active-fire", "label": "Active fire detection"},
-                    "freshnessLabel": "NASA FIRMS near-real-time detections",
-                },
-                attribution=["NASA FIRMS"],
-                result_status="valid_empty" if not features else "ok",
-                result_type="features",
-            )
+            return await self._current_fires(request, api_key)
         return ProviderResponse(
             capability_id=request.capability_id,
             provider_id=self.provider_id,
@@ -71,6 +63,97 @@ class NASAFIRMSProvider(GeospatialProvider):
             attribution=["NASA FIRMS"],
             result_type="metadata",
         )
+
+    # -------------------------------------------------------------------------
+    async def _current_fires(
+        self, request: ProviderRequest, api_key: str
+    ) -> ProviderResponse:
+        west, south, east, north = request.bbox or (-180.0, -90.0, 180.0, 90.0)
+        since = datetime.now(UTC) - CURRENT_WINDOW
+        feeds = await self._publishing_feeds(api_key, since.date())
+        # A day range counts calendar days and today has barely begun early in
+        # the UTC day, so two days are read and cut to the last 24 hours.
+        texts = await asyncio.gather(
+            *(
+                _call_text_fetcher(
+                    self.fetcher,
+                    f"{FIRMS_API}/area/csv/{api_key}/{feed}/"
+                    f"{west},{south},{east},{north}/2",
+                )
+                for feed in feeds
+            )
+        )
+        features = [
+            feature
+            for text in texts
+            for feature in _normalize_firms_csv(text)
+            if _detected_since(feature, since)
+        ]
+        features = _filter_features_to_radius(features, request.params)
+        total = len(features)
+        truncated = total > MAX_FEATURES
+        if truncated:
+            features.sort(key=lambda item: -(item["metadata"]["frp"] or 0.0))
+            features = features[:MAX_FEATURES]
+        return ProviderResponse(
+            capability_id=request.capability_id,
+            provider_id=self.provider_id,
+            payload={
+                "renderingMode": "clustered-points",
+                "features": features,
+                "totalResults": total,
+                "returnedResults": len(features),
+                "truncated": truncated,
+                "timeMode": "current",
+                "legend": {"type": "active-fire", "label": "Active fire detection"},
+                "freshnessLabel": "NASA FIRMS near-real-time detections, last 24 hours",
+            },
+            attribution=["NASA FIRMS"],
+            warnings=[
+                f"{total} detections matched; the {MAX_FEATURES} with the highest "
+                "fire radiative power are returned."
+            ]
+            if truncated
+            else [],
+            result_status=(
+                "partial" if truncated else "ok" if features else "valid_empty"
+            ),
+            partial=truncated,
+            result_type="features",
+            coverage={
+                "type": "bbox" if request.bbox else "global",
+                "feeds": feeds,
+                "truncated": truncated,
+                "completeness_note": (
+                    "Each point is one satellite's thermal detection in the last 24 "
+                    "hours; a fire seen by several satellites or passes appears "
+                    "more than once."
+                ),
+            },
+        )
+
+    # -------------------------------------------------------------------------
+    async def _publishing_feeds(self, api_key: str, day: date) -> list[str]:
+        """The near-real-time VIIRS feeds with data on or after ``day``.
+
+        Satellites stop reporting without their feed disappearing: it goes on
+        answering with no rows, which must not be read as "no fires".
+        """
+
+        text = await _call_text_fetcher(
+            self.fetcher, f"{FIRMS_API}/data_availability/csv/{api_key}/ALL"
+        )
+        feeds = [
+            row["data_id"]
+            for row in _read_csv(text, {"data_id", "max_date"})
+            if _VIIRS_NRT_FEED.fullmatch(row["data_id"] or "")
+            and (row["max_date"] or "") >= day.isoformat()
+        ]
+        if not feeds:
+            raise ProviderUnavailableError(
+                "No NASA FIRMS VIIRS satellite is publishing current detections."
+            )
+        return feeds
 
 
 ###############################################################################
@@ -87,11 +170,31 @@ async def _fetch_text_url(url: str) -> str:
 
 
 ###############################################################################
-def _normalize_firms_csv(csv_text: str) -> list[dict[str, Any]]:
+def _read_csv(text: str, required: set[str]) -> list[dict[str, str]]:
+    """Rows of a FIRMS table; an error page or empty body is not an empty table."""
+
     try:
-        rows = list(csv.DictReader(io.StringIO(csv_text)))
+        reader = csv.DictReader(io.StringIO(text))
+        if not required.issubset(reader.fieldnames or []):
+            raise ProviderMalformedPayloadError(
+                "NASA FIRMS did not return the expected CSV table."
+            )
+        return list(reader)
     except csv.Error as exc:
-        raise ProviderUnavailableError("NASA FIRMS returned malformed CSV.") from exc
+        raise ProviderMalformedPayloadError(
+            "NASA FIRMS returned malformed CSV."
+        ) from exc
+
+
+###############################################################################
+def _detected_since(feature: dict[str, Any], since: datetime) -> bool:
+    timestamp = feature["timestamp"]
+    return timestamp is not None and datetime.fromisoformat(timestamp) >= since
+
+
+###############################################################################
+def _normalize_firms_csv(csv_text: str) -> list[dict[str, Any]]:
+    rows = _read_csv(csv_text, {"latitude", "longitude", "acq_date", "acq_time"})
     features: list[dict[str, Any]] = []
     for row in rows:
         latitude = float_or_none(row.get("latitude"))
@@ -124,13 +227,14 @@ def _normalize_firms_csv(csv_text: str) -> list[dict[str, Any]]:
 
 ###############################################################################
 def _firms_timestamp(row: dict[str, str]) -> str | None:
-    date = (row.get("acq_date") or "").strip()
+    day = (row.get("acq_date") or "").strip()
     time = (row.get("acq_time") or "").strip().zfill(4)
-    if not date:
+    timestamp = f"{day}T{time[:2]}:{time[2:]}:00Z"
+    try:
+        datetime.fromisoformat(timestamp)
+    except ValueError:
         return None
-    if len(time) != 4:
-        return date
-    return f"{date}T{time[:2]}:{time[2:]}:00Z"
+    return timestamp
 
 
 ###############################################################################
