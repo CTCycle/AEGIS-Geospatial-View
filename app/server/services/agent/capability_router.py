@@ -709,6 +709,11 @@ class CapabilityRouter:
         )
         if coordinate_target_reason is not None:
             reasons.append(coordinate_target_reason)
+        proposed, join_distance_reason = _separate_join_distance(
+            proposed, user_message=user_message
+        )
+        if join_distance_reason is not None:
+            reasons.append(join_distance_reason)
         proposed, basemap_reason = self._normalize_presentation_query_route(
             proposed, user_message=user_message
         )
@@ -2568,6 +2573,54 @@ def _stated_coordinate_pairs(user_message: str) -> list[str]:
         if parse_coordinate_pair(ref) is not None and ref not in pairs:
             pairs.append(ref)
     return pairs
+
+
+# "within 300 metres of a hospital", up to where the clause names its area.
+_WITHIN_DISTANCE_OF = re.compile(
+    r"\bwithin\s+\d[\d.,]*\s*[a-z]+\s+(?:of|from)\s+"
+    r"(?P<what>.+?)(?=\s+(?:in|near|around|across)\b|[,.;:?!]|$)",
+    re.IGNORECASE,
+)
+
+
+###############################################################################
+def _separate_join_distance(
+    route: CapabilityRoute, *, user_message: str
+) -> tuple[CapabilityRoute, str | None]:
+    """Keep a distance between two datasets out of the search area.
+
+    "Pharmacies in central Bologna within 300 metres of a hospital" searches
+    the whole centre for both; 300 metres around its midpoint finds neither.
+    """
+
+    scope = route.spatial_scope
+    if (
+        scope is None
+        or scope.distance_m is None
+        or "spatial_join" not in route.geometry_operations
+        or not (phrases := _WITHIN_DISTANCE_OF.findall(user_message))
+    ):
+        return route, None
+    places = {
+        word
+        for ref in [*route.target_refs, *scope.target_refs]
+        for word in normalize_target_key(ref).split()
+        if len(word) > 2
+    }
+    if any(
+        places.intersection(normalize_target_key(phrase).split()) for phrase in phrases
+    ):
+        return route, None
+    return (
+        route.model_copy(
+            update={
+                "spatial_scope": scope.model_copy(
+                    update={"kind": "bbox", "relationship": "in", "distance_m": None}
+                )
+            }
+        ),
+        "join_distance_kept_out_of_search_area",
+    )
 
 
 ###############################################################################

@@ -2064,6 +2064,47 @@ def test_router_keeps_text_only_coordinate_lookup_free_of_provider_data(
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("message", "distance"),
+    [
+        (
+            "Which pharmacies in central Bologna are within 300 metres of a hospital?",
+            None,
+        ),
+        ("Pharmacies within 300 m of a hospital in central Bologna", None),
+        (
+            "Pharmacies within 300 m of central Bologna that are inside a flood zone",
+            300,
+        ),
+        ("Pharmacies and hospitals 300 m around central Bologna", 300),
+    ],
+)
+def test_a_distance_between_datasets_is_not_the_search_radius(
+    message: str, distance: float | None
+) -> None:
+    decision = _router().validate_route(
+        _route(
+            presentation="text",
+            target_refs=["central Bologna"],
+            location_mode="target",
+            capability_queries=["pharmacies", "hospitals"],
+            geometry_operations=["buffer", "spatial_join"],
+            spatial_scope={
+                "kind": "radius",
+                "relationship": "within_distance",
+                "target_refs": ["central Bologna"],
+                "distance_m": 300,
+            },
+        ),
+        user_message=message,
+        active_state=_state(),
+    )
+
+    assert decision.route.spatial_scope is not None
+    assert decision.route.spatial_scope.distance_m == distance
+
+
+###############################################################################
 def test_coordinate_inputs_preserve_geodesic_measurement_route() -> None:
     decision = _router().validate_route(
         _route(
