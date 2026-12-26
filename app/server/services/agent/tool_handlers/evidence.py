@@ -569,11 +569,24 @@ class EvidenceToolHandler:
         )
         evidence_ref = str(evidence.evidence_id)
         state.evidence_refs.append(evidence_ref)
+        # A join keeps the records it matched nothing to; say how many did
+        # match and show those first, or the preview reads as "no match". An
+        # order set by a later operation is kept.
+        joined = [item for item in transformed if _properties(item).get("joined_count")]
+        is_join = any("joined_count" in _properties(item) for item in transformed)
+        shown_first = (
+            sorted(
+                transformed, key=lambda item: not _properties(item).get("joined_count")
+            )
+            if is_join and request.operations[-1].op == "spatial_join"
+            else transformed
+        )
         return ToolResult(
             call_id="handler-call",
             tool_name="transform_evidence",
             status=status,
-            summary=f"Created derived evidence with {len(transformed)} records.",
+            summary=f"Created derived evidence with {len(transformed)} records"
+            + (f", {len(joined)} of them matched by the join." if is_join else "."),
             data={
                 "record_count": len(transformed),
                 "parent_refs": refs,
@@ -583,7 +596,8 @@ class EvidenceToolHandler:
                     else {}
                 ),
                 "truncated_from": truncated_from,
-                "preview": [_preview(item) for item in transformed[:5]],
+                "preview": [_preview(item) for item in shown_first[:5]],
+                **({"joined_record_count": len(joined)} if is_join else {}),
                 "located_record_count": len(shapes),
                 "unlocated_record_count": unlocated,
                 "place_labelled_count": labelled,

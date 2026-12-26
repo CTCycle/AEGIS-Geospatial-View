@@ -1825,6 +1825,36 @@ async def test_spatial_join_persists_traceable_polygon_evidence() -> None:
         "bbox"
     ] == [0, 0, 1, 1]
 
+    # Matches lead the preview, and the summary counts them.
+    far = {"latitude": 9.0, "longitude": 9.0, "magnitude": 5}
+    sites = repo.create(
+        kind="vector",
+        media_type="application/json",
+        status="available",
+        payload={"features": [far] * 6 + [{"latitude": 0.5, "longitude": 0.5}]},
+        summary={},
+        provenance={"provider_id": "overpass"},
+    )
+    value.evidence_refs = [sites.evidence_id, quakes.evidence_id]
+    near = await EvidenceToolHandler(repository=repo).transform(
+        TransformEvidenceInput(
+            evidence_refs=value.evidence_refs,
+            operations=[
+                {
+                    **join,
+                    "target_ref": sites.evidence_id,
+                    "predicate": "within_distance",
+                    "distance_km": 1,
+                }
+            ],
+        ),
+        value,
+    )
+    assert near.data["record_count"] == 7 and near.data["joined_record_count"] == 1
+    assert near.data["preview"][0]["joined_count"] == 1
+    assert "1 of them matched" in near.summary
+    value.evidence_refs = [regions.evidence_id, quakes.evidence_id]
+
     same = {**join, "join_ref": regions.evidence_id}
     rejected = await EvidenceToolHandler(repository=repo).transform(
         TransformEvidenceInput(evidence_refs=value.evidence_refs, operations=[same]),
