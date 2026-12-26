@@ -532,6 +532,7 @@ const addGeoJsonOverlayLayer = (
   map.addSource(sourceId, {
     type: 'geojson',
     data: (overlay.data || overlay.url!) as unknown as GeoJSON,
+    generateId: true,
     ...(renderingMode === 'clustered-points' && !overlay.value_encoding
       ? { cluster: true, clusterMaxZoom: 14, clusterRadius: 50 }
       : {}),
@@ -984,19 +985,20 @@ export const allTargetsInView = (
 /**
  * Records a rendered-feature query shows. A cluster stands for its
  * `point_count` records and is counted once, although its circle and its
- * count label both return it.
+ * count label both return it. A record crossing a tile border is returned once
+ * per tile and layer, and is also counted once.
  */
 export const renderedRecordCount = (features: unknown[]): number => {
   const clusters = new globalThis.Map<unknown, number>();
-  let points = 0;
+  const records = new Set<unknown>();
   for (const feature of features) {
     const properties = (feature as { properties?: Record<string, unknown> } | null)?.properties ?? {};
     const pointCount = properties['point_count'];
     if (properties['cluster'] === true && typeof pointCount === 'number') {
       clusters.set(properties['cluster_id'] ?? clusters.size, pointCount);
     } else {
-      points += 1;
+      records.add((feature as { id?: unknown } | null)?.id ?? feature);
     }
   }
-  return points + [...clusters.values()].reduce((sum, count) => sum + count, 0);
+  return records.size + [...clusters.values()].reduce((sum, count) => sum + count, 0);
 };

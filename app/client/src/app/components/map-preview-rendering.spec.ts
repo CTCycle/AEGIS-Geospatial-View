@@ -635,4 +635,12 @@ describe('map framing', () => {
       { properties: { magnitude: 5.1 } },
     ])).toBe(5);
   });
+
+  it('counts a record split across tiles once', () => {
+    expect(renderedRecordCount([
+      { id: 0, properties: { building: 'residential' } },
+      { id: 0, properties: { building: 'residential' } },
+      { id: 1, properties: { building: 'residential' } },
+    ])).toBe(2);
+  });
 });
