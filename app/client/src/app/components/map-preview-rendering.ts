@@ -649,6 +649,8 @@ const addGeoJsonOverlayLayer = (
       filter: ['has', 'point_count'],
       layout: {
         'text-field': ['get', 'point_count_abbreviated'],
+        // The default font stack is missing from the vector basemap's glyph server.
+        'text-font': ['Noto Sans Regular'],
         'text-size': 12,
       },
       paint: {
