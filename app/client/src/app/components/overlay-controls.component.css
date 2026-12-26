@@ -103,6 +103,11 @@
     width: 100%;
 }
 
+.overlay-control-row input[type="checkbox"] {
+    flex: none;
+    width: auto;
+}
+
 .overlay-render-note {
     grid-column: 1 / -1;
     margin: 0;

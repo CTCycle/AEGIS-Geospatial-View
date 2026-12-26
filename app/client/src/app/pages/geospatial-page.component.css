@@ -558,11 +558,14 @@
     left: 50%;
     max-width: min(40%, 28rem);
     transform: translateX(-50%);
-    padding: 0.3rem 0.7rem;
+    /* Vertical space comes from the border: clamped text still paints in padding. */
+    padding: 0 0.7rem;
     overflow: hidden;
-    border: 1px solid #344953;
+    border: solid transparent;
+    border-width: 0.3rem 0;
     border-radius: 0.9rem;
     background: rgb(16 28 35 / 88%);
+    box-shadow: 0 0 0 1px #344953;
     color: #c5dbe6;
     font-size: 0.72rem;
     font-weight: 700;
