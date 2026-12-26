@@ -1247,10 +1247,9 @@ candidate.on('load', () => {
         queryRenderedFeatures?: (geometry?: unknown, options?: unknown) => unknown;
       }).queryRenderedFeatures === 'function' && isGeoJsonOverlay(overlay)) {
         try {
-          // A clustered overlay may omit its optional label layer when the
-          // active style has no glyphs.  Passing that absent layer id to
-          // MapLibre makes queryRenderedFeatures throw and incorrectly turns
-          // a visibly rendered cluster/point layer into a render-ack failure.
+          // Passing an absent layer id to MapLibre makes queryRenderedFeatures
+          // throw and incorrectly turns a visibly rendered layer into a
+          // render-ack failure.
           const queryLayerIds = layerIds.filter((id) => (
             Boolean(layerOf(id))
           ));

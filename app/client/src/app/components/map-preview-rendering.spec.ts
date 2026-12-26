@@ -539,7 +539,7 @@ describe('map-preview-rendering', () => {
     expect(easeTo).toHaveBeenCalledOnceWith({ center: [12.5, 41.9], zoom: 7 });
   });
 
-  it('keeps clustered points renderable when the style has no glyphs', () => {
+  it('labels clusters with their count when the style has no glyphs', () => {
     const layers: Array<Record<string, unknown>> = [];
     const map = {
       addSource: () => undefined,
@@ -562,6 +562,7 @@ describe('map-preview-rendering', () => {
       .toBe('loaded');
     expect(layers.map((layer) => layer.id)).toEqual([
       'overlay-layer-clustered-no-glyphs-clusters',
+      'overlay-layer-clustered-no-glyphs-cluster-count',
       'overlay-layer-clustered-no-glyphs-points',
     ]);
   });
