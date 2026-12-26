@@ -992,6 +992,16 @@ def _geometry_operation(
         if _properties(item).get("source_ref") == operation[second_field]
     ]
     if op == "spatial_join":
+        if operation.get("predicate") == "within_distance" and any(
+            _properties(item).get("buffer_km") == operation.get("distance_km")
+            for item in (*first, *second)
+        ):
+            # Buffering and then joining by the same distance searches twice as far.
+            raise geometry_ops.GeometryOperationError(
+                f"An input is already buffered by {operation['distance_km']} km, so "
+                "within_distance would count that distance twice. Join the zones with "
+                "predicate intersects, or drop the buffer and keep within_distance."
+            )
         return geometry_ops.spatial_join(
             first,
             second,

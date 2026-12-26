@@ -5141,6 +5141,37 @@ async def test_within_distance_join_completes_a_planned_buffer_and_join(
 
 
 ###############################################################################
+@pytest.mark.asyncio
+async def test_a_distance_already_buffered_is_not_applied_twice() -> None:
+    # Live 2026-12-26: hospitals buffered by 400 m and then joined within 400 m
+    # matched pharmacies up to 800 m away, 24 of them instead of 8.
+    value, repo, regions, quakes = _geometry_fixture(["buffer", "spatial_join"])
+
+    async def join(**predicate):
+        return await EvidenceToolHandler(repository=repo).transform(
+            TransformEvidenceInput(
+                evidence_refs=[regions, quakes],
+                operations=[
+                    {"op": "buffer", "ref": quakes, "distance_km": 5},
+                    {
+                        "op": "spatial_join",
+                        "target_ref": regions,
+                        "join_ref": quakes,
+                        **predicate,
+                    },
+                ],
+            ),
+            value,
+        )
+
+    doubled = await join(predicate="within_distance", distance_km=5)
+    assert doubled.status == "failed" and doubled.error is not None
+    assert doubled.error.recovery == "correct_arguments"
+    assert "intersects" in doubled.error.message
+    assert (await join(predicate="intersects")).status == "success"
+
+
+###############################################################################
 def test_transform_needs_an_input_and_one_buffer_source() -> None:
     from pydantic import ValidationError
 
