@@ -445,6 +445,45 @@ def test_overpass_broken_instance_answers_fail_over_to_the_mirror(
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("arguments", "returned", "truncated"),
+    [
+        # A named category is wanted in full, not cut to the browsing default.
+        ({"categories": ["pharmacy"]}, 40, False),
+        # More came back than was asked to be fetched: nearer ones may be missing.
+        ({"categories": ["pharmacy"], "limit": 5}, 5, True),
+        ({}, 30, True),
+    ],
+)
+def test_overpass_never_drops_records_silently(
+    monkeypatch, arguments, returned, truncated
+) -> None:
+    import json
+
+    elements = [
+        {
+            "type": "node",
+            "id": index,
+            "lat": 47.0 + index / 100000,
+            "lon": 8.0,
+            "tags": {"amenity": "pharmacy", "name": f"P{index}"},
+        }
+        for index in range(1, 41)
+    ]
+    service, _ = _overpass_service(
+        monkeypatch,
+        {"https://main.test/api": json.dumps({"elements": elements}).encode()},
+    )
+
+    result = run_async_in_thread(
+        service.get_nearby_poi(latitude=47.0, longitude=8.0, radius_m=1000, **arguments)
+    )
+
+    assert result["returned_results"] == returned
+    assert result["truncated"] is truncated
+
+
+###############################################################################
 def test_overpass_buildings_include_relations_and_flag_the_limit(monkeypatch) -> None:
     def square(x: float, size: float) -> list[dict[str, float]]:
         return [

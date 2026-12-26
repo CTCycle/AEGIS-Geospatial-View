@@ -413,6 +413,41 @@ def test_overpass_provider_maps_nested_specific_category_to_service_filter() -> 
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("params", "categories", "applied"),
+    [
+        (
+            {"filters": {"poi_categories": ["pharmacy"]}},
+            ["pharmacy"],
+            ["poi_categories"],
+        ),
+        ({"filters": {"categories": ["pharmacy"]}}, ["pharmacy"], ["categories"]),
+        ({"categories": ["pharmacy", "hospital"]}, ["pharmacy", "hospital"], []),
+        ({"query": "pharmacies"}, ["pharmacies"], []),
+        ({"query": "somewhere quiet"}, None, []),
+    ],
+)
+def test_overpass_provider_reads_every_offered_category_name(
+    params, categories, applied
+) -> None:
+    # Live 2026-12-26: ``filters.poi_categories`` went unread, so a pharmacy
+    # search returned restaurants and cafes.
+    service = _OverpassService()
+    response = run_async_in_thread(
+        OverpassProvider(service=service).fetch(  # type: ignore[arg-type]
+            ProviderRequest(
+                capability_id="overpass_poi_amenities",
+                bbox=(12.0, 41.0, 13.0, 42.0),
+                params=params,
+            )
+        )
+    )
+
+    assert service.calls[0]["categories"] == categories
+    assert response.applied_filters == applied
+
+
+###############################################################################
 def test_overpass_provider_propagates_rate_limits_and_timeouts() -> None:
 
     ###############################################################################

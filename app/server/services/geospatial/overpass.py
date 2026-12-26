@@ -227,7 +227,12 @@ class OverpassService:
         resolved_radius_m = min(
             max(radius_m or self.default_radius_m, 100.0), self.MAX_RADIUS_M
         )
-        resolved_limit = min(self.MAX_LIMIT, max(1, limit or self.default_limit))
+        # A caller naming what it wants expects all of it; the small default is
+        # for browsing unspecified amenities.
+        default_limit = (
+            self.MAX_LIMIT if amenity_tags or categories else self.default_limit
+        )
+        resolved_limit = min(self.MAX_LIMIT, max(1, limit or default_limit))
         tags = [
             tag.strip()
             for tag in (amenity_tags or list(self.DEFAULT_AMENITIES))
@@ -326,9 +331,11 @@ class OverpassService:
         points.sort(key=lambda item: float(item.get("distance_m") or 0.0))
         trimmed = points[:resolved_limit]
         fetched_at = datetime.now(UTC).isoformat()
-        # Only a server-side cut can hide nearer results; trimming the sorted
-        # list to the requested limit is the intended answer.
-        truncated = len(elements) >= fetch_limit
+        # A server-side cut can hide nearer results. Trimming the sorted list to
+        # a requested limit is the intended answer; to a default it is a cap.
+        truncated = len(elements) >= fetch_limit or (
+            limit is None and len(points) > resolved_limit
+        )
         return {
             "provider": "overpass",
             "kind": "poi_amenities",
@@ -376,6 +383,13 @@ class OverpassService:
         if separator:
             return ((key.strip(), value.strip()),)
         return (("amenity", normalized),) if normalized else ()
+
+    # -------------------------------------------------------------------------
+    @classmethod
+    def names_category(cls, text: object) -> bool:
+        """Whether free text is one of the supported category names."""
+
+        return cls._normalize_category(text) in cls.CATEGORY_SELECTORS
 
     # -------------------------------------------------------------------------
     @staticmethod

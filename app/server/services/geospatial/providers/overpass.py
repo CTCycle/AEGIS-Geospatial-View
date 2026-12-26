@@ -101,22 +101,11 @@ class OverpassProvider(GeospatialProvider):
             )
         tags = request.params.get("amenity_tags")
         amenity_tags = [str(tag) for tag in tags] if is_json_array(tags) else None
-        categories_value = request.params.get("poi_categories")
-        categories = (
-            [str(item) for item in categories_value]
-            if is_json_array(categories_value)
-            else None
-        )
-        if amenity_tags is None:
-            filters = json_object(request.params.get("filters"))
-            category = (
-                str(request.params.get("category") or filters.get("category") or "")
-                .strip()
-                .lower()
-            )
-            amenity_tags = AMENITY_GROUPS.get(category)
-            if category and amenity_tags is None and categories is None:
-                categories = [category]
+        categories, applied_filters = _requested_categories(request.params)
+        if amenity_tags is None and categories is not None and len(categories) == 1:
+            amenity_tags = AMENITY_GROUPS.get(categories[0].lower())
+            if amenity_tags is not None:
+                categories = None
         try:
             payload = await self.service.get_nearby_poi(
                 latitude=latitude,
@@ -169,11 +158,7 @@ class OverpassProvider(GeospatialProvider):
                 "radiusM": radius_m,
                 "resolvedAt": payload.get("resolved_at"),
             },
-            applied_filters=(
-                ["category"]
-                if "category" in json_object(request.params.get("filters"))
-                else []
-            ),
+            applied_filters=applied_filters,
             attribution=[
                 str(payload.get("attribution") or "© OpenStreetMap contributors (ODbL)")
             ],
@@ -199,6 +184,28 @@ class OverpassProvider(GeospatialProvider):
             ),
             partial=bool(payload.get("truncated")),
         )
+
+
+###############################################################################
+def _requested_categories(
+    params: dict[str, Any],
+) -> tuple[list[str] | None, list[str]]:
+    """The categories asked for, and the ``filters`` keys that named them.
+
+    The argument schema offers several names, and callers also put them under
+    ``filters``; an unread one would return every kind of place as if asked.
+    """
+
+    filters = json_object(params.get("filters"))
+    for source in (params, filters):
+        for key in ("poi_categories", "categories", "category"):
+            value = source.get(key)
+            items = value if is_json_array(value) else [value]
+            names = [str(item).strip() for item in items if str(item or "").strip()]
+            if names:
+                return names, [key] if source is filters else []
+    query = str(params.get("query") or "").strip()
+    return ([query] if OverpassService.names_category(query) else None), []
 
 
 ###############################################################################
