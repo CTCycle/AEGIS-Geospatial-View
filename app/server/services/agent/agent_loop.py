@@ -142,6 +142,7 @@ _OUTPUT_LIMIT_DISCLOSURE = (
 _DERIVATION_TOOLS = frozenset(
     {"inspect_evidence", "transform_evidence", "measure_geospatial"}
 )
+_PROTOCOL_CALL_NAME = re.compile(r"""invoke\s+name\s*=\s*["']([\w.-]+)["']""")
 
 
 ###############################################################################
@@ -682,6 +683,7 @@ class AgentLoop:
             stop is None
             and route.task_mode == "execute"
             and state.prepared_map_session is None
+            and not state.completion_reopened
             and (
                 # A completed empty query is the answer: nothing to map, rank
                 # or compare, so say so instead of presenting empty data.
@@ -695,6 +697,10 @@ class AgentLoop:
             final_text = await self._finalize_completed_request(
                 request, provider, messages
             )
+            if state.completion_reopened:
+                # The evidence is in, but the model still needs a tool to read it.
+                await self._record_iteration(request, "continue")
+                return None
             return await self._finish(request, final_text, "goal_satisfied")
         if stop is not None:
             if await self._continue_after_no_progress(request, messages, stop):
@@ -1257,6 +1263,7 @@ class AgentLoop:
         )
         candidate = ""
         outcome = "empty"
+        wanted_tools: set[str] = set()
         try:
             for attempt in range(2):
                 result = await self.model_client.step(
@@ -1272,6 +1279,11 @@ class AgentLoop:
                     if result.tool_calls
                     else sanitize_finalization_candidate(result.content)
                 )
+                wanted_tools = {call.name for call in result.tool_calls}
+                if protocol_text_suppressed:
+                    wanted_tools = set(
+                        _PROTOCOL_CALL_NAME.findall(result.content or "")
+                    )
                 outcome = (
                     "tool_calls_suppressed"
                     if result.tool_calls
@@ -1331,6 +1343,18 @@ class AgentLoop:
                 kind="finalization_completed",
                 outcome=outcome,
             )
+        if (
+            reason == "goal_satisfied"
+            and not candidate
+            # Asking to fetch again is redundant once the data obligation is met.
+            and wanted_tools
+            and wanted_tools <= _DERIVATION_TOOLS
+            and state.current_iteration < state.max_iterations
+            and state.model_calls
+            < (request.budget.max_model_calls or request.max_model_calls)
+        ):
+            state.completion_reopened = True
+            state.finalization_attempted = False
         return candidate
 
     # -------------------------------------------------------------------------

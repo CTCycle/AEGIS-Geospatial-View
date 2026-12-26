@@ -1567,6 +1567,12 @@ def test_coverage_rejection_stops_only_without_an_in_coverage_alternative() -> N
     )
     assert state.clarification_options == ["A", "B"]
 
+    # Data already retrieved is never given up for a question about a source.
+    state.tool_results.append(
+        described.model_copy(update={"tool_name": "execute_geospatial_capability"})
+    )
+    assert _stop([rejected]) is None
+
 
 ###############################################################################
 def test_a_date_without_imagery_names_the_layer_and_the_source_it_replaced() -> None:
@@ -4384,3 +4390,45 @@ def test_provider_failure_sentence_names_the_source_without_diagnostics() -> Non
     assert sentence == (
         "The Overpass POI Amenities source is temporarily unavailable after 3 attempts"
     )
+
+
+###############################################################################
+@pytest.mark.asyncio
+async def test_a_closing_call_that_asks_for_a_tool_reopens_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "server.services.agent.agent_loop.data_verified_empty", lambda state: True
+    )
+    wanted = LLMResult(
+        content='<|DSML| calls>\n<|DSML| invoke name="inspect_evidence">'
+    )
+
+    def call(call_id: str) -> LLMResult:
+        return LLMResult(
+            content="",
+            tool_calls=[LLMToolCall(id=call_id, name="test_tool", arguments={})],
+        )
+
+    provider = FakeProvider(
+        [
+            _text_route_call(),
+            call("fetch"),
+            wanted,
+            wanted,
+            call("read"),
+            LLMResult(content="Two floods and one earthquake."),
+        ]
+    )
+    outcome = await _loop(provider).run(
+        AgentLoopRequest(
+            provider="fake",
+            model="fake-model",
+            state=_state(),
+            budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
+        )
+    )
+
+    assert outcome.stopped_reason == "goal_satisfied"
+    assert outcome.final_text == "Two floods and one earthquake."
+    assert len(provider.requests) == 6

@@ -1157,6 +1157,9 @@ class AgentRunState(BaseModel):
     current_iteration: int = Field(default=0, ge=0)
     max_iterations: int = Field(default=40, ge=1, le=1000)
     finalization_attempted: bool = False
+    # The closing call asked for a tool instead of answering: the model decides
+    # from then on when it has read enough of the evidence.
+    completion_reopened: bool = False
     # A text answer held back only because the completion contract was open;
     # reused if evidence derivation alone then closes the contract.
     deferred_answer: str | None = None

@@ -79,9 +79,17 @@ def evaluate_stop(
         }
         for result in results
     )
-    # A coverage rejection asks the user only when nothing else in the
-    # batch succeeded; otherwise an in-coverage alternative is in hand.
-    alternative_succeeded = any(result.status != "failed" for result in results)
+    # A coverage rejection asks the user only when nothing else in the batch
+    # succeeded and the run holds no data yet; otherwise an in-coverage
+    # alternative is in hand.
+    data_in_hand = any(
+        result.tool_name == "execute_geospatial_capability"
+        and result.status in {"success", "partial"}
+        for result in state.tool_results
+    )
+    alternative_succeeded = data_in_hand or any(
+        result.status != "failed" for result in results
+    )
     # An unresolvable extra place (a model lookup of "Italian regions"
     # beside "Italy") asks nothing once every route target is resolved:
     # the request is answerable without it.
@@ -160,11 +168,7 @@ def evaluate_stop(
             and not state.capability_ids
             and state.discovery_attempts >= max_discovery_attempts
             # Data another source did return is still mapped and answered.
-            and not any(
-                result.tool_name == "execute_geospatial_capability"
-                and result.status in {"success", "partial"}
-                for result in state.tool_results
-            )
+            and not data_in_hand
             and not (
                 state.goal is not None
                 and state.goal.operation == "discover_available_map_data"
@@ -201,7 +205,13 @@ def evaluate_stop(
                 "The agent stopped after repeated tool failures."
                 + empty_result_note(state),
             )
-        if actionable_recovery:
+        if actionable_recovery or (
+            data_in_hand
+            and all(
+                result.error is not None and result.error.code == "policy_rejection"
+                for result in results
+            )
+        ):
             return None
         return "failed", "The requested tool could not complete successfully."
     return None
