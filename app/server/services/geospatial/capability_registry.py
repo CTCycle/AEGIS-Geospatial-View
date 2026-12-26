@@ -208,6 +208,8 @@ _ROUTING_QUERY_PHRASES: tuple[tuple[str, set[str]], ...] = (
     ("pvgis solar potential", {"pvgis", "solar"}),
     ("solar irradiance estimate", {"solar"}),
     ("photovoltaic potential", {"solar"}),
+    ("solar power", {"solar"}),
+    ("solar electricity", {"solar"}),
     ("european space agency", {"esa"}),
     ("world cover", {"worldcover"}),
     ("public transportation", {"transit"}),
@@ -1582,7 +1584,9 @@ def _covers_most_of_query(capability: dict[str, Any], queries: Sequence[str]) ->
     """Match an entry that covers more than half of a query's subject words.
 
     One extra word must not hide a source, while a single shared word ("house
-    prices" and residential buildings) is not enough to offer one.
+    prices" and residential buildings) is not enough to offer one.  Half is
+    enough when the shared words include the last one, which names the subject
+    ("road noise" is noise), and the entry declares it.
     """
 
     searchable = _routing_searchable_text(capability) | _searchable_text(capability)
@@ -1600,6 +1604,12 @@ def _covers_most_of_query(capability: dict[str, Any], queries: Sequence[str]) ->
             for word in words
         )
         if matched * 2 > len(words):
+            return True
+        if (
+            words
+            and matched * 2 == len(words)
+            and _raw_query_tokens([words[-1]]).intersection(_entry_tags(capability))
+        ):
             return True
     return False
 
