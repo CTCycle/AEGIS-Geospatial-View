@@ -108,7 +108,6 @@ class OvertureProvider(GeospatialProvider):
             payload={
                 "renderingMode": "clustered-points",
                 "source": "Overture Maps Places",
-                "indexPath": str(source),
                 "features": [item.model_dump(mode="json") for item in deduplicated],
                 "totalResults": len(deduplicated),
                 "augmentation": "overpass"
@@ -117,11 +116,15 @@ class OvertureProvider(GeospatialProvider):
             },
             attribution=[
                 "Overture Maps Foundation",
-                "© OpenStreetMap contributors (ODbL)"
-                if _is_true(request.params.get("augment_overpass"))
-                else "",
+                *(
+                    ["© OpenStreetMap contributors (ODbL)"]
+                    if _is_true(request.params.get("augment_overpass"))
+                    else []
+                ),
             ],
-            warnings=[item for item in warnings if item],
+            warnings=warnings,
+            result_status="ok" if deduplicated else "valid_empty",
+            result_type="features",
         )
 
     # -------------------------------------------------------------------------

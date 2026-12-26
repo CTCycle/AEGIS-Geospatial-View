@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from server.common.typing import is_json_object, json_array, json_object
+from server.common.typing import is_json_array, is_json_object, json_array, json_object
 
 import asyncio
 import json
@@ -635,7 +635,7 @@ class OverpassService:
                     "Overpass response was not valid JSON."
                 )
                 continue
-            if not is_json_object(data):
+            if not is_json_object(data) or not is_json_array(data.get("elements")):
                 last_error = OverpassRequestError(
                     "Overpass response payload is malformed."
                 )

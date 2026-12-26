@@ -1087,6 +1087,67 @@ def test_windy_webcams_embeds_only_when_explicitly_allowed() -> None:
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("provider", "capability_id", "field"),
+    [
+        (TomTomProvider, "tomtom_traffic_incidents", "incidents"),
+        (WindyWebcamsProvider, "windy_webcams", "webcams"),
+    ],
+)
+def test_an_empty_list_is_an_empty_result_but_a_missing_one_is_a_fault(
+    provider, capability_id: str, field: str
+) -> None:
+    def fetch(answer: object):  # noqa: ANN202
+        async def fetcher(url: str, headers: dict[str, str] | None = None):
+            return answer
+
+        return run_async_in_thread(
+            provider(api_key="test", fetcher=fetcher).fetch(
+                ProviderRequest(
+                    capability_id=capability_id,
+                    bbox=(12.0, 41.0, 13.0, 42.0),
+                    params={"live": True},
+                )
+            )
+        )
+
+    assert fetch({field: []}).result_status == "valid_empty"
+    with pytest.raises(ProviderMalformedPayloadError):
+        fetch({"error": "internal"})
+
+
+###############################################################################
+def test_windy_webcams_never_answers_for_another_area_after_a_failure() -> None:
+    down = False
+
+    async def fetcher(url: str, headers: dict[str, str] | None = None):
+        if down:
+            raise ProviderUnavailableError("network down")
+        return {
+            "total": 80,
+            "webcams": [{"id": "a", "latitude": 45.1, "longitude": 7.2}],
+        }
+
+    provider = WindyWebcamsProvider(api_key="test", fetcher=fetcher)
+
+    def fetch(bbox: tuple[float, float, float, float]):  # noqa: ANN202
+        return run_async_in_thread(
+            provider.fetch(
+                ProviderRequest(
+                    capability_id="windy_webcams", bbox=bbox, params={"live": True}
+                )
+            )
+        )
+
+    turin = (7.0, 45.0, 7.5, 45.5)
+    assert fetch(turin).partial is True
+    down = True
+    assert fetch(turin).stale is True
+    with pytest.raises(ProviderUnavailableError):
+        fetch((12.0, 41.0, 13.0, 42.0))
+
+
+###############################################################################
 def test_windy_webcams_returns_stale_cache_after_live_failure() -> None:
     async def first_fetcher(url: str, headers: dict[str, str] | None = None):
         return {
@@ -1844,6 +1905,15 @@ def test_local_open_data_requires_configured_source_id_and_preserves_geojson_mod
     )
     assert response.payload["renderingMode"] == "geojson"
     assert response.payload["sourceId"] == "local_parcels"
+
+    async def broken_fetcher(url: str, headers=None):  # noqa: ANN001
+        return {"error": "internal"}
+
+    provider.fetcher = broken_fetcher
+    with pytest.raises(ProviderMalformedPayloadError):
+        run_async_in_thread(
+            provider.fetch(ProviderRequest(capability_id="local_parcels"))
+        )
 
 
 ###############################################################################

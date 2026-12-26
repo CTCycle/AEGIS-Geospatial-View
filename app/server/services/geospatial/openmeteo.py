@@ -512,12 +512,11 @@ class OpenMeteoService:
         )
         fetched_at = datetime.now(UTC).isoformat()
         raw_elevations = payload.get("elevation")
-        if raw_elevations is not None and not isinstance(raw_elevations, list):
+        if not is_json_array(raw_elevations) or not raw_elevations:
             raise OpenMeteoRequestError(
-                "Open-Meteo elevation response field must be an array."
+                "Open-Meteo elevation response must contain an elevation array."
             )
-        elevations = json_array(raw_elevations)
-        raw_elevation = elevations[0] if elevations else None
+        raw_elevation = raw_elevations[0]
         if raw_elevation is None:
             elevation = None
         elif (

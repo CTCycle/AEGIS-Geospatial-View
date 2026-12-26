@@ -127,6 +127,10 @@ class GTFSRealtimeProvider(GeospatialProvider):
             raise ProviderMalformedPayloadError(
                 "The feed is not a valid GTFS Realtime protobuf message."
             ) from exc
+        if not feed.HasField("header"):
+            raise ProviderMalformedPayloadError(
+                "The feed is missing the required GTFS Realtime header."
+            )
         entities: list[dict[str, Any]] = []
         for entity in feed.entity:
             entities.append(

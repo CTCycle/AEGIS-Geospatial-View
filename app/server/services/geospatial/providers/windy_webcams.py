@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from server.services.geospatial.cache import GeospatialCache
 from server.services.geospatial.normalizers import (
     NormalizationError,
     normalize_camera_feature,
@@ -13,6 +14,7 @@ from server.services.geospatial.normalizers import (
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderAuthError,
+    ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
 )
@@ -24,6 +26,8 @@ from server.services.geospatial.providers.http import (
 
 WINDY_WEBCAMS_ENDPOINT = "https://api.windy.com/webcams/api/v3/webcams"
 STALE_CAMERA_AFTER = timedelta(hours=24)
+# How long an earlier answer may stand in for a failed request.
+STALE_ANSWER_SECONDS = 3600
 
 
 ###############################################################################
@@ -36,7 +40,7 @@ class WindyWebcamsProvider(GeospatialProvider):
     ) -> None:
         self.api_key = (api_key or "").strip()
         self.fetcher = fetcher or fetch_json_url
-        self._last_response: ProviderResponse | None = None
+        self._answers = GeospatialCache(max_entries=32)
 
     # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
@@ -44,32 +48,48 @@ class WindyWebcamsProvider(GeospatialProvider):
             raise ProviderAuthError("Windy Webcams API key is required.")
         raw_cameras = request.params.get("mock_cameras")
         if is_json_array(raw_cameras):
-            response = self._response_from_cameras(request, raw_cameras)
-            self._last_response = response
-            return response
+            return self._response_from_cameras(request, raw_cameras)
         if not request.params.get("live"):
             # A descriptor is not camera metadata; caching it would let a
             # later live failure pose as a stale, empty camera result.
-            return self._response_from_cameras(request, [])
+            return replace(
+                self._response_from_cameras(request, []),
+                result_status="ok",
+                result_type="metadata",
+            )
+        # The URL carries the area and category, so an outage can only be
+        # covered by an earlier answer to the same question.
+        url = _build_windy_webcams_url(request)
         try:
             payload = await call_json_fetcher(
-                self.fetcher,
-                _build_windy_webcams_url(request),
-                {"x-windy-api-key": self.api_key},
+                self.fetcher, url, {"x-windy-api-key": self.api_key}
             )
+            cameras = _extract_windy_cameras(payload)
         except Exception:
-            if self._last_response is not None:
+            earlier = self._answers.get(url).value
+            if isinstance(earlier, ProviderResponse):
                 return replace(
-                    self._last_response,
+                    earlier,
                     stale=True,
                     warnings=[
-                        *self._last_response.warnings,
+                        *earlier.warnings,
                         "Windy Webcams request failed; returning stale cached camera metadata.",
                     ],
                 )
             raise
-        response = self._response_from_cameras(request, _extract_windy_cameras(payload))
-        self._last_response = response
+        response = self._response_from_cameras(request, cameras)
+        total = json_object(payload).get("total")
+        if isinstance(total, int) and total > len(cameras):
+            response = replace(
+                response,
+                partial=True,
+                result_status="partial",
+                warnings=[
+                    f"Windy lists {total} webcams here; the first {len(cameras)} are "
+                    "returned."
+                ],
+            )
+        self._answers.set(url, response, ttl_seconds=STALE_ANSWER_SECONDS)
         return response
 
     # -------------------------------------------------------------------------
@@ -101,6 +121,8 @@ class WindyWebcamsProvider(GeospatialProvider):
                 "embeddingPolicy": "official-link-only-unless-explicitly-allowed",
             },
             attribution=["Windy Webcams"],
+            result_status="ok" if features else "valid_empty",
+            result_type="features",
         )
 
 
@@ -119,13 +141,11 @@ def _build_windy_webcams_url(request: ProviderRequest) -> str:
 
 ###############################################################################
 def _extract_windy_cameras(payload: object) -> list[dict[str, object]]:
-    if not is_json_object(payload):
-        return []
-    raw_items = payload.get("webcams")
+    raw_items = json_object(payload).get("webcams")
     if not is_json_array(raw_items):
-        raw_items = payload.get("items")
-    if not is_json_array(raw_items):
-        return []
+        raise ProviderMalformedPayloadError(
+            "Windy Webcams did not return a list of webcams."
+        )
     return [_normalize_windy_camera(item) for item in raw_items if is_json_object(item)]
 
 

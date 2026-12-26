@@ -64,7 +64,7 @@ class LocalOpenDataProvider:
             ]
             if payload.get("skippedWithoutCoordinates")
             else [],
-            result_type="features" if features else "metadata",
+            result_type="features",
             result_status="valid_empty" if features == [] else "ok",
         )
 
@@ -132,7 +132,9 @@ class LocalOpenDataProvider:
                 "sourceId": source_id,
                 "skippedWithoutCoordinates": len(records) - len(features),
             }
-        return payload | {"sourceId": source_id}
+        raise ProviderMalformedPayloadError(
+            "Local open-data source holds neither a FeatureCollection nor cameras."
+        )
 
     # -------------------------------------------------------------------------
     def _camera_feature(self, item: dict[str, Any]) -> dict[str, Any] | None:

@@ -415,6 +415,7 @@ def _overpass_service(monkeypatch, replies: dict[str, bytes]):
     [
         b"<html><body>Error: runtime error: open64 ...</body></html>",
         b'{"elements": [], "remark": "runtime error: Query timed out"}',
+        b'{"error": "internal"}',
     ],
 )
 def test_overpass_broken_instance_answers_fail_over_to_the_mirror(

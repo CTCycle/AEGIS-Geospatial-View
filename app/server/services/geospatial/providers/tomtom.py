@@ -10,6 +10,7 @@ from shapely.geometry import box, shape
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderAuthError,
+    ProviderMalformedPayloadError,
     ProviderRequest,
     ProviderResponse,
 )
@@ -49,6 +50,7 @@ class TomTomProvider(GeospatialProvider):
                     "totalResults": len(features),
                     "credentialPolicy": "server-side-only",
                 },
+                result_status="ok" if features else "valid_empty",
                 result_type="features",
                 attribution=["TomTom"],
             )
@@ -101,11 +103,11 @@ def _normalize_incidents(
     *,
     bbox: tuple[float, float, float, float] | None = None,
 ) -> list[dict[str, object]]:
-    if not is_json_object(payload):
-        return []
-    raw_incidents = payload.get("incidents")
+    raw_incidents = json_object(payload).get("incidents")
     if not is_json_array(raw_incidents):
-        return []
+        raise ProviderMalformedPayloadError(
+            "TomTom did not return a list of incidents."
+        )
     features: list[dict[str, object]] = []
     for incident in raw_incidents:
         if not is_json_object(incident):

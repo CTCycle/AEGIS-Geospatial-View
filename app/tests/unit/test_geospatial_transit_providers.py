@@ -63,6 +63,14 @@ def test_overture_maps_queries_ingested_places_index(tmp_path) -> None:
 
     assert response.payload["features"][0]["source"] == "overture"
     assert response.payload["totalResults"] == 1
+    assert str(tmp_path) not in str(response.payload)
+
+    elsewhere = run_async_in_thread(
+        OvertureProvider(places_path=index).fetch(
+            ProviderRequest(capability_id="overture_maps_places", bbox=(0, 0, 1, 1))
+        )
+    )
+    assert elsewhere.result_status == "valid_empty"
 
 
 ###############################################################################
@@ -362,6 +370,18 @@ def test_gtfs_realtime_provider_fetches_configured_protobuf_feed_url() -> None:
     assert calls == ["https://agency.example/gtfs-rt.pb"]
     assert response.payload["feedUrl"] == "https://agency.example/gtfs-rt.pb"
     assert response.payload["summary"]["alertCount"] == 1
+
+    # An empty body decodes as a feed with nothing in it.
+    feed_bytes = b""
+    with pytest.raises(ProviderMalformedPayloadError):
+        run_async_in_thread(
+            GTFSRealtimeProvider(fetcher=fetcher).fetch(
+                ProviderRequest(
+                    capability_id="gtfs_realtime",
+                    params={"feed_url": "https://agency.example/gtfs-rt.pb"},
+                )
+            )
+        )
 
 
 # --- test_gtfs_static_ingestion.py ---
