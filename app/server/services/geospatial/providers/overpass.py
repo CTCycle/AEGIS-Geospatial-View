@@ -134,11 +134,11 @@ class OverpassProvider(GeospatialProvider):
                 feature = normalize_poi_feature(
                     {
                         **item,
-                        "category": item.get("amenity") or item.get("category"),
+                        "category": item.get("category") or item.get("amenity"),
                     },
                     source=self.provider_id,
                     category=str(
-                        item.get("amenity") or item.get("category") or "amenity"
+                        item.get("category") or item.get("amenity") or "amenity"
                     ),
                 )
             except NormalizationError:
@@ -170,6 +170,8 @@ class OverpassProvider(GeospatialProvider):
             },
             warnings=_truncation_warning(payload.get("limit"))
             if payload.get("truncated")
+            else _unlisted_category_warning(categories)
+            if not features
             else [],
             spatial_resolution="point features",
             units={"distance_m": "m", "radius_m": "m"},
@@ -206,6 +208,24 @@ def _requested_categories(
                 return names, [key] if source is filters else []
     query = str(params.get("query") or "").strip()
     return ([query] if OverpassService.names_category(query) else None), []
+
+
+###############################################################################
+def _unlisted_category_warning(categories: list[str] | None) -> list[str]:
+    """Nothing tagged with an unlisted word is not proof that no such place exists."""
+
+    unlisted = [
+        name
+        for name in categories or []
+        if "=" not in name and not OverpassService.names_category(name)
+    ]
+    if not unlisted:
+        return []
+    return [
+        f"No place here is tagged {', '.join(unlisted)} in OpenStreetMap, which may "
+        "use another tag for it. Retry with the exact tag as key=value, such as "
+        "amenity=place_of_worship for churches."
+    ]
 
 
 ###############################################################################

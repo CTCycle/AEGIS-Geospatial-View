@@ -59,6 +59,14 @@ def _shortlist(queries: list[str], **constraints: Any) -> list[str]:
 
 
 ###############################################################################
+@pytest.mark.parametrize("place", ["museums", "hotels", "playgrounds", "castles"])
+def test_everyday_places_reach_the_point_of_interest_layer(place: str) -> None:
+    assert "overpass_poi_amenities" in _shortlist(
+        [place], domains={CapabilityDomain.PLACE_SEARCH}
+    )
+
+
+###############################################################################
 def _state() -> AgentRunState:
     return AgentRunState(
         request_id="request-1",

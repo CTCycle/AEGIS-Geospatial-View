@@ -72,6 +72,19 @@ def _overpass_http_error(error: HTTPError) -> OverpassServiceError:
 
 
 ###############################################################################
+def _singular(word: str) -> str:
+    """The singular OSM tag value a plural English place word stands for."""
+
+    if word.endswith("ies"):
+        return f"{word[:-3]}y"
+    if word.endswith(("ches", "shes", "sses", "xes")):
+        return word[:-2]
+    if word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+###############################################################################
 class OverpassService:
     CATEGORY_SELECTORS: dict[str, tuple[tuple[str, str], ...]] = {
         "bicycle_parking": (("amenity", "bicycle_parking"),),
@@ -138,6 +151,9 @@ class OverpassService:
             ("historic", "monument"),
         ),
     }
+    # OpenStreetMap files kinds of place under these keys: a museum is
+    # tourism=museum, a playground leisure=playground, a bakery shop=bakery.
+    PLACE_KEYS = ("amenity", "tourism", "shop", "leisure", "historic")
     DEFAULT_AMENITIES = (
         "cafe",
         "restaurant",
@@ -292,7 +308,12 @@ class OverpassService:
             if not is_json_object(raw):
                 continue
             tags_payload = json_object(raw.get("tags"))
+            # The tag that was asked for names the place; a museum with a cafe
+            # tag is still the museum.
             category = next(
+                (value for key, value in selectors if tags_payload.get(key) == value),
+                None,
+            ) or next(
                 (
                     tags_payload.get(key)
                     for key in category_keys
@@ -370,8 +391,9 @@ class OverpassService:
     def _category_selectors(cls, category: object) -> tuple[tuple[str, str], ...]:
         """Resolve a category to OSM selectors.
 
-        Named groups win; otherwise an explicit ``key=value`` tag or a bare
-        OSM amenity value (``university``) is queried as written.
+        Named groups win, and an explicit ``key=value`` tag is queried as
+        written. Any other kind of place (``university``, ``museums``) is looked up under every key
+        that files places, since the caller does not know which one holds it.
         """
 
         normalized = cls._normalize_category(category)
@@ -382,7 +404,10 @@ class OverpassService:
         key, separator, value = text.partition("=")
         if separator:
             return ((key.strip(), value.strip()),)
-        return (("amenity", normalized),) if normalized else ()
+        if not normalized:
+            return ()
+        values = dict.fromkeys((normalized, _singular(normalized)))
+        return tuple((key, value) for key in cls.PLACE_KEYS for value in values)
 
     # -------------------------------------------------------------------------
     @classmethod
@@ -420,6 +445,8 @@ class OverpassService:
             "tourist_attractions": "attractions",
             "landmarks": "attractions",
             "sightseeing": "attractions",
+            "gym": "fitness_centre",
+            "gyms": "fitness_centre",
         }
         return aliases.get(normalized, normalized)
 

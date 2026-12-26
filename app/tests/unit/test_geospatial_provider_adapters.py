@@ -503,7 +503,15 @@ def test_overpass_provider_distinguishes_invalid_query_from_transport_failure() 
 
 
 ###############################################################################
-def test_overpass_provider_returns_empty_result() -> None:
+@pytest.mark.parametrize(
+    ("params", "warned"),
+    [
+        ({}, False),
+        ({"categories": ["hospital"]}, False),
+        ({"categories": ["churches"]}, True),
+    ],
+)
+def test_overpass_provider_returns_empty_result(params, warned) -> None:
 
     ###############################################################################
     class _EmptyService(_OverpassService):
@@ -516,10 +524,13 @@ def test_overpass_provider_returns_empty_result() -> None:
             ProviderRequest(
                 capability_id="overpass_poi_amenities",
                 bbox=(12.0, 41.0, 13.0, 42.0),
+                params=params,
             )
         )
     )
 
+    # An unlisted word that matched nothing may only be the wrong tag.
+    assert any("key=value" in item for item in response.warnings) is warned
     assert response.payload["features"] == []
     assert response.payload["totalResults"] == 0
 

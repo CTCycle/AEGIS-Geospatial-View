@@ -90,7 +90,16 @@ def test_overpass_resolves_osm_tags_and_amenity_values_and_drops_unsafe_tokens()
         service._category_selectors("education")
         == OverpassService.CATEGORY_SELECTORS["education"]
     )  # pyright: ignore[reportPrivateUsage]
-    assert service._category_selectors("University") == (("amenity", "university"),)  # pyright: ignore[reportPrivateUsage]
+    # The caller names a kind of place, not the key OpenStreetMap files it under.
+    for word, tag in (
+        ("University", ("amenity", "university")),
+        ("museums", ("tourism", "museum")),
+        ("bakeries", ("shop", "bakery")),
+        ("playground", ("leisure", "playground")),
+        ("castles", ("historic", "castle")),
+        ("toilets", ("amenity", "toilets")),
+    ):
+        assert tag in service._category_selectors(word)  # pyright: ignore[reportPrivateUsage]
     assert service._category_selectors("amenity=college") == (("amenity", "college"),)  # pyright: ignore[reportPrivateUsage]
 
 
