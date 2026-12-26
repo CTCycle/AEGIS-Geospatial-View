@@ -204,6 +204,19 @@ def _country_iso3_index() -> dict[str, str]:
 
 
 ###############################################################################
+@lru_cache(maxsize=1)
+def _country_names() -> dict[str, str]:
+    return {entry.iso2: entry.name for entry in load_countries().countries}
+
+
+###############################################################################
+def country_name(iso2: str) -> str | None:
+    """The catalog's name for an ISO alpha-2 code."""
+
+    return _country_names().get(iso2.strip().upper())
+
+
+###############################################################################
 def country_iso3(text: str) -> str | None:
     """ISO alpha-3 code for an ISO2/ISO3 code, country name or alias."""
 

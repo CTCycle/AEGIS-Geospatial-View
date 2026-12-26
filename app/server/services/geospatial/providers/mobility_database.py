@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from server.common.paths import ROOT_DIR
+from server.services.catalog.loader import country_iso3, country_name
 from server.services.geospatial.providers.base import (
     GeospatialProvider,
     ProviderInvalidQueryError,
@@ -59,6 +60,10 @@ class MobilityDatabaseProvider(GeospatialProvider):
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
         rows = await self._load_rows(refresh=_is_true(request.params.get("refresh")))
         query = str(request.params.get("query") or "").strip().casefold()
+        country = _requested_country(request.params)
+        place = str(request.params.get("location") or "").strip()
+        if place and country is None and (country := country_iso3(place)) is None:
+            query = f"{query} {place.casefold()}".strip()
         limit = _bounded_limit(request.params.get("limit"))
         if request.bbox and request.bbox[1] > request.bbox[3]:
             raise ProviderInvalidQueryError(
@@ -68,7 +73,9 @@ class MobilityDatabaseProvider(GeospatialProvider):
             normalized
             for row in rows
             if (normalized := self._normalize_row(row)) is not None
-            and self._matches(normalized, query=query, bbox=request.bbox)
+            and self._matches(
+                normalized, query=query, country=country, bbox=request.bbox
+            )
         ]
         matches.sort(
             key=lambda item: (
@@ -180,7 +187,10 @@ class MobilityDatabaseProvider(GeospatialProvider):
             "id": source_id,
             "name": _first(row, "name", "feed_name") or provider,
             "provider": provider,
-            "countryCode": _first(row, "location.country_code", "country_code"),
+            "countryCode": (
+                country_code := _first(row, "location.country_code", "country_code")
+            ),
+            "country": country_name(country_code) if country_code else None,
             "subdivisionName": _first(
                 row, "location.subdivision_name", "subdivision_name"
             ),
@@ -212,8 +222,11 @@ class MobilityDatabaseProvider(GeospatialProvider):
         item: dict[str, Any],
         *,
         query: str,
+        country: str | None,
         bbox: tuple[float, float, float, float] | None,
     ) -> bool:
+        if country and country_iso3(str(item.get("countryCode") or "")) != country:
+            return False
         if query:
             haystack = " ".join(
                 str(item.get(key) or "")
@@ -223,6 +236,7 @@ class MobilityDatabaseProvider(GeospatialProvider):
                     "provider",
                     "dataType",
                     "countryCode",
+                    "country",
                     "subdivisionName",
                     "municipality",
                 )
@@ -246,6 +260,20 @@ class MobilityDatabaseProvider(GeospatialProvider):
             ):
                 return False
         return True
+
+
+###############################################################################
+def _requested_country(params: dict[str, Any]) -> str | None:
+    """The ISO alpha-3 code of a country the request names, if any."""
+
+    filters = json_object(params.get("filters"))
+    value = str(params.get("country") or filters.get("country") or "").strip()
+    if not value:
+        return None
+    code = country_iso3(value)
+    if code is None:
+        raise ProviderInvalidQueryError(f"'{value}' is not a known country.")
+    return code
 
 
 ###############################################################################

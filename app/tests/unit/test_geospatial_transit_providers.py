@@ -582,6 +582,53 @@ def test_mobility_database_separates_realtime_urls_and_flags_truncation(
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"country": "Denmark"},
+        {"country": "DK"},
+        {"filters": {"country": "DNK"}},
+        {"location": "Denmark"},
+        {"query": "denmark gtfs"},
+        {"location": "Aarhus"},
+    ],
+)
+def test_mobility_database_narrows_to_the_named_country(tmp_path, params) -> None:
+    from server.services.geospatial.providers.mobility_database import (
+        MobilityDatabaseProvider,
+    )
+
+    catalog = tmp_path / "feeds.csv"
+    catalog.write_text(
+        "id,data_type,provider,location.country_code,location.municipality\n"
+        "mdb-1,gtfs,Midttrafik,DK,Aarhus\n"
+        "mdb-2,gtfs,Carris,PT,Lisboa\n",
+        encoding="utf-8",
+    )
+    response = run_async_in_thread(
+        MobilityDatabaseProvider(catalog_path=catalog).fetch(
+            ProviderRequest(capability_id="mobility_database_feeds", params=params)
+        )
+    )
+
+    assert [feed["id"] for feed in response.payload["feeds"]] == ["mdb-1"]
+    assert response.payload["feeds"][0]["country"] == "Denmark"
+
+
+###############################################################################
+def test_mobility_database_rejects_an_unknown_country(tmp_path) -> None:
+    with pytest.raises(ProviderInvalidQueryError):
+        run_async_in_thread(
+            _mobility_provider(tmp_path, []).fetch(
+                ProviderRequest(
+                    capability_id="mobility_database_feeds",
+                    params={"country": "Atlantis"},
+                )
+            )
+        )
+
+
+###############################################################################
 def test_mobility_database_rejects_an_inverted_bbox(tmp_path) -> None:
     with pytest.raises(ProviderInvalidQueryError):
         run_async_in_thread(
