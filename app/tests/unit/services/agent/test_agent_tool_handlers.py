@@ -877,6 +877,7 @@ def test_unknown_location_type_is_not_accepted_as_a_legacy_alias() -> None:
         ("quakes near Noto Peninsula for January 1 through 2, 2024", None),
         ("quakes for January 1–2, 2024 around 37.4874, 137.271", (37.4874, 137.271)),
         ("storms on Sept. 9, 2023", None),
+        ("water around the Aral Sea since the 1980s", None),
         ("show 41.9, 12.5 on 7, 2024 data", (41.9, 12.5)),
         ("show 41.9, 12.5", (41.9, 12.5)),
     ],

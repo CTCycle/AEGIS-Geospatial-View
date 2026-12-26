@@ -28,7 +28,7 @@ MINUS_SIGNS = str.maketrans(
 def _hemisphere_component(n: int) -> str:
     return (
         rf"(?:(?<![A-Za-z])(?P<pre{n}>[NSEW])\s*)?(?P<sign{n}>[+-])?"
-        rf"(?P<deg{n}>\d+(?:\.\d+)?)\s*(?:\u00b0|\u00ba|deg(?:rees?)?)?\s*"
+        rf"(?<![\d.])(?P<deg{n}>\d+(?:\.\d+)?)\s*(?:\u00b0|\u00ba|deg(?:rees?)?)?\s*"
         rf"(?:(?P<min{n}>\d+(?:\.\d+)?)\s*['\u2032]\s*"
         rf"(?:(?P<sec{n}>\d+(?:\.\d+)?)\s*(?:\"|\u2033|'')\s*)?)?"
         # A leading letter already names the axis, so a trailing one is the next pair's.
