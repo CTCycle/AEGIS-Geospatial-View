@@ -1222,6 +1222,12 @@ def _matches(actual: Any, operator: str, expected: Any) -> bool:
         if isinstance(actual, str) and isinstance(expected, str):
             return expected in actual
         return is_json_array(actual) and expected in actual
+    if isinstance(actual, str) and isinstance(expected, str):
+        # Event times are ISO text; compare them as instants.
+        try:
+            actual, expected = _timestamp(actual), _timestamp(expected)
+        except ValueError:
+            return False
     if not (
         isinstance(actual, (int, float))
         and isinstance(expected, (int, float))

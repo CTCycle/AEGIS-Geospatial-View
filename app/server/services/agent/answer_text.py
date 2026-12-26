@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from typing import Any
 
 from server.common.identifiers import location_ref_matches, mentions_coordinates
 from server.common.typing import json_array, json_object
@@ -177,6 +177,10 @@ def answer_violations(state: AgentRunState, candidate: str) -> list[str]:
         evidence_numbers=evidence_numbers(state),
         truncations=summary.truncations,
         layer_edits=layer_edit_count(state) if on_map else None,
+        has_hidden_layers=(
+            session is not None
+            and len(visible) < len(session.overlay_collection.instances)
+        ),
         cite_groups=[
             group
             for item in summary.obligations
@@ -328,10 +332,15 @@ def evidence_findings(state: AgentRunState) -> str:
     metric = (
         state.route.analysis.metric if state.route and state.route.analysis else None
     )
+    data = json_object(result.data)
+    records = json_array(data.get("preview"))
     lines: list[str] = []
-    for item in json_array(json_object(result.data).get("preview"))[:5]:
-        record = json_object(item)
-        values = json_object(record.get("properties")) or record
+    heading = "Top results:"
+    if (matched := data.get("joined_record_count")) is not None:
+        heading = f"{matched} of {data.get('record_count')} records matched:"
+        records = [item for item in records if _record_values(item).get("joined_count")]
+    for item in records[:5]:
+        values = _record_values(item)
         # A record's own name is more specific than the place its
         # request targeted (source_place only separates compared sets).
         label = str(
@@ -349,21 +358,20 @@ def evidence_findings(state: AgentRunState) -> str:
             )
             if isinstance(value, (int, float))
             and not isinstance(value, bool)
-            and key not in {"latitude", "longitude", "id", "time", "elevation"}
+            and key not in {"latitude", "longitude", "id", "elevation", "joined_count"}
         ][:2]
-        # USGS event time is Unix milliseconds, not a ranked measure.
         event_time = values.get("time")
-        if (
-            values.get("category") == "earthquake"
-            and isinstance(event_time, int)
-            and not isinstance(event_time, bool)
-            and 0 <= event_time < 253402300800000
-        ):
-            instant = datetime.fromtimestamp(event_time / 1000, UTC)
-            measures.append(instant.strftime("%Y-%m-%d %H:%M:%S UTC"))
+        if values.get("category") == "earthquake" and isinstance(event_time, str):
+            measures.append(event_time.replace("T", " ").replace("Z", " UTC"))
         if label or measures:
             lines.append(f"- {label or 'record'}: {', '.join(measures)}".rstrip(": "))
-    return "Top results:\n" + "\n".join(lines) if lines else ""
+    return "\n".join([heading, *lines]) if lines else ""
+
+
+###############################################################################
+def _record_values(item: object) -> dict[str, Any]:
+    record = json_object(item)
+    return json_object(record.get("properties")) or record
 
 
 ###############################################################################

@@ -12,6 +12,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
+from server.common.time import utc_text
 from server.common.typing import is_json_array, is_json_object, json_object
 from server.services.geospatial.providers.base import (
     ProviderError,
@@ -92,7 +93,7 @@ class GDACSProvider:
         times = [
             value
             for value in (item.get("time") for item in features)
-            if isinstance(value, int)
+            if isinstance(value, str)
         ]
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -115,9 +116,7 @@ class GDACSProvider:
             ),
             partial=truncated and bool(features),
             result_type="features",
-            observation_time=datetime.fromtimestamp(max(times) / 1000, UTC).isoformat()
-            if times
-            else None,
+            observation_time=max(times, default=None),
             coverage={
                 "type": "bbox" if request_scope_bbox(request) else "global",
                 "temporal_scope_satisfied": True,
@@ -238,8 +237,8 @@ def normalize_gdacs_events(payload: object) -> list[dict[str, object]]:
                 "severity_text": severity.get("severitytext"),
                 "severity_unit": severity.get("severityunit"),
                 "country": properties.get("country"),
-                "time": _epoch_ms(properties.get("fromdate")),
-                "end_time": _epoch_ms(properties.get("todate")),
+                "time": _event_time(properties.get("fromdate")),
+                "end_time": _event_time(properties.get("todate")),
                 "is_current": properties.get("iscurrent"),
                 "footprint_basis": "reported_point",
                 "url": links.get("report"),
@@ -322,13 +321,11 @@ def _unique(features: list[dict[str, object]]) -> list[dict[str, object]]:
 
 
 ###############################################################################
-def _epoch_ms(value: object) -> int | None:
+def _event_time(value: object) -> str | None:
     if not isinstance(value, str) or not value.strip():
         return None
     try:
         parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError:
         return None
-    return int(
-        (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).timestamp() * 1000
-    )
+    return utc_text(parsed)

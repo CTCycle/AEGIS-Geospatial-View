@@ -232,6 +232,24 @@ def test_a_layer_removal_claim_needs_a_committed_layer_edit() -> None:
         "No layer was removed.", target_names=[], layer_edits=0
     )
     assert not check_final_answer(claim, target_names=[])
+    # A layer that is switched off may be described as hidden.
+    hidden = "The recurrence layer is loaded but hidden."
+    assert check_final_answer(hidden, target_names=[], layer_edits=0)
+    assert not check_final_answer(
+        hidden, target_names=[], layer_edits=0, has_hidden_layers=True
+    )
+    assert check_final_answer(
+        claim, target_names=[], layer_edits=0, has_hidden_layers=True
+    )
+
+
+###############################################################################
+def test_a_year_in_a_dataset_name_is_not_a_layer_count() -> None:
+    assert not check_final_answer(
+        "The END-2022 Noise Exposure layer is on the map.",
+        target_names=[],
+        layer_count=1,
+    )
 
 
 ###############################################################################

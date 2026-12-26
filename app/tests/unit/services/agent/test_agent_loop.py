@@ -83,7 +83,10 @@ from server.services.agent.run_context import (
     grant_recovery_budget,
 )
 from server.services.agent.capability_router import CapabilityRouter
-from server.services.agent.completion import data_verified_empty
+from server.services.agent.completion import (
+    _value_numbers,  # pyright: ignore[reportPrivateUsage]
+    data_verified_empty,
+)
 from server.services.agent.tool_definitions import (
     RouteRequestInput,
     TransformEvidenceInput,
@@ -4236,7 +4239,11 @@ def test_ranked_earthquake_findings_include_utc_event_time() -> None:
             summary="Strongest earthquake",
             data={
                 "preview": [
-                    {"category": "earthquake", "magnitude": 5.9, "time": 1796827745132}
+                    {
+                        "category": "earthquake",
+                        "magnitude": 5.9,
+                        "time": "2026-12-09T14:49:05Z",
+                    }
                 ]
             },
             metadata=ToolExecutionMetadata(duration_ms=1),
@@ -4245,6 +4252,32 @@ def test_ranked_earthquake_findings_include_utc_event_time() -> None:
     findings = evidence_findings(state)
     assert "magnitude 5.9" in findings
     assert "2026-12-09 14:49:05 UTC" in findings
+
+
+###############################################################################
+def test_a_join_answers_with_the_number_of_records_it_matched() -> None:
+    result = ToolResult(
+        call_id="near",
+        tool_name="transform_evidence",
+        status="success",
+        summary="Created derived evidence with 61 records, 23 of them matched.",
+        data={
+            "record_count": 61,
+            "joined_record_count": 23,
+            "preview": [
+                {"name": "Farmacia Uno", "joined_count": 1},
+                {"name": "Farmacia Due", "joined_count": 0},
+            ],
+        },
+        metadata=ToolExecutionMetadata(duration_ms=1),
+    )
+    assert 23.0 in _value_numbers(result, None)
+
+    state = _state()
+    state.tool_results.append(result)
+    findings = evidence_findings(state)
+    assert "23 of 61 records matched" in findings
+    assert "Farmacia Uno" in findings and "Farmacia Due" not in findings
 
 
 ###############################################################################

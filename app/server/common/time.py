@@ -24,6 +24,16 @@ def as_utc(value: datetime) -> datetime:
 
 
 ###############################################################################
+def utc_text(value: datetime) -> str:
+    """Write an instant as ISO text, which readers need not convert.
+
+    A model handed Unix milliseconds gets the clock time wrong.
+    """
+
+    return as_utc(value).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+###############################################################################
 def parse_retry_after(raw: str | None) -> float | None:
     """Seconds to wait from a Retry-After value: delta-seconds or HTTP-date."""
 

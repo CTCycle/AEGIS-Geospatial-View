@@ -102,6 +102,8 @@ def test_usgs_provider_normalizes_live_earthquake_geojson() -> None:
     assert response.payload["features"][0]["magnitude"] == 2.5
     # Depth is a record field, so "the deepest" can be ranked and filtered.
     assert response.payload["features"][0]["depth_km"] == 5.0
+    # Clock time, not Unix milliseconds the model would have to convert.
+    assert response.payload["features"][0]["time"] == "2026-05-11T08:00:00Z"
 
 
 ###############################################################################
@@ -143,7 +145,7 @@ def test_usgs_dated_range_queries_catalog_with_bbox_and_reports_scope() -> None:
     assert response.coverage["bbox"] == [129.0, 31.0, 146.0, 46.0]
     assert response.coverage["truncated"] is False
     assert "M4.5" in response.coverage["completeness_note"]
-    assert response.observation_time == "2024-03-09T16:00:00+00:00"
+    assert response.observation_time == "2024-03-09T16:00:00Z"
 
 
 ###############################################################################
@@ -705,7 +707,7 @@ async def test_emsc_queries_seismicportal_and_normalizes_events():
     assert (
         event["name"] == "France"
         and event["magnitude"] == 2.1
-        and event["time"] == 1792497293055
+        and event["time"] == "2026-10-20T11:54:53Z"
         and event["depth_km"] == 0.0
     )
     assert response.attribution == ["EMSC-CSEM SeismicPortal"]
@@ -1276,7 +1278,8 @@ async def test_gdacs_events_are_reported_points_filtered_by_type_level_and_bbox(
     [event] = response.payload["features"]
     assert event["country"] == "Vietnam" and event["alert_level"] == "Orange"
     assert (
-        event["footprint_basis"] == "reported_point" and event["time"] == 1793836800000
+        event["footprint_basis"] == "reported_point"
+        and event["time"] == "2026-11-05T00:00:00Z"
     )
     assert response.coverage["footprint_basis"] == "reported_point"
 

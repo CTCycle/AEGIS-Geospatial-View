@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 
 from shapely.geometry import Point
 
+from server.common.time import utc_text
 from server.common.typing import is_json_array, is_json_object, json_array, json_object
 from server.services.catalog.loader import find_macro_region_entry
 from server.services.geospatial.land_mask import land_mask
@@ -159,13 +160,9 @@ class USGSProvider(GeospatialProvider):
         times = [
             value
             for value in (feature.get("time") for feature in features)
-            if isinstance(value, int | float)
+            if isinstance(value, str)
         ]
-        observation_time = (
-            datetime.fromtimestamp(max(times) / 1000, UTC).isoformat()
-            if times
-            else None
-        )
+        observation_time = max(times, default=None)
         payload.update({"features": features, "totalResults": len(features)})
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -394,7 +391,11 @@ def _normalize_earthquake_features(payload: object) -> list[dict[str, object]]:
                 "depth_km": (
                     _float_or_none(coordinates[2]) if len(coordinates) > 2 else None
                 ),
-                "time": properties.get("time"),
+                "time": (
+                    utc_text(datetime.fromtimestamp(event_ms / 1000, UTC))
+                    if isinstance(event_ms := properties.get("time"), int | float)
+                    else None
+                ),
                 "url": properties.get("url"),
                 "metadata": {
                     "status": properties.get("status"),

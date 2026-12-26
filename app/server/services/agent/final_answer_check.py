@@ -16,8 +16,8 @@ _NUMBER_WORDS = {
     "ten": 10,
 }
 _COUNT_CLAIM = re.compile(
-    # A digit inside a name ("PM2.5 layer", "NO2 markers") is not a count.
-    r"(?<![\w.])(?P<n>\d+|" + "|".join(_NUMBER_WORDS) + r"|both)\s+"
+    # A digit inside a name ("PM2.5 layer", "END-2022 layer") is not a count.
+    r"(?<![\w.-])(?P<n>\d+|" + "|".join(_NUMBER_WORDS) + r"|both)\s+"
     # "one point per city" counts points, not cities.
     r"(?:(?!per\b|each\b|every\b)[a-z-]+\s+){0,2}?"
     r"(?P<noun>layers?|markers?|overlays?|pins?|places?|locations?|cities|city)\b",
@@ -242,6 +242,7 @@ def check_final_answer(
     evidence_numbers: Sequence[float] = (),
     truncations: Sequence[tuple[int, int]] = (),
     layer_edits: int | None = None,
+    has_hidden_layers: bool = False,
     cite_groups: Sequence[Sequence[float]] = (),
     latitudes: Sequence[float] = (),
     longitudes: Sequence[float] = (),
@@ -361,6 +362,8 @@ def check_final_answer(
             claim = _LAYER_EDIT_CLAIM.search(sentence)
             if (
                 claim
+                # "Loaded but hidden" describes a layer that is switched off.
+                and not (has_hidden_layers and claim.group(0).casefold() == "hidden")
                 and _LAYER_WORD.search(sentence)
                 and not _NEGATION.search(
                     sentence[max(0, claim.start() - 24) : claim.start()]

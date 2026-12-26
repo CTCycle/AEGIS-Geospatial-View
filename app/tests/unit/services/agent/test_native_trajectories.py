@@ -1932,6 +1932,27 @@ def test_checkpoint_preserves_typed_intent_but_redacts_unstructured_analysis() -
 
 
 ###############################################################################
+def test_event_times_filter_as_instants() -> None:
+    records = [
+        {"id": "early", "time": "2026-12-25T23:00:00Z"},
+        {"id": "late", "time": "2026-12-26T04:06:25Z"},
+    ]
+    for expected in ("2026-12-26", "2026-12-26T01:00:00+01:00"):
+        kept, error = _apply_operations(
+            records,
+            [
+                {
+                    "op": "attribute_filter",
+                    "field": "time",
+                    "operator": "gte",
+                    "value": expected,
+                }
+            ],
+        )
+        assert error is None and [item["id"] for item in kept] == ["late"]
+
+
+###############################################################################
 def test_numeric_sort_spatial_epoch_statistics_and_grid() -> None:
     records = [
         {"latitude": 45, "longitude": 8, "value": 9, "time": 1767225600000},

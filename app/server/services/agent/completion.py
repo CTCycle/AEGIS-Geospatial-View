@@ -1466,7 +1466,17 @@ def _value_numbers(result: ToolResult, variable: str | None) -> list[float]:
         if key != "count" and not key.endswith("_count")
     ]
     named = [value for key, value in leaves if key_names_variable(key, variable)]
-    return (named or [value for _, value in leaves])[:_MAX_EVIDENCE_NUMBERS]
+    if named:
+        return named[:_MAX_EVIDENCE_NUMBERS]
+    # What a filter or join answers is how many records passed it.
+    data = json_object(result.data)
+    counts = [
+        float(value)
+        for key in ("joined_record_count", "record_count")
+        if result.tool_name == "transform_evidence"
+        and isinstance(value := data.get(key), int)
+    ]
+    return [*counts, *(value for _, value in leaves)][:_MAX_EVIDENCE_NUMBERS]
 
 
 ###############################################################################

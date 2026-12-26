@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+from server.common.time import utc_text
 from server.common.typing import is_json_array, is_json_object, json_object
 from server.services.geospatial.providers.base import (
     ProviderMalformedPayloadError,
@@ -64,11 +65,8 @@ class EMSCProvider(USGSProvider):
             unid = str(properties.get("unid") or json_object(item).get("id") or "")
             event_time = properties.get("time")
             try:
-                epoch_ms = int(
-                    datetime.fromisoformat(
-                        str(event_time).replace("Z", "+00:00")
-                    ).timestamp()
-                    * 1000
+                occurred_at = utc_text(
+                    datetime.fromisoformat(str(event_time).replace("Z", "+00:00"))
                 )
             except ValueError:
                 continue
@@ -82,7 +80,7 @@ class EMSCProvider(USGSProvider):
                     "longitude": float(longitude),
                     "magnitude": properties.get("mag"),
                     "depth_km": properties.get("depth"),
-                    "time": epoch_ms,
+                    "time": occurred_at,
                     "url": f"{EMSC_EVENT_URL}{unid}" if unid else None,
                     "metadata": {
                         "magnitude_type": properties.get("magtype"),
