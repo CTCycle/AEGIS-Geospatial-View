@@ -230,6 +230,13 @@ def affirmative_request_text(user_message: str) -> str:
     return _NEGATED_PRESENTATION_CLAUSE.sub(" ", user_message)
 
 
+_REMOVAL_CLAUSE = re.compile(
+    r"\b(?:remove|hide|delete|clear|drop|(?:turn|switch)\s+off|get\s+rid\s+of)\b"
+    r"(?:(?!\band\b|\bthen\b)[^.,;:!?])*",
+    re.IGNORECASE,
+)
+
+
 ###############################################################################
 def _affirmative_terms(user_message: str) -> set[str]:
     return set(
@@ -1001,16 +1008,33 @@ class CapabilityRouter:
         if basemaps and active_state.active_map_session is None and places:
             # With no map yet, a named place makes this a new map (for example
             # the answer to "Which place should I show?"); the requested style
-            # is applied when the map plan is built.
-            proposed = proposed.model_copy(
-                update={
+            # is applied when the map plan is built. A dataset the message asks
+            # to overlay is still owed on it.
+            names_entry = self.capability_registry.names_catalog_entry
+            wanted = _REMOVAL_CLAUSE.sub(" ", affirmative_request_text(user_message))
+            if names_entry(wanted):
+                queries = list(proposed.capability_queries)
+                if not any(names_entry(query) for query in queries):
+                    queries.append(wanted.strip())
+                update: dict[str, Any] = {
+                    "primary_domain": CapabilityDomain.MAP_RENDERING,
+                    "secondary_domains": [CapabilityDomain.DATA_RETRIEVAL],
+                    "capability_queries": queries,
+                    "operation": "add_layer",
+                }
+            else:
+                update = {
                     "primary_domain": CapabilityDomain.PLACE_SEARCH,
                     "secondary_domains": [CapabilityDomain.MAP_RENDERING],
+                    "capability_queries": ["place search", "map viewport"],
+                    "operation": "show_location_on_map",
+                }
+            proposed = proposed.model_copy(
+                update={
+                    **update,
                     "presentation": "map",
                     "location_mode": "target",
                     "target_refs": places,
-                    "capability_queries": ["place search", "map viewport"],
-                    "operation": "show_location_on_map",
                 }
             )
             route_domains = {proposed.primary_domain, *proposed.secondary_domains}

@@ -1544,6 +1544,36 @@ def test_removed_layer_subject_is_not_the_new_map_target() -> None:
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("message", "owed"),
+    [
+        ("Overlay the NASA SRTM color index elevation relief layer on Nepal", True),
+        ("Remove the SRTM color index layer and just show Nepal", False),
+    ],
+)
+def test_dataset_overlaid_without_a_map_stays_owed(message, owed) -> None:
+    # Live 2026-12-26: a layer edit with no map yet became a map of the place
+    # alone, and the named dataset was never fetched.
+    decision = _catalog_router().validate_route(
+        _route(
+            primary_domain=CapabilityDomain.MAP_STATE,
+            presentation="map",
+            location_mode="target",
+            operation="overlay",
+            capability_queries=["SRTM color index"],
+            target_refs=["Nepal"],
+        ),
+        user_message=message,
+        active_state=_state(),
+    )
+
+    assert "map_state_without_map_becomes_new_map" in decision.reason_codes
+    assert decision.route.target_refs == ["Nepal"]
+    assert ("SRTM_Color_Index" in decision.capability_ids) is owed
+    assert (CapabilityDomain.DATA_RETRIEVAL in decision.route.secondary_domains) is owed
+
+
+###############################################################################
 def test_router_does_not_require_a_place_for_basemap_switch_on_active_map() -> None:
     state = _state()
     state.active_map_session = cast(
