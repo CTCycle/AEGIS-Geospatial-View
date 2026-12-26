@@ -2601,9 +2601,17 @@ def _separate_join_distance(
         or not (phrases := _WITHIN_DISTANCE_OF.findall(user_message))
     ):
         return route, None
+    # The scope may name the other dataset ("hospitals") instead of a place.
+    datasets = set(normalize_target_key(" ".join(route.capability_queries)).split())
+    scope_places = [
+        ref
+        for ref in scope.target_refs
+        if ref in route.target_refs
+        or not datasets.issuperset(normalize_target_key(ref).split())
+    ]
     places = {
         word
-        for ref in [*route.target_refs, *scope.target_refs]
+        for ref in [*route.target_refs, *scope_places]
         for word in normalize_target_key(ref).split()
         if len(word) > 2
     }
@@ -2615,7 +2623,12 @@ def _separate_join_distance(
         route.model_copy(
             update={
                 "spatial_scope": scope.model_copy(
-                    update={"kind": "bbox", "relationship": "in", "distance_m": None}
+                    update={
+                        "kind": "bbox",
+                        "relationship": "in",
+                        "distance_m": None,
+                        "target_refs": scope_places or list(route.target_refs),
+                    }
                 )
             }
         ),

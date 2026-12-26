@@ -2064,6 +2064,7 @@ def test_router_keeps_text_only_coordinate_lookup_free_of_provider_data(
 
 
 ###############################################################################
+@pytest.mark.parametrize("scope_ref", ["central Bologna", "hospitals"])
 @pytest.mark.parametrize(
     ("message", "distance"),
     [
@@ -2080,7 +2081,7 @@ def test_router_keeps_text_only_coordinate_lookup_free_of_provider_data(
     ],
 )
 def test_a_distance_between_datasets_is_not_the_search_radius(
-    message: str, distance: float | None
+    message: str, distance: float | None, scope_ref: str
 ) -> None:
     decision = _router().validate_route(
         _route(
@@ -2092,7 +2093,7 @@ def test_a_distance_between_datasets_is_not_the_search_radius(
             spatial_scope={
                 "kind": "radius",
                 "relationship": "within_distance",
-                "target_refs": ["central Bologna"],
+                "target_refs": [scope_ref],
                 "distance_m": 300,
             },
         ),
@@ -2102,6 +2103,8 @@ def test_a_distance_between_datasets_is_not_the_search_radius(
 
     assert decision.route.spatial_scope is not None
     assert decision.route.spatial_scope.distance_m == distance
+    if distance is None:
+        assert decision.route.spatial_scope.target_refs == ["central Bologna"]
 
 
 ###############################################################################
