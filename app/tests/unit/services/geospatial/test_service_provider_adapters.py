@@ -396,12 +396,12 @@ def test_openmeteo_service_parses_numeric_elevation(
 
 
 ###############################################################################
-@pytest.mark.parametrize("payload", [{}, {"elevation": []}, {"elevation": [None]}])
-def test_openmeteo_service_marks_missing_or_empty_elevation_as_valid_empty(
+def test_openmeteo_service_marks_a_point_without_elevation_as_valid_empty(
     monkeypatch: pytest.MonkeyPatch,
-    payload: dict[str, object],
 ) -> None:
-    service, _calls = _service_with_elevation_payload(monkeypatch, payload)
+    service, _calls = _service_with_elevation_payload(
+        monkeypatch, {"elevation": [None]}
+    )
 
     result = asyncio.run(service.get_elevation(latitude=46.0, longitude=8.5))
 
@@ -413,7 +413,9 @@ def test_openmeteo_service_marks_missing_or_empty_elevation_as_valid_empty(
 @pytest.mark.parametrize(
     ("payload", "message"),
     [
-        ({"elevation": "1234"}, "must be an array"),
+        ({}, "must contain an elevation array"),
+        ({"elevation": []}, "must contain an elevation array"),
+        ({"elevation": "1234"}, "must contain an elevation array"),
         ({"elevation": ["1234"]}, "finite numeric value"),
     ],
 )
@@ -594,6 +596,7 @@ def _taxon_fetcher(requested: list[str]):  # noqa: ANN202
     ("params", "taxon_key", "applied"),
     [
         ({"filters": {"taxon": "Aves"}}, "212", ["taxon"]),
+        ({"filters": {"species": "Aves"}}, "212", ["species"]),
         ({"taxon": "bee eater"}, "2475391", []),
         ({"taxonKey": 5231190}, "5231190", []),
     ],

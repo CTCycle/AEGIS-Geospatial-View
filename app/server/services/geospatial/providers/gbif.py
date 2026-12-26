@@ -266,7 +266,7 @@ def _taxon_term(params: dict[str, Any]) -> tuple[str | None, str | None]:
     """The requested taxon (key, scientific or common name) and the filter key
     that carried it, if any."""
 
-    for name in ("taxonKey", "taxon", "scientificName", "commonName"):
+    for name in ("taxonKey", "taxon", "species", "scientificName", "commonName"):
         value, from_filter = _option(params, name)
         if value is not None:
             return value, name if from_filter else None
