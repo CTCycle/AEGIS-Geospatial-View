@@ -2030,8 +2030,18 @@ def test_router_adds_data_retrieval_to_text_only_poi_search_route() -> None:
 
 
 ###############################################################################
-def test_router_keeps_text_only_coordinate_lookup_free_of_provider_data() -> None:
-    decision = _router().validate_route(
+@pytest.mark.parametrize(
+    "message",
+    [
+        "What are the coordinates of the Colosseum in Rome? Give latitude "
+        "and longitude as text only; don't load a map.",
+        "Run location_to_coordinates for the Colosseum in Rome",
+    ],
+)
+def test_router_keeps_text_only_coordinate_lookup_free_of_provider_data(
+    message: str,
+) -> None:
+    decision = _catalog_router().validate_route(
         _route(
             primary_domain=CapabilityDomain.DATA_RETRIEVAL,
             secondary_domains=[CapabilityDomain.MAP_RENDERING],
@@ -2039,10 +2049,7 @@ def test_router_keeps_text_only_coordinate_lookup_free_of_provider_data() -> Non
             operation="retrieve",
             capability_queries=["coordinates"],
         ),
-        user_message=(
-            "What are the coordinates of the Colosseum in Rome? Give latitude "
-            "and longitude as text only; don't load a map."
-        ),
+        user_message=message,
         active_state=_state(),
     )
 

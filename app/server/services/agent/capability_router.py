@@ -176,7 +176,8 @@ _PLACE_SEARCH_DATA_TERMS = frozenset(
     }
 )
 
-_COORDINATES_WORD = re.compile(r"\bcoordinates\b", re.IGNORECASE)
+# Also inside a tool's id ("location_to_coordinates").
+_COORDINATES_WORD = re.compile(r"(?<![a-z])coordinates(?![a-z])", re.IGNORECASE)
 # Capability-query words that describe the place or the map, never a dataset.
 _PRESENTATION_QUERY_WORDS = frozenset(
     {
