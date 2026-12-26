@@ -14,7 +14,10 @@ _NUMBER_WORDS = {
     "eight": 8,
     "nine": 9,
     "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
 }
+_NUMBER_WORD = re.compile(r"\b(?:" + "|".join(_NUMBER_WORDS) + r")\b", re.IGNORECASE)
 _COUNT_CLAIM = re.compile(
     # A digit inside a name ("PM2.5 layer", "END-2022 layer") is not a count.
     r"(?<![\w.-])(?P<n>\d+|" + "|".join(_NUMBER_WORDS) + r"|both)\s+"
@@ -393,7 +396,14 @@ def check_final_answer(
 
     groups = [group for group in cite_groups if group]
     if groups:
-        cited = _ANY_NUMBER.findall(text)
+        # "Six pharmacies lie within 300 m" cites the count as a word.
+        cited = [
+            *_ANY_NUMBER.findall(text),
+            *(
+                str(_NUMBER_WORDS[word.casefold()])
+                for word in _NUMBER_WORD.findall(text)
+            ),
+        ]
         differences = [
             abs(a - b)
             for i, first in enumerate(groups)

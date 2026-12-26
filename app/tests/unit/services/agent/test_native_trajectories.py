@@ -5103,6 +5103,44 @@ async def test_buffer_around_a_resolved_place_joins_retrieved_records() -> None:
 
 
 ###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("join", "derived"),
+    [
+        ({"predicate": "within_distance", "distance_km": 5}, True),
+        ({"predicate": "intersects"}, False),
+    ],
+)
+async def test_within_distance_join_completes_a_planned_buffer_and_join(
+    join, derived
+) -> None:
+    # Live 2026-12-26: "pharmacies within 400 m of a hospital" was planned as a
+    # buffer then a join, so the equivalent single join never offered the map
+    # and the run looped until its call limit.
+    value, repo, regions, quakes = _geometry_fixture(["buffer", "spatial_join"])
+    result = await EvidenceToolHandler(repository=repo).transform(
+        TransformEvidenceInput(
+            evidence_refs=[regions, quakes],
+            operations=[
+                {
+                    "op": "spatial_join",
+                    "target_ref": regions,
+                    "join_ref": quakes,
+                    "mode": "filter",
+                    **join,
+                }
+            ],
+        ),
+        value,
+    )
+    value.tool_results.append(result)
+
+    assert result.status == "success"
+    pending = pending_native_requirements(value)
+    assert ("result_locations_derived" not in pending) is derived
+
+
+###############################################################################
 def test_transform_needs_an_input_and_one_buffer_source() -> None:
     from pydantic import ValidationError
 

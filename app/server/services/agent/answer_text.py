@@ -358,7 +358,8 @@ def evidence_findings(state: AgentRunState) -> str:
             )
             if isinstance(value, (int, float))
             and not isinstance(value, bool)
-            and key not in {"latitude", "longitude", "id", "elevation", "joined_count"}
+            and key.removeprefix("join_")
+            not in {"latitude", "longitude", "id", "elevation", "joined_count"}
         ][:2]
         event_time = values.get("time")
         if values.get("category") == "earthquake" and isinstance(event_time, str):

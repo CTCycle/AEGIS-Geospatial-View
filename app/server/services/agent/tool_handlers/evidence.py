@@ -519,9 +519,10 @@ class EvidenceToolHandler:
             str(item["op"]) for item in operations if item.get("op") in _GEOMETRY_OPS
         ]
         geometry_operations = [
-            str(item["kind"] if item["op"] == "overlay" else item["op"])
+            step
             for item in operations
             if item.get("op") in _GEOMETRY_OPS
+            for step in _performed_geometry_steps(item)
         ]
         if geometry_kinds:
             # Derived areas, joins and overlays name the operations and the
@@ -809,6 +810,24 @@ def _count_cut_by_limit(
         if error is None and isinstance(cap, int) and len(before) > cap
         else None
     )
+
+
+###############################################################################
+def _performed_geometry_steps(operation: dict[str, Any]) -> list[str]:
+    """The geometry steps one operation stands for.
+
+    A within-distance join buffers its target first, so it completes a request
+    planned as a buffer followed by a join.
+    """
+
+    if operation["op"] == "overlay":
+        return [str(operation["kind"])]
+    if (
+        operation["op"] == "spatial_join"
+        and operation.get("predicate") == "within_distance"
+    ):
+        return ["buffer", "spatial_join"]
+    return [str(operation["op"])]
 
 
 ###############################################################################

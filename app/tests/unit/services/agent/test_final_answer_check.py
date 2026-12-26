@@ -270,6 +270,13 @@ def test_a_comparison_answer_cites_each_targets_value_or_their_difference() -> N
     assert not check_final_answer(
         "The strongest was M 6.1.", target_names=[], cite_groups=[[6.1, 4.0]]
     )
+    # Live 2026-12-26: a right answer was replaced for writing its count out.
+    assert not check_final_answer(
+        "Six pharmacies lie close to a hospital.", target_names=[], cite_groups=[[6.0]]
+    )
+    assert check_final_answer(
+        "Four pharmacies lie close to a hospital.", target_names=[], cite_groups=[[6.0]]
+    )
 
 
 ###############################################################################
