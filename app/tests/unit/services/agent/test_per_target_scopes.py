@@ -21,6 +21,7 @@ from server.domain.agent.capability_route import (
     AgentRunState,
     AgentTemporalScope,
     CapabilityRoute,
+    RenderObservation,
     TargetRequirement,
     CompletionContract,
 )
@@ -30,7 +31,7 @@ from server.domain.llm.types import LLMResult, LLMToolCall
 from server.domain.agent.tool_result import ToolExecutionMetadata, ToolResult
 from server.domain.geospatial.providers import ProviderResponse
 from server.services.agent.agent_loop import AgentLoop
-from server.services.agent.answer_text import evidence_findings
+from server.services.agent.answer_text import answer_violations, evidence_findings
 from server.services.agent.run_obligations import compile_native_goal, completion_checks
 from server.services.agent.run_context import AgentLoopRequest
 from server.services.agent.capability_router import CapabilityRouter
@@ -446,6 +447,34 @@ def test_a_comparison_map_must_show_every_requested_place() -> None:
     only_rome = contract.violations([12.0, 41.5, 13.0, 42.3])
     assert any("Milan" in item for item in only_rome)
     assert not contract.violations([8.5, 41.0, 13.0, 46.0])
+
+
+###############################################################################
+def test_a_layer_total_may_be_cited_when_only_part_of_it_is_in_view() -> None:
+    state = _state(_compound_route(presentation="map"))
+    state.active_map_session = _map(_markers("18.3 °C", "19.4 °C"))
+
+    def _count_violations(claimed: int, in_view: int) -> list[str]:
+        state.render_observations = [
+            RenderObservation(
+                map_session_id="map-1",
+                collection_revision=1,
+                attempt=1,
+                status="ready",
+                overlay_results=[
+                    {
+                        "overlay_id": PLACE_MARKERS_INSTANCE_ID,
+                        "rendered_feature_count": in_view,
+                    }
+                ],
+            )
+        ]
+        text = f"The map shows {claimed} stations around Rome and Milan."
+        return [item for item in answer_violations(state, text) if "claims" in item]
+
+    assert not _count_violations(claimed=2, in_view=1)
+    assert _count_violations(claimed=3, in_view=1)
+    assert _count_violations(claimed=2, in_view=0)
 
 
 ###############################################################################

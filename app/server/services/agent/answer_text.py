@@ -129,8 +129,16 @@ def answer_violations(state: AgentRunState, candidate: str) -> list[str]:
         observation = (
             state.render_observations[-1] if state.render_observations else None
         )
+        held = {
+            item.instance_id: len(
+                json_array(json_object(item.descriptor.get("data")).get("features"))
+            )
+            for item in visible
+        }
+        # The browser counts what is in view; a layer it shows still holds the
+        # features outside the view, so its own total is a true count too.
         counts = [
-            value
+            max(value, held.get(str(item.get("overlay_id")), 0)) if value else 0
             for item in (observation.overlay_results if observation else [])
             if isinstance(value := item.get("rendered_feature_count"), int)
         ]

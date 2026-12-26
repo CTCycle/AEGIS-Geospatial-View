@@ -88,7 +88,7 @@ _NEGATION = re.compile(
 )
 # "couldn't get them to draw on the map": the clause denies what follows.
 _DENIED_CLAUSE = re.compile(
-    r"(?:\bnot|n't|\bnever|\bunable to)\b[^.!?;:,\n]*$", re.IGNORECASE
+    r"(?:\bnot|n't|\bnever|\bnothing|\bunable to)\b[^.!?;:,\n]*$", re.IGNORECASE
 )
 # "can be shown on the map" offers a map; it does not describe one.
 # "I can still put London on the map" offers; "you can see fires on the map" claims.
