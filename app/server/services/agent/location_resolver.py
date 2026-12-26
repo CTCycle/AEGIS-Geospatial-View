@@ -176,6 +176,9 @@ class LocationResolver:
     ADMINISTRATIVE_RESULT_TYPES = frozenset(
         {"country", "state", "region", "county", "province", "administrative"}
     )
+    # The geocoder's class for a kind of place that people name with its type
+    # word: "JFK Airport" is an aerodrome whose names never say "airport".
+    TRANSPORT_RESULT_CLASSES = {"airport": "aeroway", "station": "railway"}
     CITY_RESULT_TYPES = frozenset({"city", "town", "village", "municipality", "hamlet"})
     # First-level subdivisions that are exactly one city (Tokyo Metropolis,
     # federal cities, city-states).  Geocoder fields cannot tell these apart
@@ -941,7 +944,7 @@ class LocationResolver:
             ]
             if len(options) > 1:
                 return ClarificationRequest(
-                    question=f"Which location do you mean: {', '.join(options)}?",
+                    question=f"Which location do you mean: {' or '.join(options)}?",
                     reason="The geocoder returned multiple same-level candidates with similar confidence.",
                     missing_fields=["location"],
                     options=options
@@ -1148,13 +1151,27 @@ class LocationResolver:
         )
         candidate_text = f"{display} {structured}".strip()
         # "Sahara desert" names the desert "Sahara": the type is not in the name.
-        type_word = self._normalize_text(
-            str(candidate.get("selected_result_type") or "")
+        type_words = {
+            self._normalize_text(str(candidate.get("selected_result_type") or ""))
+        }
+        if self.TRANSPORT_RESULT_CLASSES.get(signal.signal_type) == candidate.get(
+            "selected_result_class"
+        ):
+            type_words.add(signal.signal_type)
+        names = self._normalize_text(
+            " ".join(
+                [
+                    str(candidate.get("display_name") or "").split(",")[0],
+                    *(str(value) for value in namedetails.values()),
+                ]
+            )
         )
-        if type_word and target_components:
+        for type_word in type_words - {""}:
+            if not target_components:
+                break
             named = target_components[0].removesuffix(f" {type_word}")
             if named != target_components[0] and self._contains_location_text(
-                display.split(",")[0], named
+                names, named
             ):
                 target = target.replace(target_components[0], named, 1)
                 target_components = (named, *target_components[1:])
@@ -1275,8 +1292,6 @@ class LocationResolver:
             if result_type in self.ADMINISTRATIVE_RESULT_TYPES:
                 return False
             if result_type in self.CITY_RESULT_TYPES:
-                return False
-            if result_class in {"administrative", "boundary"}:
                 return False
         elif signal.signal_type in {
             "region",
@@ -2087,7 +2102,7 @@ class LocationResolver:
             if label and label not in options:
                 options.append(label)
         return ClarificationRequest(
-            question=f"Which location do you mean: {', '.join(options)}?",
+            question=f"Which location do you mean: {' or '.join(options)}?",
             reason=reason,
             missing_fields=["location"],
             # A partial candidate list would hide valid answers; offer the

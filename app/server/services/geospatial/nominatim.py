@@ -29,7 +29,41 @@ from server.configurations.settings import NominatimSettings
 _CITY_RESULT_TYPES = {"city", "town", "village", "municipality", "hamlet"}
 _LOCALITY_KEYS = ("city", "town", "village", "municipality")
 _PARENT_KEYS = ("county", "state_district", "state", "region", "province")
+_ADMINISTRATIVE_CLASSES = {"administrative", "boundary"}
+# Kinds of object a request names outright: when the geocoder has none for the
+# full phrase, a shorter form of the name is worth trying.
+_DISTINCT_OBJECT_KINDS = {"airport", "river", "station"}
+# Stops and entrances are named after the place they serve.
+_NAMED_AFTER_TYPES = {
+    "bus_stop",
+    "platform",
+    "stop",
+    "subway_entrance",
+    "train_station_entrance",
+    "tram_stop",
+}
 _STATE_LEVEL_EXPECTATIONS = {"administrative_geometry", "region", "state", "province"}
+
+
+###############################################################################
+def _is_administrative_area(class_name: str, type_name: str) -> bool:
+    """Whether a result is an administrative area.
+
+    A protected area such as a national park is also mapped as a boundary, but
+    it is a place in its own right.
+    """
+
+    return class_name in _ADMINISTRATIVE_CLASSES and type_name not in {
+        "national_park",
+        "protected_area",
+    }
+
+
+###############################################################################
+def _normalize_provider_item(item: dict[str, Any]) -> dict[str, Any]:
+    """Name the feature class ``class``: the ``jsonv2`` format says ``category``."""
+
+    return {**item, "class": item.get("class") or item.get("category") or ""}
 
 
 ###############################################################################
@@ -121,6 +155,16 @@ class NominatimService:
         queries = self.compose_query_variants(address, city, country_name)
         if not queries:
             return None
+        if expected_location_type in {"airport", "station"} and (
+            expected_location_type not in self.tokenize(address)
+        ):
+            # "Schiphol" alone finds only the hamlet the airport is named after.
+            queries.insert(
+                1,
+                self.compose_query(
+                    f"{address} {expected_location_type}", city, country_name
+                ),
+            )
         effective_limit = max(1, min(10, int(limit or 1)))
         ranked: list[dict[str, Any]] = []
         fallback_ranked: list[dict[str, Any]] = []
@@ -207,6 +251,13 @@ class NominatimService:
             ):
                 fallback_ranked = candidate_ranked
                 fallback_query = candidate_query
+                continue
+            if expected_location_type in _DISTINCT_OBJECT_KINDS and not (
+                self._is_requested_kind(candidate_ranked[0], expected_location_type)
+            ):
+                if not fallback_ranked:
+                    fallback_ranked = candidate_ranked
+                    fallback_query = candidate_query
                 continue
             ranked = candidate_ranked
             selected_query = candidate_query
@@ -504,15 +555,22 @@ class NominatimService:
         }:
             # A named object is not a rival to a road of the same name: only
             # a street, road or address request is about roads.
-            excluded_classes = {"administrative", "boundary"}
-            if expected not in {"address", "road", "street"}:
-                excluded_classes.add("highway")
-            same_level_candidates = [
-                candidate
-                for candidate in ranked
-                if str(candidate.get("selected_result_class") or "").lower()
-                not in excluded_classes
-            ]
+            about_roads = expected in {"address", "road", "street"}
+            same_level_candidates: list[dict[str, Any]] = []
+            for candidate in ranked:
+                class_name = str(candidate.get("selected_result_class") or "").lower()
+                type_name = str(candidate.get("selected_result_type") or "").lower()
+                if _is_administrative_area(class_name, type_name) or (
+                    class_name == "highway" and not about_roads
+                ):
+                    continue
+                same_level_candidates.append(candidate)
+            if expected in _DISTINCT_OBJECT_KINDS:
+                same_level_candidates = [
+                    candidate
+                    for candidate in same_level_candidates
+                    if self._is_requested_kind(candidate, expected)
+                ] or same_level_candidates
         elif expected in {"neighborhood", "neighbourhood", "district"}:
             same_level_candidates = [
                 candidate for candidate in ranked if self._district_candidate(candidate)
@@ -738,6 +796,18 @@ class NominatimService:
         typed boundary/centroid pairing when the provider omits parents.
         """
 
+        if left.get("wikidata_id") and left.get("wikidata_id") == right.get(
+            "wikidata_id"
+        ):
+            return True
+        if (
+            left.get("selected_result_type") == "river"
+            and right.get("selected_result_type") == "river"
+            and left.get("geocoder_importance")
+            and left.get("geocoder_importance") == right.get("geocoder_importance")
+        ):
+            # Segments of one river share the prominence of its one article.
+            return True
         left_locality, left_country, left_parent = self._locality_identity(left)
         right_locality, right_country, right_parent = self._locality_identity(right)
         if not (
@@ -828,7 +898,7 @@ class NominatimService:
         cache_key = urlencode(sorted(params.items()))
         cached = self._cache_get(self._search_cache, cache_key)
         if cached is not None:
-            return [dict(item) for item in cached]
+            return [_normalize_provider_item(item) for item in cached]
         data = self._perform_json_request(
             url=f"{self.base_url}?{urlencode(params)}",
             cache_key=cache_key,
@@ -839,7 +909,7 @@ class NominatimService:
             raise GeocoderUnavailableError("The place lookup service did not respond.")
         if not is_json_array(data):
             return []
-        return [item for item in data if is_json_object(item)]
+        return [_normalize_provider_item(item) for item in data if is_json_object(item)]
 
     # -------------------------------------------------------------------------
     def perform_reverse_request(self, params: dict[str, str]) -> dict[str, Any] | None:
@@ -1049,17 +1119,11 @@ class NominatimService:
             # region.  The explicit address type is the safer granularity
             # signal for rejecting that downgrade.
             return 0.0
+        administrative = _is_administrative_area(class_name, type_name)
         if expected in {"poi", "address"}:
-            if class_name in {"amenity", "tourism", "building", "shop", "highway"}:
-                return 3.0
-            if class_name in {"boundary", "administrative"} or type_name in {
-                "city",
-                "state",
-                "region",
-                "county",
-            }:
+            if administrative or type_name in {"city", "state", "region", "county"}:
                 return 0.0
-            return 2.0
+            return 1.0 if type_name in _NAMED_AFTER_TYPES else 2.0
         feature_scores = {
             "airport": {
                 ("aeroway", "aerodrome"),
@@ -1067,9 +1131,14 @@ class NominatimService:
                 ("aeroway", "heliport"),
             },
             "landmark": {
+                ("amenity", "*"),
+                ("boundary", "*"),
+                ("building", "*"),
                 ("historic", "*"),
-                ("tourism", "*"),
+                ("leisure", "*"),
                 ("man_made", "*"),
+                ("natural", "*"),
+                ("tourism", "*"),
             },
             "river": {
                 ("waterway", "river"),
@@ -1085,28 +1154,24 @@ class NominatimService:
             },
         }
         if expected in feature_scores:
+            if administrative:
+                return 0.0
             candidates_for_type = feature_scores[expected]
             if (class_name, type_name) in candidates_for_type or (
                 class_name,
                 "*",
             ) in candidates_for_type:
                 return 3.0
-            if class_name in {"administrative", "boundary"}:
-                return 0.0
             return 0.5
         if expected == "feature":
-            return 0.0 if class_name in {"administrative", "boundary"} else 1.0
+            return 0.0 if administrative else 1.0
         if expected == "city" and type_name in {
             "city",
             "town",
             "village",
             "municipality",
         }:
-            # Prefer the point locality when Nominatim returns both a city
-            # centroid and its enclosing municipality boundary. The latter
-            # is still a valid city target, but its centroid can be several
-            # kilometres away from the requested urban centre.
-            return 3.1
+            return 3.0
         if expected in {"city", "municipality"} and type_name in {
             "administrative",
             "boundary",
@@ -1182,6 +1247,21 @@ class NominatimService:
         }:
             return 2.0
         return 1.0
+
+    # -------------------------------------------------------------------------
+    def _is_requested_kind(self, candidate: dict[str, Any], expected: str) -> bool:
+        return (
+            self._location_type_matches(
+                expected_location_type=expected,
+                data={
+                    "class": candidate.get("selected_result_class"),
+                    "type": candidate.get("selected_result_type"),
+                },
+                address=None,
+                query="",
+            )
+            >= 3.0
+        )
 
     # -------------------------------------------------------------------------
     @staticmethod
@@ -1264,7 +1344,26 @@ class NominatimService:
             score = confidence + text_bonus + location_type_bonus + importance_bonus
             scored.append((location_type_bonus, score, formatted))
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return [item[2] for item in scored]
+        ranked = [item[2] for item in scored]
+        if expected_location_type == "city":
+            self._prefer_locality_point(ranked)
+        return ranked
+
+    # -------------------------------------------------------------------------
+    def _prefer_locality_point(self, ranked: list[dict[str, Any]]) -> None:
+        """Lead with the city's own point rather than its municipality boundary.
+
+        The boundary's centre can be several kilometres from the urban centre.
+        Only a point for the same city counts, not another city of that name.
+        """
+
+        if not ranked or ranked[0]["selected_result_type"] in _CITY_RESULT_TYPES:
+            return
+        for index, candidate in enumerate(ranked[1:], start=1):
+            is_point = candidate["selected_result_type"] in _CITY_RESULT_TYPES
+            if is_point and self._same_named_entity(ranked[0], candidate):
+                ranked.insert(0, ranked.pop(index))
+                return
 
     # -------------------------------------------------------------------------
     def _candidate_matches_requested_target(

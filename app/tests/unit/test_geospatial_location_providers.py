@@ -1171,3 +1171,89 @@ def test_nominatim_retries_a_leading_article_only_for_a_more_prominent_place(
     assert result is not None
     assert result["lat"] == expected_lat
     assert queries == ["The Louvre", "Louvre"]
+
+
+# Trimmed live answers in the wire format, which names the class "category".
+_BOSTON = [
+    ("boundary", "administrative", "city", 0.773, 42.36, -71.06, "Q100",
+     "Boston, Suffolk County, Massachusetts, United States",
+     {"city": "Boston", "state": "Massachusetts", "country": "United States"}),
+    ("place", "town", "town", 0.536, 52.98, -0.02, "Q311975",
+     "Boston, Lincolnshire, England, United Kingdom",
+     {"town": "Boston", "state": "England", "country": "United Kingdom"}),
+]  # fmt: skip
+_BARI = [
+    ("amenity", "bar", "amenity", 0.0, 41.153, 16.773, None,
+     "Station, Tangenziale di Bari, Bari, Apulia, Italy", {"city": "Bari"}),
+    ("railway", "station", "railway", 0.38, 41.118, 16.870, "Q801354",
+     "Bari Centrale, Municipio 2, Bari, Apulia, Italy", {"city": "Bari"}),
+]  # fmt: skip
+_ETNA = [
+    ("boundary", "administrative", "village", 0.34, 40.74, -85.56, None,
+     "Mount Etna, Huntington County, Indiana, United States", {}),
+    ("boundary", "protected_area", "protected_area", 0.347, 37.75, 14.97, None,
+     "Mount Etna, Catania, Sicily, Italy", {}),
+]  # fmt: skip
+_BRIDGE = [
+    ("bridge", "yes", "bridge", 0.541, 37.82, -122.47, "Q44440",
+     "Golden Gate Bridge, San Francisco, California, United States", {}),
+    ("man_made", "bridge", "man_made", 0.541, 37.81, -122.48, "Q44440",
+     "Golden Gate Bridge, Marin County, California, United States", {}),
+]  # fmt: skip
+_DANUBE = [
+    ("waterway", "river", "river", 0.734, 47.53, 19.04, None,
+     "Danube, 5th district, Budapest, Hungary", {}),
+    ("waterway", "river", "river", 0.734, 48.05, 17.21, None,
+     "Danube, Bratislava, Slovakia", {}),
+]  # fmt: skip
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("rows", "name", "expected_type", "latitude"),
+    [
+        (_BOSTON, "Boston", "city", 42.36),
+        (_BARI, "Bari station", "station", 41.118),
+        (_ETNA, "Mount Etna", "feature", 37.75),
+        (_BRIDGE, "Golden Gate Bridge", "landmark", 37.81),
+        (_DANUBE, "Danube", "river", 47.53),
+    ],
+)
+def test_nominatim_picks_the_requested_kind_from_live_shaped_answers(
+    monkeypatch: pytest.MonkeyPatch,
+    rows: list[tuple],
+    name: str,
+    expected_type: str,
+    latitude: float,
+) -> None:
+    payload = [
+        {
+            "category": category,
+            "type": kind,
+            "addresstype": address_type,
+            "importance": importance,
+            "lat": str(lat),
+            "lon": str(lon),
+            "name": label.split(",")[0],
+            "display_name": label,
+            "address": address,
+            "extratags": {"wikidata": wikidata} if wikidata else {},
+        }
+        for category, kind, address_type, importance, lat, lon, wikidata, label, address in rows
+    ]
+    service = NominatimService(user_agent="test-suite", timeout=0.1)
+    monkeypatch.setattr(service, "_perform_json_request", lambda **_: payload)
+
+    selected = run_async_in_thread(
+        service.extract_coordinates(
+            address=name,
+            city=None,
+            country_name=None,
+            country_code=None,
+            expected_location_type=expected_type,
+        )
+    )
+
+    assert selected is not None
+    assert selected["lat"] == latitude
+    assert "ambiguous_candidates" not in selected
