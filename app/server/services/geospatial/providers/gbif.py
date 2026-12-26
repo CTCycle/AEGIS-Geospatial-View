@@ -168,6 +168,8 @@ class GBIFProvider(GeospatialProvider):
                 ),
             )
         )
+        if not is_json_array(search.get("results")):
+            raise ProviderMalformedPayloadError("GBIF payload is missing results.")
         wanted = _name_key(term)
         for raw in json_array(search.get("results")):
             usage = json_object(raw)

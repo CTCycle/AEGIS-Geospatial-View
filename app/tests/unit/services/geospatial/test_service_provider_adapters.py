@@ -637,6 +637,19 @@ def test_gbif_rejects_an_unmatched_taxon_instead_of_returning_unfiltered_records
         )
     assert not any("occurrence/search" in url for url in requested)
 
+    # A broken answer says nothing about whether the taxon exists.
+    broken, _urls = _provider_for_payload({"error": "internal"})
+    with pytest.raises(ProviderMalformedPayloadError):
+        asyncio.run(
+            broken.fetch(
+                ProviderRequest(
+                    capability_id="gbif_species_occurrences",
+                    bbox=(8.0, 46.0, 9.0, 47.0),
+                    params={"taxon": "birds"},
+                )
+            )
+        )
+
 
 ###############################################################################
 def test_gbif_flags_capped_results_as_truncated() -> None:
