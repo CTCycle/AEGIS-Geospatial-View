@@ -604,3 +604,16 @@ def test_missing_data_is_told_apart_from_data_never_requested() -> None:
         )
     )
     assert "data_requests" not in build_completion_summary(state, {}).model_view()
+
+
+###############################################################################
+def test_records_said_to_be_left_out_are_not_map_claims() -> None:
+    kwargs = {"target_names": [], "feature_count": 181}
+    for text in (
+        "The map shows 120 stop records, with 199 features outside the area removed.",
+        "The map leaves out nothing else: I excluded 199 features beyond the city.",
+    ):
+        assert not check_final_answer(text, **kwargs)
+    assert check_final_answer(
+        "The map shows 199 features, with 5 records removed.", **kwargs
+    )

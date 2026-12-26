@@ -35,6 +35,13 @@ _MAP_ITEM_CLAIM = re.compile(
     r"earthquakes?|quakes?|incidents?|sites?|stations?|observations?)\b",
     re.IGNORECASE,
 )
+# Records said to be left out ("199 features outside the area removed") are
+# the opposite of a claim that they are on the map.
+_LEFT_OUT = (
+    r"(?:removed|excluded|omitted|discarded|dropped|trimmed|left out|filtered out)"
+)
+_LEFT_OUT_BEFORE = re.compile(rf"\b{_LEFT_OUT}\s+(?:the\s+)?$", re.IGNORECASE)
+_LEFT_OUT_AFTER = re.compile(rf"^[^,.;:()]{{0,60}}\b{_LEFT_OUT}\b", re.IGNORECASE)
 _MAP_CONTEXT = re.compile(
     r"\b(?:map|plotted|rendered|displayed|drawn|markers?|pins?|layer)\b", re.IGNORECASE
 )
@@ -309,6 +316,10 @@ def check_final_answer(
         if not _MAP_CONTEXT.search(sentence) or _TRUNCATION_DISCLOSURE.search(sentence):
             continue
         for match in _MAP_ITEM_CLAIM.finditer(sentence):
+            if _LEFT_OUT_BEFORE.search(
+                sentence[: match.start()]
+            ) or _LEFT_OUT_AFTER.search(sentence[match.end() :]):
+                continue
             claimed = int(match.group("n").replace(",", ""))
             cut_total = any(claimed == total > shown for shown, total in truncations)
             if cut_total or (feature_count is not None and claimed > feature_count):
