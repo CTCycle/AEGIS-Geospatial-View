@@ -396,7 +396,8 @@ def register_agent_tools(
             prerequisites=frozenset(
                 {"route", "evidence", "evidence_analysis_required"}
             ),
-            idempotent=False,
+            # A pure function of stored evidence: repeating it adds nothing.
+            idempotent=True,
             semantic_validator=_evidence_semantic_validator,
         ),
         _registration(

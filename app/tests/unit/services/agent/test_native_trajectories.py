@@ -1688,6 +1688,9 @@ def test_compound_obligations_need_covering_evidence() -> None:
 def test_only_idempotent_tool_results_are_replayable() -> None:
     loop = make_loop(_ScriptedProvider([]), None)  # type: ignore[arg-type]
     assert loop.tool_registry.result_cacheable("discover_geospatial_capabilities")
+    # Live 2026-12-26: a run repeated one identical filter eleven times, each
+    # new evidence reference counting as progress, until its call limit.
+    assert loop.tool_registry.result_cacheable("transform_evidence")
     assert not loop.tool_registry.result_cacheable("execute_geospatial_capability")
     assert not loop.tool_registry.result_cacheable("unregistered_tool")
 
