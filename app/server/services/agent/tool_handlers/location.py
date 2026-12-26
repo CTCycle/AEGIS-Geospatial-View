@@ -28,6 +28,7 @@ from server.domain.agent.tool_result import (
     ToolExecutionMetadata,
     ToolResult,
 )
+from server.services.agent.basemap_intent import names_current_view
 from server.services.agent.location_resolver import (
     NO_CANDIDATE_REASON,
     LocationResolver,
@@ -70,8 +71,6 @@ LOGGER = logging.getLogger(__name__)
 _LANDMARK_CONFIDENCE_MARGIN = 0.05
 _DISTINCT_PLACE_DEGREES = 0.02
 
-# Reserved target for "this area" requests: the viewport the user sees.
-_CURRENT_VIEW_NAMES = frozenset({"current map view", "current view"})
 CURRENT_VIEW_LABEL = "Current map view"
 CURRENT_VIEW_SOURCE = "client_map_view"
 
@@ -157,7 +156,7 @@ class LocationToolHandler:
                 recovery="request_user_input",
                 started=started,
             )
-        if " ".join(query.casefold().replace("_", " ").split()) in _CURRENT_VIEW_NAMES:
+        if names_current_view(query):
             location = _current_view_location(state)
             if location is None:
                 return _failure(

@@ -143,6 +143,17 @@ def refers_to_layer(text: str) -> bool:
     return bool(set(re.findall(r"\w+", text.casefold())) & _LAYER_TERMS)
 
 
+# Reserved target for "this area" requests: the viewport the user sees.
+_CURRENT_VIEW_NAMES = frozenset({"current map view", "current view"})
+
+
+###############################################################################
+def names_current_view(text: str) -> bool:
+    """Return whether the text is the reserved name of the view the user sees."""
+
+    return " ".join(text.casefold().replace("_", " ").split()) in _CURRENT_VIEW_NAMES
+
+
 ###############################################################################
 def names_centre(text: str) -> bool:
     """Return whether the text points at a place's centre ("the city centre")."""

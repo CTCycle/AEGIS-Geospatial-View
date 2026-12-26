@@ -1633,9 +1633,13 @@ def test_router_opens_discovery_when_semantic_shortlist_is_empty() -> None:
 ###############################################################################
 @pytest.mark.parametrize(
     "target,kept",
-    [("Milan city center", []), ("Rome city centre", ["Rome city centre"])],
+    [
+        ("Milan city center", []),
+        ("current map view", []),
+        ("Rome city centre", ["Rome city centre"]),
+    ],
 )
-def test_zoom_on_the_shown_city_centre_is_not_a_new_place(
+def test_the_view_already_shown_is_not_a_new_place(
     target: str, kept: list[str]
 ) -> None:
     state = _state()

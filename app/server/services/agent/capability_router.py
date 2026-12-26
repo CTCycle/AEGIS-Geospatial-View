@@ -49,6 +49,7 @@ from server.services.agent.basemap_intent import (
     match_requested_basemap,
     names_basemap_style,
     names_centre,
+    names_current_view,
     refers_to_basemap,
     refers_to_layer,
 )
@@ -1365,8 +1366,10 @@ _VIEW_ANCHOR_FILLER = frozenset({"the", "city", "of", "s", "town", "historic"})
 
 
 def _is_view_anchor(ref: str, session: MapSession) -> bool:
-    """Return whether a map-state target is the centre of the place already shown."""
+    """Return whether a map-state target is the view or the centre already shown."""
 
+    if names_current_view(ref):
+        return True
     if not names_centre(ref):
         return False
     words = set(re.findall(r"\w+", ref.casefold()))
