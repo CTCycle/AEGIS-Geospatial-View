@@ -1476,6 +1476,9 @@ def _value_numbers(result: ToolResult, variable: str | None) -> list[float]:
         if result.tool_name == "transform_evidence"
         and isinstance(value := data.get(key), int)
     ]
+    listed = json_object(json_object(data.get("result")).get("pagination")).get("total")
+    if result.tool_name == "inspect_evidence" and isinstance(listed, int):
+        counts.append(float(listed))
     return [*counts, *(value for _, value in leaves)][:_MAX_EVIDENCE_NUMBERS]
 
 

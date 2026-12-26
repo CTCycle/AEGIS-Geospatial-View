@@ -4293,6 +4293,24 @@ def test_ranked_earthquake_findings_include_utc_event_time() -> None:
 
 
 ###############################################################################
+def test_an_inspected_listing_answers_with_its_total() -> None:
+    result = ToolResult(
+        call_id="list",
+        tool_name="inspect_evidence",
+        status="success",
+        summary="Read stored records.",
+        data={
+            "result": {
+                "records": [{"name": "Farmacia Uno"}],
+                "pagination": {"offset": 0, "returned": 1, "total": 8},
+            }
+        },
+        metadata=ToolExecutionMetadata(duration_ms=1),
+    )
+    assert 8.0 in _value_numbers(result, None)
+
+
+###############################################################################
 def test_a_join_answers_with_the_number_of_records_it_matched() -> None:
     result = ToolResult(
         call_id="near",
