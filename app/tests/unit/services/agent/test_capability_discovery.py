@@ -337,6 +337,7 @@ def test_shortlist_descriptors_carry_a_bounded_reason() -> None:
             ["VIIRS_SNPP_CorrectedReflectance_TrueColor"],
             [],
         ),
+        ("Get the nearby cafes in Rome", ["overpass_poi_amenities"], []),
         ("Show wildfires from NASA", ["MODIS_Combined_Thermal_Anomalies_Fire"], []),
         ("Show weather radar over Germany", ["rainviewer_precipitation_radar"], []),
         (

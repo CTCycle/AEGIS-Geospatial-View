@@ -1739,6 +1739,25 @@ _SOURCE_NAME_FILLER = frozenset(
         "map",
         "the",
         "and",
+        # Everyday words of catalog ids and names; none tells a user which
+        # source answered ("nearby cafes", "public transport", "regional").
+        "active",
+        "annual",
+        "change",
+        "combined",
+        "get",
+        "global",
+        "interest",
+        "local",
+        "location",
+        "nearby",
+        "open",
+        "points",
+        "potential",
+        "public",
+        "regional",
+        "total",
+        "type",
     }
 )
 
