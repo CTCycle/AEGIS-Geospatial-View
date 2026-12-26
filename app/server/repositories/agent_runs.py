@@ -288,19 +288,20 @@ class AgentRunRepository:
             filters: list[Any] = [AgentRunEventRecord.run_id == str(run_id)]
             if run_version is not None:
                 filters.append(AgentRunEventRecord.run_version == run_version)
-            rows = list(
-                session.scalars(
-                    select(AgentRunEventRecord)
-                    .where(*filters)
-                    .order_by(AgentRunEventRecord.sequence.desc())
-                    .limit(256)
-                ).all()
+            # Checkpoints carry whole run payloads, so read newest first and stop
+            # at the match instead of loading a run's full history.
+            payloads = session.scalars(
+                select(AgentRunEventRecord.payload_json)
+                .where(*filters)
+                .order_by(AgentRunEventRecord.sequence.desc())
+                .limit(256)
+                .execution_options(yield_per=1)
             )
-        for row in rows:
-            payload = _json_object(row.payload_json)
-            candidate = _task_state_from_payload(payload)
-            if candidate is not None:
-                return candidate
+            for payload in payloads:
+                candidate = _task_state_from_payload(_json_object(payload))
+                if candidate is not None:
+                    payloads.close()
+                    return candidate
         return None
 
     # -------------------------------------------------------------------------

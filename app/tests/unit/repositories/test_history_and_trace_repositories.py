@@ -3,11 +3,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 import sqlalchemy
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from server.contracts.events import RunEventCreate, RunEventType, RunEventVisibility
+from server.repositories import agent_runs
 from server.repositories.agent_run_events import AgentRunEventRepository
 from server.repositories.agent_runs import AgentRunRepository
 from server.repositories.chat_history import ChatHistoryRepository
@@ -391,3 +393,38 @@ def test_run_summary_page_supports_request_search() -> None:
     page = runs.list_run_summaries(conversation.id, query="rivers")
     assert len(page["runs"]) == 1
     assert page["runs"][0]["original_request"] == "find rivers"
+
+
+###############################################################################
+def test_latest_task_state_is_read_without_decoding_older_checkpoints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _backend()
+    conversations = ConversationRepository(backend)
+    runs = AgentRunRepository(backend)
+    events = AgentRunEventRepository(backend)
+    conversation = conversations.create_conversation("Checkpoints")
+    run = runs.create_run(conversation.id, "map rivers", "map rivers")
+    for iteration in range(1, 21):
+        events.append_event(
+            RunEventCreate(
+                conversation_id=conversation.id,
+                run_id=run.run_id,
+                run_version=1,
+                type=RunEventType.CHECKPOINT,
+                visibility=RunEventVisibility.INTERNAL,
+                payload={
+                    "payload": {
+                        "run_state": {"task_state": {"current_iteration": iteration}}
+                    }
+                },
+            )
+        )
+    read: list[object] = []
+    decode = agent_runs._json_object
+    monkeypatch.setattr(
+        agent_runs, "_json_object", lambda value: read.append(value) or decode(value)
+    )
+
+    assert runs.get_task_state(run.run_id) == {"current_iteration": 20}
+    assert len(read) == 1
