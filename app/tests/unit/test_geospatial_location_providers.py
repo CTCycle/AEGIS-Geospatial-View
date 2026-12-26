@@ -1200,6 +1200,12 @@ _BRIDGE = [
     ("man_made", "bridge", "man_made", 0.541, 37.81, -122.48, "Q44440",
      "Golden Gate Bridge, Marin County, California, United States", {}),
 ]  # fmt: skip
+_COVENT_GARDEN = [
+    ("amenity", "arts_centre", "amenity", 0.619, 51.513, -0.122, None,
+     "Royal Opera House, Bow Street, Covent Garden, London, United Kingdom", {}),
+    ("place", "suburb", "suburb", 0.585, 51.512, -0.124, None,
+     "Covent Garden, City of Westminster, London, United Kingdom", {}),
+]  # fmt: skip
 _DANUBE = [
     ("waterway", "river", "river", 0.734, 47.53, 19.04, None,
      "Danube, 5th district, Budapest, Hungary", {}),
@@ -1216,6 +1222,7 @@ _DANUBE = [
         (_BARI, "Bari station", "station", 41.118),
         (_ETNA, "Mount Etna", "feature", 37.75),
         (_BRIDGE, "Golden Gate Bridge", "landmark", 37.81),
+        (_COVENT_GARDEN, "Covent Garden", "landmark", 51.512),
         (_DANUBE, "Danube", "river", 47.53),
     ],
 )
@@ -1257,3 +1264,40 @@ def test_nominatim_picks_the_requested_kind_from_live_shaped_answers(
     assert selected is not None
     assert selected["lat"] == latitude
     assert "ambiguous_candidates" not in selected
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("address", "latitude"), [("central Padua", 45.41), ("Central Park", 40.78)]
+)
+def test_nominatim_reads_central_as_a_qualifier_unless_it_is_part_of_the_name(
+    monkeypatch: pytest.MonkeyPatch, address: str, latitude: float
+) -> None:
+    def place(name: str, kind: str, importance: float, lat: float) -> dict:
+        return {
+            "category": "place",
+            "type": kind,
+            "addresstype": kind,
+            "importance": importance,
+            "lat": str(lat),
+            "lon": "11.88",
+            "name": name,
+            "display_name": name,
+            "address": {"country": "X", kind: name},
+        }
+
+    answers = {
+        "central Padua": [place("Padua", "village", 0.2, 5.13)],
+        "Padua": [place("Padua", "city", 0.7, 45.41)],
+        "Central Park": [place("Central Park", "park", 0.6, 40.78)],
+        "Park": [place("Park", "city", 0.9, 1.0)],
+    }
+    service = NominatimService(user_agent="test-suite", timeout=0.1)
+    monkeypatch.setattr(service, "perform_request", lambda params: answers[params["q"]])
+
+    selected = run_async_in_thread(
+        service.extract_coordinates(address, None, None, None)
+    )
+
+    assert selected is not None
+    assert selected["lat"] == latitude

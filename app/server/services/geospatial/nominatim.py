@@ -82,6 +82,12 @@ class NominatimService:
     LEADING_ARTICLE_RE = re.compile(r"^the\s+(?P<name>\S.*)$", re.IGNORECASE)
     # Provider importance gap that justifies dropping a leading article.
     ARTICLE_PROMINENCE_MARGIN = 0.2
+    # "central Padua" asks for Padua: the qualifier is not part of the name.
+    CENTRE_QUALIFIER_RE = re.compile(
+        r"^(?:central|downtown)\s+(?P<name>\S.*)$", re.IGNORECASE
+    )
+    # Share of the leading importance that makes an exactly named rival comparable.
+    COMPARABLE_IMPORTANCE = 0.9
     GENERIC_QUERY_DESCRIPTORS = frozenset(
         {
             "site",
@@ -312,12 +318,17 @@ class NominatimService:
         The geocoder indexes landmarks without the English article, so "The
         Louvre" matches only an obscure peak that carries the article in its
         name. The article-free result replaces it only when it is clearly more
-        prominent, which keeps names such as "The Hague" intact.
+        prominent, which keeps names such as "The Hague" intact. "Central
+        Padua" is retried as the city "Padua" unless a place has that very name.
         """
 
-        match = self.LEADING_ARTICLE_RE.match(str(address or "").strip())
+        text = str(address or "").strip()
+        match = self.LEADING_ARTICLE_RE.match(text)
         if match is None:
-            return None
+            match = self.CENTRE_QUALIFIER_RE.match(text)
+            if match is None or (ranked and self._names_query(ranked[0], text)):
+                return None
+            expected_location_type = "city"
         reduced = match.group("name").strip()
         query = self.compose_query(reduced, city, country_name)
         if not reduced or not query:
@@ -347,6 +358,13 @@ class NominatimService:
             fetched_at=fetched_at,
         )
         if not candidates:
+            return None
+        if expected_location_type == "city" and not _CITY_RESULT_TYPES.intersection(
+            {
+                candidates[0]["selected_result_type"],
+                candidates[0]["selected_address_type"],
+            }
+        ):
             return None
 
         if (
@@ -1347,7 +1365,27 @@ class NominatimService:
         ranked = [item[2] for item in scored]
         if expected_location_type == "city":
             self._prefer_locality_point(ranked)
+        elif expected_location_type not in _DISTINCT_OBJECT_KINDS:
+            self._prefer_exact_name(ranked, address or query)
         return ranked
+
+    # -------------------------------------------------------------------------
+    def _prefer_exact_name(self, ranked: list[dict[str, Any]], name: str) -> None:
+        """Lead with the place called exactly that over one merely nicknamed so.
+
+        "Covent Garden" is also a local name of the Royal Opera House, which is
+        slightly more prominent than the district itself.
+        """
+
+        if not ranked or self._names_query(ranked[0], name):
+            return
+        floor = self.COMPARABLE_IMPORTANCE * _leading_importance(ranked)
+        for index, candidate in enumerate(ranked[1:], start=1):
+            if (
+                float(candidate.get("geocoder_importance") or 0.0) >= floor > 0
+            ) and self._names_query(candidate, name):
+                ranked.insert(0, ranked.pop(index))
+                return
 
     # -------------------------------------------------------------------------
     def _prefer_locality_point(self, ranked: list[dict[str, Any]]) -> None:
