@@ -25,6 +25,7 @@ from server.services.agent.final_answer_check import (
     drop_unsupported_time_zone_claims,
     only_omissions,
 )
+from server.services.agent.policy_engine import route_execution_is_optional
 from server.services.agent.tool_executor import ToolExecutor, build_rejection_feedback
 from server.services.agent.completion import (
     CompletionEvaluator,
@@ -691,6 +692,7 @@ class AgentLoop:
                 or (
                     bool(state.completion_requirements)
                     and not pending_native_requirements(state)
+                    and not route_execution_is_optional(route)
                 )
             )
         ):

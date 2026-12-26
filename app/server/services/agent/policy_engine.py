@@ -443,6 +443,19 @@ def route_offers_capability_execution(route: Any) -> bool:
 
 
 ###############################################################################
+def route_execution_is_optional(route: Any) -> bool:
+    """Whether a route offers execution its completion contract does not require.
+
+    Its met requirements (a resolved place) therefore do not mean the question
+    is answered; the model decides when it is.
+    """
+
+    return route_offers_capability_execution(
+        route
+    ) and not route_allows_capability_execution(route)
+
+
+###############################################################################
 def is_text_location_lookup(route: Any) -> bool:
     """Whether a route asks only for where a place is, answered as text.
 
@@ -464,5 +477,6 @@ __all__ = [
     "PolicyEngine",
     "is_text_location_lookup",
     "route_allows_capability_execution",
+    "route_execution_is_optional",
     "route_offers_capability_execution",
 ]

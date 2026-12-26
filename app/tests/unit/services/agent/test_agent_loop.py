@@ -2497,6 +2497,44 @@ async def test_successful_tool_is_followed_by_one_final_model_step() -> None:
 
 ###############################################################################
 @pytest.mark.asyncio
+async def test_a_source_question_is_not_answered_by_resolving_its_place() -> None:
+    route_call = _route_call()
+    route_call.tool_calls[0].arguments.update(
+        primary_domain="provider_discovery",
+        capability_queries=["gtfs transit feeds"],
+        location_mode="target",
+        target_refs=["Denmark"],
+    )
+    step = LLMResult(
+        content="",
+        tool_calls=[LLMToolCall(id="call-1", name="test_tool", arguments={})],
+    )
+    provider = FakeProvider(
+        [route_call, step, LLMResult(content="Denmark publishes two feeds.")]
+    )
+    state = _state()
+    state.user_message = "Which GTFS transit feeds are published for Denmark?"
+    state.location_refs["denmark"] = ResolvedLocation(
+        label="Denmark", latitude=55.67, longitude=10.33
+    )
+
+    outcome = await _loop(provider).run(
+        AgentLoopRequest(
+            provider="fake",
+            model="fake-model",
+            state=state,
+            budget=AgentExecutionBudget(total_seconds=10, hard_max_seconds=10),
+        )
+    )
+
+    assert outcome.state.completion_requirements == ["location_resolved"]
+    assert outcome.final_text == "Denmark publishes two feeds."
+    # Every model call after routing still had tools to look for a source with.
+    assert all(item["request"].tools for item in provider.requests[1:])
+
+
+###############################################################################
+@pytest.mark.asyncio
 async def test_an_empty_final_answer_gets_one_correction_then_an_honest_fallback() -> (
     None
 ):
