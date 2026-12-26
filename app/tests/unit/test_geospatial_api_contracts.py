@@ -30,6 +30,7 @@ from server.services.geospatial.provider_registry import ProviderRegistry
 from server.services.geospatial.rainviewer import RainViewerService
 from server.services.geospatial.runtime_registry import RuntimeRegistry
 from server.services.geospatial.providers.base import (
+    ProviderAuthError,
     ProviderTimeoutError,
     ProviderUnavailableError,
     ProviderRequest,
@@ -459,6 +460,19 @@ def test_geospatial_gibs_stable_capability_maps_to_provider_layer_and_time() -> 
     assert query["bbox"] == [
         ",".join(str(value) for value in web_mercator_tile_bbox(2, 1, 3))
     ]
+
+
+###############################################################################
+def test_a_keyless_source_that_refuses_a_tile_does_not_blame_credentials() -> None:
+    service = _build_api_service(ProviderRegistry(providers=[]))
+
+    async def refuse(url: str, headers: dict[str, str] | None = None) -> bytes:
+        raise ProviderAuthError("403")
+
+    service._fetch_binary_url = refuse  # type: ignore[method-assign]
+
+    with pytest.raises(GeospatialTileRequestError, match="refused the tile request"):
+        run_async_in_thread(service.fetch_capability_tile("eea_noise_end2022", 4, 5, 6))
 
 
 ###############################################################################

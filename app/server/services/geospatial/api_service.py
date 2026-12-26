@@ -224,6 +224,18 @@ class GeospatialApiService:
             raise GeospatialTileRequestError("TomTom tile request failed.") from exc
 
     # -------------------------------------------------------------------------
+    def _tile_rejection(
+        self, manifest: dict[str, Any], provider: str
+    ) -> GeospatialTileCredentialError | GeospatialTileRequestError:
+        name = self._humanize_provider(provider)
+        if json_object(manifest.get("auth")).get("required"):
+            return GeospatialTileCredentialError(
+                f"{name} rejected the configured credentials."
+            )
+        # There is no credential to correct for a keyless source.
+        return GeospatialTileRequestError(f"{name} refused the tile request.")
+
+    # -------------------------------------------------------------------------
     async def fetch_capability_tile(
         self,
         capability_id: str,
@@ -281,15 +293,11 @@ class GeospatialApiService:
                     else _TILE_MAX_ATTEMPTS,
                 )
         except ProviderAuthError as exc:
-            raise GeospatialTileCredentialError(
-                f"{self._humanize_provider(provider)} rejected the configured credentials."
-            ) from exc
+            raise self._tile_rejection(manifest, provider) from exc
         except RasterHttpError as exc:
             self._log_raster_failure(exc)
             if exc.diagnostic.category == "authentication_rejected":
-                raise GeospatialTileCredentialError(
-                    f"{self._humanize_provider(provider)} rejected the configured credentials."
-                ) from exc
+                raise self._tile_rejection(manifest, provider) from exc
             if exc.diagnostic.status_code == 404:
                 # The provider answered normally: nothing is published for this
                 # time or place. That is not a provider fault.
