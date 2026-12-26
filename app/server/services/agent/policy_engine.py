@@ -198,7 +198,7 @@ class PolicyEngine:
     @staticmethod
     def _route_allows_tool(tool: RegisteredTool, route: Any) -> bool:
         if tool.definition.name == "execute_geospatial_capability":
-            if not route_allows_capability_execution(route):
+            if not route_offers_capability_execution(route):
                 return False
         if not tool.domains:
             return True
@@ -427,6 +427,22 @@ def route_allows_capability_execution(route: Any) -> bool:
     )
 
 
+###############################################################################
+def route_offers_capability_execution(route: Any) -> bool:
+    """Whether execution is available to a route, though it may not be owed.
+
+    "Which feeds are published for Denmark?" is a question about sources that
+    only running the feed catalog answers; one about a source's coverage is not,
+    so such a route may execute without being obliged to.
+    """
+
+    return route_allows_capability_execution(route) or (
+        route.primary_domain is CapabilityDomain.PROVIDER_DISCOVERY
+        and route.operation != "discover_available_map_data"
+    )
+
+
+###############################################################################
 def is_text_location_lookup(route: Any) -> bool:
     """Whether a route asks only for where a place is, answered as text.
 
@@ -448,4 +464,5 @@ __all__ = [
     "PolicyEngine",
     "is_text_location_lookup",
     "route_allows_capability_execution",
+    "route_offers_capability_execution",
 ]

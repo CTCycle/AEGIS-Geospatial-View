@@ -21,6 +21,7 @@ from server.services.agent.completion import (
 from server.services.agent.policy_engine import (
     is_text_location_lookup,
     route_allows_capability_execution,
+    route_offers_capability_execution,
 )
 from server.services.agent.route_references import place_targets, route_reference_kind
 from server.services.geospatial.runtime_registry import RuntimeRegistry
@@ -574,7 +575,7 @@ def _domain_allows_tool(registered: RegisteredTool, state: "AgentRunState") -> b
         )
     if (
         registered.definition.name == "execute_geospatial_capability"
-        and not route_allows_capability_execution(route)
+        and not route_offers_capability_execution(route)
     ):
         return False
     if (

@@ -568,7 +568,8 @@ class CapabilityRegistry:
 
         Names and ids are capability references.  A multi-word reference
         qualifies when every word belongs to one entry's id, name or layer
-        title; a single word qualifies only as an exact entry id.
+        title, or when consecutive words spell one out in full ("SRTM Color
+        Index elevation relief"); a single word qualifies only as an exact id.
         """
 
         words = [
@@ -578,9 +579,13 @@ class CapabilityRegistry:
         ]
         if not words:
             return False
-        compact = "".join(words)
+        spelled = {
+            "".join(words[start:end])
+            for start in range(len(words))
+            for end in range(start + 2, len(words) + 1)
+        } | {"".join(words)}
         for identifiers, terms in self._catalog_identities:
-            if compact in identifiers:
+            if spelled & identifiers:
                 return True
             if len(words) >= 2 and set(words) <= terms:
                 return True

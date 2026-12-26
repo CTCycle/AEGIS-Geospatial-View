@@ -16,6 +16,10 @@ from server.services.agent.capability_execution import (
     ToolExecutionContext,
     _response_summary,
 )
+from server.services.agent.policy_engine import (
+    route_allows_capability_execution,
+    route_offers_capability_execution,
+)
 from server.services.agent.tool_definitions import ExecuteCapabilityInput
 from server.services.geospatial.providers.base import (
     ProviderInvalidQueryError,
@@ -2987,6 +2991,35 @@ def test_basemap_named_as_capability_query_is_presentation_not_data() -> None:
     assert decision.route.secondary_domains == []
     assert decision.route.spatial_scope is None
     assert "presentation_query_route_normalized" in decision.reason_codes
+
+
+###############################################################################
+def test_a_dataset_spelled_out_in_the_request_is_not_a_map_style() -> None:
+    message = "Overlay the NASA SRTM color index elevation relief layer on Nepal"
+    decision = _catalog_router().validate_route(
+        _route(
+            capability_queries=["SRTM color index elevation relief"],
+            target_refs=["Nepal"],
+        ),
+        user_message=message,
+        active_state=_state(),
+    )
+
+    assert decision.route.primary_domain is CapabilityDomain.DATA_RETRIEVAL
+    assert "SRTM_Color_Index" in decision.capability_ids
+
+
+###############################################################################
+def test_a_question_about_sources_may_run_one_without_owing_it() -> None:
+    route = _route(
+        primary_domain=CapabilityDomain.PROVIDER_DISCOVERY,
+        presentation="text",
+        operation="list_feeds",
+    )
+    assert route_offers_capability_execution(route)
+    assert not route_allows_capability_execution(route)
+    listing = route.model_copy(update={"operation": "discover_available_map_data"})
+    assert not route_offers_capability_execution(listing)
 
 
 ###############################################################################
