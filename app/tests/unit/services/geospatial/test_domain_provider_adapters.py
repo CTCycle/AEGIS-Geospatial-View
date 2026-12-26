@@ -324,6 +324,53 @@ def test_nasa_gibs_provider_rejects_missing_layer_and_malformed_capabilities() -
         )
 
 
+###############################################################################
+def test_nasa_gibs_tiles_share_one_download_and_one_parse() -> None:
+    downloads: list[str] = []
+
+    async def fetcher(url: str, headers: dict[str, str] | None) -> str:
+        del headers
+        downloads.append(url)
+        await asyncio.sleep(0)
+        return WMTS_XML if "wmts" in url else WMS_XML
+
+    provider = NASAGIBSProvider(fetcher=fetcher)
+
+    async def describe_tiles() -> list[object]:
+        first = await asyncio.gather(
+            *(provider.describe_layer("MODIS_Terra_NDVI_8Day") for _ in range(12))
+        )
+        return [*first, await provider.describe_layer("MODIS_Terra_NDVI_8Day")]
+
+    layers = run_async_in_thread(describe_tiles())
+
+    assert len(downloads) == 2
+    assert all(layer is layers[0] for layer in layers)
+
+    run_async_in_thread(provider.describe_layer("MODIS_Terra_NDVI_8Day", refresh=True))
+    assert len(downloads) == 4
+
+
+###############################################################################
+def test_nasa_gibs_tiles_do_not_each_wait_out_the_same_outage() -> None:
+    wmts_attempts = 0
+
+    async def fetcher(url: str, headers: dict[str, str] | None) -> str:
+        nonlocal wmts_attempts
+        del headers
+        if "wmts" in url:
+            wmts_attempts += 1
+            raise ProviderUnavailableError("WMTS is down.")
+        return WMS_XML
+
+    provider = NASAGIBSProvider(fetcher=fetcher)
+    for _ in range(3):
+        layer = run_async_in_thread(provider.describe_layer("MODIS_Terra_NDVI_8Day"))
+        assert layer.source_protocol == "wms"
+
+    assert wmts_attempts == 1
+
+
 # --- test_rainviewer_recent_history.py ---
 
 

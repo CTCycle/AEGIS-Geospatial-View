@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 import re
@@ -36,6 +38,9 @@ GIBS_WMS_CAPABILITIES_URL = (
 GIBS_WMTS_REST_BASE_URL = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best"
 GIBS_WMS_BASE_URL = "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi"
 GIBS_USER_AGENT = {"User-Agent": "AEGIS/1.0"}
+# How long one failed capabilities download answers for the requests behind it, so
+# a map full of tiles does not wait out the same outage tile by tile.
+CAPABILITIES_FAILURE_TTL_SECONDS = 30
 # A daily layer whose newest image is older than this has stopped publishing
 # current imagery; near-real-time products lag by about a day.
 STALE_DAILY_LAYER_DAYS = 3
@@ -60,6 +65,10 @@ class ParsedGIBSLayer:
     time_extent: str | None = None
     default_time: str | None = None
     tile_matrix_sets: set[str] = field(default_factory=lambda: set[str]())
+
+
+ParsedLayers = dict[str, ParsedGIBSLayer]
+NO_LAYERS: ParsedLayers = {}
 
 
 ###############################################################################
@@ -111,6 +120,13 @@ class NASAGIBSProvider(GeospatialProvider):
         self.cache = cache or GeospatialCache()
         self.cache_ttl_seconds = cache_ttl_seconds
         self.stale_while_revalidate_seconds = stale_while_revalidate_seconds
+        self._load_lock = asyncio.Lock()
+        self._catalog: (
+            tuple[
+                ParsedLayers, ParsedLayers, dict[str, GeospatialProviderLayerDescriptor]
+            ]
+            | None
+        ) = None
 
     # -------------------------------------------------------------------------
     async def list_layers(
@@ -120,39 +136,7 @@ class NASAGIBSProvider(GeospatialProvider):
         limit: int = 100,
         refresh: bool = False,
     ) -> list[GeospatialProviderLayerDescriptor]:
-        wmts: dict[str, ParsedGIBSLayer] = {}
-        wms: dict[str, ParsedGIBSLayer] = {}
-        wmts_error: ProviderUnavailableError | None = None
-        wms_error: ProviderUnavailableError | None = None
-
-        # WMTS is preferred for browser tiles, but the public GIBS service can
-        # expose WMS while its WMTS capabilities endpoint is unavailable. A
-        # failure in one discovery protocol must not hide a valid descriptor
-        # from the other protocol.
-        try:
-            wmts = self._parse_wmts_layers(
-                await self._load_wmts_capabilities(refresh=refresh)
-            )
-        except ProviderUnavailableError as exc:
-            wmts_error = exc
-
-        try:
-            wms = self._parse_wms_layers(
-                await self._load_wms_capabilities(refresh=refresh)
-            )
-        except ProviderUnavailableError as exc:
-            wms_error = exc
-
-        if not wmts and not wms:
-            raise (
-                wmts_error
-                or wms_error
-                or ProviderUnavailableError(
-                    "NASA GIBS capabilities could not be fetched."
-                )
-            )
-
-        layers = self._merge_layer_descriptors(wmts, wms)
+        layers = list((await self._load_catalog(refresh=refresh)).values())
         words = _query_words(query)
         if words:
             layers = _rank_layers(layers, words)
@@ -165,18 +149,64 @@ class NASAGIBSProvider(GeospatialProvider):
         *,
         refresh: bool = False,
     ) -> GeospatialProviderLayerDescriptor:
-        normalized = str(layer_id).strip()
-        # Query the bounded provider catalog by the requested identifier so a
-        # valid layer beyond the first page remains discoverable. The public
-        # GIBS catalog is larger than the metadata page ceiling.
-        for layer in await self.list_layers(
-            query=normalized,
-            limit=250,
-            refresh=refresh,
-        ):
-            if layer.layer_id == normalized:
-                return layer
-        raise ProviderUnavailableError(f"NASA GIBS layer '{layer_id}' was not found.")
+        layer = (await self._load_catalog(refresh=refresh)).get(str(layer_id).strip())
+        if layer is None:
+            raise ProviderUnavailableError(
+                f"NASA GIBS layer '{layer_id}' was not found."
+            )
+        return layer
+
+    # -------------------------------------------------------------------------
+    async def _load_catalog(
+        self, *, refresh: bool
+    ) -> dict[str, GeospatialProviderLayerDescriptor]:
+        """Every published layer by identifier.
+
+        Each map tile looks its layer up here, so the parsed catalog is kept and
+        rebuilt only when a capabilities document was downloaded again.
+        """
+
+        async with self._load_lock:
+            wmts = wms = NO_LAYERS
+            error: ProviderUnavailableError | None = None
+
+            # WMTS is preferred for browser tiles, but the public GIBS service can
+            # expose WMS while its WMTS capabilities endpoint is unavailable. A
+            # failure in one discovery protocol must not hide a valid descriptor
+            # from the other protocol.
+            try:
+                wmts = await self._load_layers(
+                    "wmts",
+                    GIBS_WMTS_CAPABILITIES_URL,
+                    self._parse_wmts_layers,
+                    refresh=refresh,
+                )
+            except ProviderUnavailableError as exc:
+                error = exc
+            try:
+                wms = await self._load_layers(
+                    "wms",
+                    GIBS_WMS_CAPABILITIES_URL,
+                    self._parse_wms_layers,
+                    refresh=refresh,
+                )
+            except ProviderUnavailableError as exc:
+                error = error or exc
+
+            if not wmts and not wms:
+                raise error or ProviderUnavailableError(
+                    "NASA GIBS capabilities could not be fetched."
+                )
+
+            known = self._catalog
+            if known is not None and known[0] is wmts and known[1] is wms:
+                return known[2]
+            descriptors = await asyncio.to_thread(
+                self._merge_layer_descriptors, wmts, wms
+            )
+            catalog = {layer.layer_id: layer for layer in descriptors}
+            self._catalog = (wmts, wms, catalog)
+            return catalog
 
     # -------------------------------------------------------------------------
     async def fetch(self, request: ProviderRequest) -> ProviderResponse:
@@ -370,56 +400,63 @@ class NASAGIBSProvider(GeospatialProvider):
         return coverage
 
     # -------------------------------------------------------------------------
-    async def _load_wmts_capabilities(self, *, refresh: bool) -> ElementTree.Element:
-        return await self._load_xml("wmts", GIBS_WMTS_CAPABILITIES_URL, refresh=refresh)
+    async def _load_layers(
+        self,
+        protocol: str,
+        url: str,
+        parse: Callable[[ElementTree.Element], ParsedLayers],
+        *,
+        refresh: bool,
+    ) -> ParsedLayers:
+        cache_key = f"{self.provider_id}:capabilities:{protocol}"
+        failure_key = f"{cache_key}:failure"
+        cached = self.cache.get(cache_key)
+        if cached.value is not None and not refresh:
+            return cached.value
+        if not refresh and (failure := self.cache.get(failure_key).value):
+            raise ProviderUnavailableError(failure)
+        try:
+            layers = await self._download_layers(url, parse)
+        except ProviderUnavailableError as exc:
+            if cached.status == CacheLookupStatus.STALE and cached.value is not None:
+                return cached.value
+            self.cache.set(
+                failure_key, str(exc), ttl_seconds=CAPABILITIES_FAILURE_TTL_SECONDS
+            )
+            raise
+        self.cache.set(
+            cache_key,
+            layers,
+            ttl_seconds=self.cache_ttl_seconds,
+            stale_while_revalidate_seconds=self.stale_while_revalidate_seconds,
+        )
+        return layers
 
     # -------------------------------------------------------------------------
-    async def _load_wms_capabilities(self, *, refresh: bool) -> ElementTree.Element:
-        return await self._load_xml("wms", GIBS_WMS_CAPABILITIES_URL, refresh=refresh)
-
-    # -------------------------------------------------------------------------
-    async def _load_xml(
-        self, cache_key: str, url: str, *, refresh: bool
-    ) -> ElementTree.Element:
-        full_cache_key = f"{self.provider_id}:capabilities:{cache_key}"
-        cached = self.cache.get(full_cache_key)
-        if (
-            not refresh
-            and cached.status in {CacheLookupStatus.HIT, CacheLookupStatus.STALE}
-            and isinstance(cached.value, str)
-        ):
-            return ElementTree.fromstring(cached.value)
+    async def _download_layers(
+        self, url: str, parse: Callable[[ElementTree.Element], ParsedLayers]
+    ) -> ParsedLayers:
         try:
             xml_text = await call_text_fetcher(self.fetcher, url, GIBS_USER_AGENT)
+        except ProviderUnavailableError:
+            raise
         except Exception as exc:
-            if cached.status == CacheLookupStatus.STALE and isinstance(
-                cached.value, str
-            ):
-                return ElementTree.fromstring(cached.value)
-            if isinstance(exc, ProviderUnavailableError):
-                raise
             raise ProviderUnavailableError(
                 "NASA GIBS capabilities could not be fetched."
             ) from exc
         try:
-            root = ElementTree.fromstring(xml_text)
+            # Several megabytes of XML: parsed off the event loop.
+            return await asyncio.to_thread(
+                lambda: parse(ElementTree.fromstring(xml_text))
+            )
         except ElementTree.ParseError as exc:
             raise ProviderUnavailableError(
                 "NASA GIBS capabilities returned malformed XML."
             ) from exc
-        self.cache.set(
-            full_cache_key,
-            xml_text,
-            ttl_seconds=self.cache_ttl_seconds,
-            stale_while_revalidate_seconds=self.stale_while_revalidate_seconds,
-        )
-        return root
 
     # -------------------------------------------------------------------------
-    def _parse_wmts_layers(
-        self, root: ElementTree.Element
-    ) -> dict[str, ParsedGIBSLayer]:
-        layers: dict[str, ParsedGIBSLayer] = {}
+    def _parse_wmts_layers(self, root: ElementTree.Element) -> ParsedLayers:
+        layers: ParsedLayers = {}
         for element in root.findall(".//{*}Contents/{*}Layer"):
             layer_id = self._child_text(element, "Identifier")
             if not layer_id:
@@ -458,10 +495,8 @@ class NASAGIBSProvider(GeospatialProvider):
         return layers
 
     # -------------------------------------------------------------------------
-    def _parse_wms_layers(
-        self, root: ElementTree.Element
-    ) -> dict[str, ParsedGIBSLayer]:
-        layers: dict[str, ParsedGIBSLayer] = {}
+    def _parse_wms_layers(self, root: ElementTree.Element) -> ParsedLayers:
+        layers: ParsedLayers = {}
         request = root.find(".//{*}Request/{*}GetMap")
         get_map_formats = [
             fmt.text.strip()
@@ -499,8 +534,8 @@ class NASAGIBSProvider(GeospatialProvider):
     # -------------------------------------------------------------------------
     def _merge_layer_descriptors(
         self,
-        wmts_layers: dict[str, ParsedGIBSLayer],
-        wms_layers: dict[str, ParsedGIBSLayer],
+        wmts_layers: ParsedLayers,
+        wms_layers: ParsedLayers,
     ) -> list[GeospatialProviderLayerDescriptor]:
         descriptors: list[GeospatialProviderLayerDescriptor] = []
         for layer_id in sorted({*wmts_layers, *wms_layers}):
