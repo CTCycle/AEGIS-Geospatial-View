@@ -53,7 +53,6 @@ class ResolveLocationInput(StrictToolInput):
             "Use only the exact listed enum values; do not invent aliases."
         ),
     )
-    candidate_id: str | None = Field(default=None, max_length=200)
 
     # -------------------------------------------------------------------------
     @model_validator(mode="after")

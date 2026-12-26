@@ -534,7 +534,7 @@ def _current_view_location(state: AgentRunState) -> ResolvedLocation | None:
 
 ###############################################################################
 def _target_key(request: ResolveLocationInput) -> str:
-    value = request.target_id or request.candidate_id or request.query or "location"
+    value = request.target_id or request.query or "location"
     return " ".join(value.casefold().split())
 
 
