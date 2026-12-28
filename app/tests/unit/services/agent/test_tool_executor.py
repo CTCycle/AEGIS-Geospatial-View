@@ -810,3 +810,32 @@ def test_invalid_transform_correction_is_untruncated_and_names_allowed_fields() 
     assert "schema" not in correction
     messages = [issue["message"] for issue in correction["validation_errors"]]
     assert any("descending" in message for message in messages)
+
+
+###############################################################################
+def test_correction_moves_a_misplaced_source_field_into_arguments() -> None:
+    """Dropping it would suggest a different, unfiltered request."""
+
+    async def handler(_arguments: _ManifestInput, _state: AgentRunState) -> dict:
+        return {}
+
+    registry = ToolRegistry(runtime_registry=cast(Any, None))
+    registry.register(_tool(handler, input_model=_ManifestInput))
+    result = asyncio.run(
+        ToolExecutor(tool_registry=registry).execute_tool(
+            LLMToolCall(
+                id="misplaced",
+                name="test_tool",
+                arguments={"value": 3, "query": "church", "arguments": {"limit": 5}},
+            ),
+            _state(),
+            _budget(),
+        )
+    )
+
+    correction = result.data["correction"]  # type: ignore[index]
+    assert correction["canonical_arguments"] == {
+        "value": 3,
+        "arguments": {"query": "church", "limit": 5},
+    }
+    assert "inside arguments" in correction["validation_errors"][0]["message"]

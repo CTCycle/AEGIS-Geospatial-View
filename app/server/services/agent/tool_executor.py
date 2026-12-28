@@ -767,6 +767,17 @@ class ToolExecutor:
                 for key, value in raw_arguments.items()
                 if not allowed or str(key) in allowed
             }
+            # A source's own field written one level too high belongs in
+            # ``arguments``; dropping it would suggest a different request.
+            nested = canonical.get("arguments", {})
+            if "arguments" in allowed and is_json_object(nested):
+                misplaced = {
+                    str(key): value
+                    for key, value in raw_arguments.items()
+                    if str(key) not in allowed
+                }
+                if misplaced:
+                    canonical["arguments"] = {**misplaced, **nested}
         else:
             canonical = {}
         raw_required: Any = schema.get("required")
@@ -877,6 +888,8 @@ def _issue_message(model: type[BaseModel], error: Any) -> str:
         allowed = _allowed_fields(model, tuple(error.get("loc", ())))
         if allowed:
             message += f" Allowed fields: {', '.join(allowed)}."
+            if "arguments" in allowed:
+                message += " Fields of the source itself go inside arguments."
     return message
 
 

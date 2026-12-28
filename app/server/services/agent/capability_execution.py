@@ -1162,7 +1162,11 @@ def _unapplied_filters(
 ) -> list[str]:
     if response.result_type != "features":
         return []
-    return [key for key in request.filters if key not in response.applied_filters][:8]
+    # A search radius bounds the query itself; no source has to name it.
+    applied = {*response.applied_filters}
+    if request.radius_m is not None:
+        applied.update({"radius_m", "radius_km"})
+    return [key for key in request.filters if key not in applied][:8]
 
 
 ###############################################################################
