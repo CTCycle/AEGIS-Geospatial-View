@@ -1,5 +1,5 @@
 import type { ExpressionSpecification, GeoJSONSource } from 'maplibre-gl';
-import { LngLatBoundsLike, Map, Marker, StyleSpecification } from 'maplibre-gl';
+import { Map, Marker, StyleSpecification } from 'maplibre-gl';
 import type { GeoJSON } from 'geojson';
 
 import {
@@ -844,7 +844,7 @@ const addRasterOverlayLayer = (
   return true;
 };
 
-export const normalizeBounds = (bounds: unknown): LngLatBoundsLike | null => {
+export const normalizeBounds = (bounds: unknown): [[number, number], [number, number]] | null => {
   if (!isFiniteBoundsTuple(bounds)) {
     return null;
   }

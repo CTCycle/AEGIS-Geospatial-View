@@ -543,6 +543,26 @@ describe('components/map-preview.component', () => {
     expect(fakeMap.jumpTo).toHaveBeenCalledWith({ center: [12.1, 41.9], zoom: 14 });
   });
 
+  it('keeps a place without a marker in view when a raster minimum zoom narrows the area', () => {
+    component.payload = {
+      map_session: makeMapSession({
+        overlay_collection: makeOverlayCollection([{
+          id: 'scale-dependent',
+          type: 'raster-overlay',
+          rendering_mode: 'raster-tile',
+          tile_url_template: '/api/geospatial/tiles/scale-dependent/{z}/{x}/{y}.png',
+          min_zoom: 14,
+        }]),
+        center: { latitude: 29.9575, longitude: -90.0629 },
+        bounds: [-90.14, 29.87, -89.63, 30.2],
+      }) as never,
+    };
+
+    fixture.detectChanges();
+
+    expect(fakeMap.jumpTo).toHaveBeenCalledWith({ center: [-90.0629, 29.9575], zoom: 14 });
+  });
+
   it('does not fail a view that already shows the whole world for a target at its edge', () => {
     const checks = (latitudes: [number, number]): Record<string, boolean> => {
       const map = {

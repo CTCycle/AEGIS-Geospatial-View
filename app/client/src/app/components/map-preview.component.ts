@@ -867,8 +867,13 @@ candidate.on('load', () => {
           // only draw above their declared minimum zoom. Present them at a
           // visible zoom so the acknowledged map contains real pixels.
           // The view is now narrower than the fitted area, so keep the place
-          // itself in it: its point is rarely the centre of its bounds.
-          const target = this.targetAnchors()[0];
+          // itself in it: its point is rarely the centre of its bounds. A map
+          // of raster layers alone has no marker, only the place's own point.
+          const [[west, south], [east, north]] = bounds;
+          const placeIsFramed = latitude >= south && latitude <= north
+            && (longitude - west + 360) % 360 <= east - west;
+          const target = this.targetAnchors()[0]
+            ?? (placeIsFramed ? [longitude, latitude] as [number, number] : undefined);
           if (target) {
             candidate.jumpTo({ center: target, zoom: rasterMinZoom });
           } else {
