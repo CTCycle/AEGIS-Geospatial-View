@@ -95,6 +95,10 @@ class OverpassService:
             ("amenity", "bus_station"),
         ),
         "rail_stations": (("railway", "station"), ("railway", "halt")),
+        "train_stations": (("railway", "station"), ("railway", "halt")),
+        "train_station": (("railway", "station"), ("railway", "halt")),
+        "railway_stations": (("railway", "station"), ("railway", "halt")),
+        "railway_station": (("railway", "station"), ("railway", "halt")),
         "food": (
             ("amenity", "cafe"),
             ("amenity", "restaurant"),

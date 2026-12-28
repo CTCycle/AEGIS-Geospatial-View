@@ -100,6 +100,8 @@ def test_overpass_resolves_osm_tags_and_amenity_values_and_drops_unsafe_tokens()
         ("toilets", ("amenity", "toilets")),
     ):
         assert tag in service._category_selectors(word)  # pyright: ignore[reportPrivateUsage]
+    # OpenStreetMap files stations under railway, not as an amenity.
+    assert ("railway", "station") in service._category_selectors("train station")  # pyright: ignore[reportPrivateUsage]
     assert service._category_selectors("amenity=college") == (("amenity", "college"),)  # pyright: ignore[reportPrivateUsage]
 
 
