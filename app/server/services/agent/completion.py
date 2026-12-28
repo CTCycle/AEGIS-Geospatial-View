@@ -724,10 +724,12 @@ def _native_spatial_scope_applied(
     instances = map_session.overlay_collection.instances
     if not instances:
         return bool(map_session.bounds or map_session.viewport)
+    # A point is the resolved place itself, which the location requirement
+    # verifies: a map of places alone has no data layer to declare it.
     expected_kinds = {
         str(item.get("kind") or item.get("analysis_scope") or "")
         for item in goal.spatial_scope
-    }
+    } - {"point"}
     declared = {
         str(
             instance.descriptor.get("analysis_scope")

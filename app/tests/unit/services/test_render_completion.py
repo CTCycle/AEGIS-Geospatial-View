@@ -510,11 +510,25 @@ def test_location_only_map_still_requires_browser_ack() -> None:
 
 
 ###############################################################################
+@pytest.mark.parametrize("marked", [False, True])
 @pytest.mark.parametrize("evidence_required", [False, True])
-def test_spatial_render_requirement_uses_viewport_only_for_location_requests(
+def test_a_point_scope_needs_evidence_only_when_data_was_requested(
     render_context,
     evidence_required: bool,
+    marked: bool,
 ) -> None:
+    # A pin, also one kept from an earlier turn, declares no analysis scope.
+    pins = [
+        OverlayInstance(
+            instance_id="place-markers",
+            capability_id="place-markers",
+            label="Places",
+            provider="aegis",
+            overlay_type="geojson",
+            rendering_mode="geojson",
+            descriptor={},
+        )
+    ]
     repository, publisher, _, run_id = render_context
     goal = _goal(spatial_scope=[{"kind": "point"}])
     contract = CompletionContract(
@@ -538,7 +552,7 @@ def test_spatial_render_requirement_uses_viewport_only_for_location_requests(
         run_id=run_id,
         run_version=1,
         response_payload={
-            "map_session": _session().model_dump(mode="json"),
+            "map_session": _session(*(pins if marked else [])).model_dump(mode="json"),
             "goal": goal.model_dump(mode="json"),
             "completion_contract": contract.model_dump(mode="json"),
             "execution_trace": {"checkpoint": state.checkpoint()},
