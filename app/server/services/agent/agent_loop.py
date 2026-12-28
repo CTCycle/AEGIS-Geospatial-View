@@ -34,7 +34,7 @@ from server.services.agent.completion import (
     evidence_utc_offsets,
     uncovered_data_obligations,
 )
-from server.services.agent.tool_registry import ToolRegistry, unresolved_route_targets
+from server.services.agent.tool_registry import ToolRegistry
 from server.services.agent.vision_policy import TERMINAL_CALL_KIND, VisionPolicyEngine
 from server.services.agent.run_context import (
     AgentLoopOutcome,
@@ -567,17 +567,17 @@ class AgentLoop:
                 category="model_capability",
             )
         transition(state, AgentPhase.MODEL_STEP, request.budget)
-        server_call = self._server_decided_call(state, route, tool_names)
+        server_calls = self._server_decided_calls(state, tool_names)
         result = (
-            LLMResult(content="", tool_calls=[server_call])
-            if server_call is not None
+            LLMResult(content="", tool_calls=server_calls)
+            if server_calls
             else await self.model_client.step(request, provider, messages, tools)
         )
         await emit_trace(
             request,
             "stage",
             {
-                "stage": "model_decision" if server_call is None else "server_decision",
+                "stage": "server_decision" if server_calls else "model_decision",
                 "tool_names": [call.name for call in result.tool_calls],
                 "finish_reason": result.finish_reason,
                 "model_calls": state.model_calls,
@@ -591,42 +591,33 @@ class AgentLoop:
                 route,
                 result,
                 tool_names,
-                server_decided=server_call is not None,
+                server_decided=bool(server_calls),
             )
         return await self._text_step(
             request, provider, messages, route, result, tool_names
         )
 
     # -------------------------------------------------------------------------
-    @staticmethod
-    def _server_decided_call(
-        state: AgentRunState, route: CapabilityRoute, tool_names: list[str]
-    ) -> LLMToolCall | None:
-        """The next call when the state already fixes it, sparing a model step."""
+    def _server_decided_calls(
+        self, state: AgentRunState, tool_names: list[str]
+    ) -> list[LLMToolCall]:
+        """The next calls when the state already fixes them, sparing a model step."""
 
         catalog_cursor = pending_catalog_discovery_cursor(state)
         if catalog_cursor is not None:
-            return LLMToolCall(
-                id=f"catalog-page-{state.current_iteration}-{catalog_cursor}",
-                name="discover_geospatial_capabilities",
-                arguments={"cursor": catalog_cursor, "limit": 12},
-            )
-        if (
-            state.route_source == "fast"
-            and route.operation == "show_location_on_map"
-            and route.presentation == "both"
-            and not state.tool_results
-            and "resolve_geospatial_location" in tool_names
-            and len(targets := unresolved_route_targets(state)) == 1
-        ):
-            # On the narrow coordinate-display route, the input already fixes
-            # the exact place. An extra model step can only drop qualifiers.
-            return LLMToolCall(
-                id=f"server-target-resolution-{state.request_id}",
-                name="resolve_geospatial_location",
-                arguments={"query": targets[0]},
-            )
-        return None
+            return [
+                LLMToolCall(
+                    id=f"catalog-page-{state.current_iteration}-{catalog_cursor}",
+                    name="discover_geospatial_capabilities",
+                    arguments={"cursor": catalog_cursor, "limit": 12},
+                )
+            ]
+        calls = route_target_calls(state, tool_names)
+        attempted = {*state.failed_fingerprints, *state.successful_fingerprints}
+        if any(self.tool_registry.fingerprint(call) in attempted for call in calls):
+            # The lookup did not settle the place, so the model corrects it.
+            return []
+        return calls
 
     # -------------------------------------------------------------------------
     async def _tool_step(
@@ -832,19 +823,9 @@ class AgentLoop:
                 )
                 or f"{final_text}\n\n{_OUTPUT_LIMIT_DISCLOSURE}"
             )
-        target_results = await self._run_server_calls(
-            request, route_target_calls(state, tool_names)
-        )
-        if target_results:
-            # The text ignored a required lookup; it must not read as progress.
-            final_text = ""
-        recovery_results = (
-            target_results
-            or await self._run_server_calls(
-                request, location_only_map_calls(state, route)
-            )
-            or await self._run_server_calls(request, evidence_map_calls(state, route))
-        )
+        recovery_results = await self._run_server_calls(
+            request, location_only_map_calls(state, route)
+        ) or await self._run_server_calls(request, evidence_map_calls(state, route))
         transition(state, AgentPhase.EVALUATE_STOP, request.budget)
         stop = (
             evaluate_stop(

@@ -37,13 +37,16 @@ CAPABILITY_ROUTE_SYSTEM_PROMPT = (
     "including the named provider. Use [] for no dataset. Never invent provider "
     "arguments. Preserve requested scope and filters. In target_refs copy the "
     "most specific named place (landmark over city), or supplied coordinates as "
-    "one 'latitude, longitude' string.\n"
+    "one 'latitude, longitude' string. A place the user refers to by its kind "
+    "('the harbour there') is itself the target, written with its city; the city "
+    "alone is not. Then state the kind of each target in target_types.\n"
     "5. location_mode is target for named places, none for location-independent "
     "work, and search_area for discovery inside a region (empty refs for worldwide). "
     "Spatial discovery requires analysis {kind: rank|hotspot|threshold, metric, order: "
     "ascending|descending, top_k: 1–25}, including seismic hotspots. "
     "For today / past day, past week, or past month without explicit dates, set "
     "temporal_scope.granularity to day, week, or month respectively; do not leave it none. "
+    "Today is mode current, without dates. "
     "For other relative times compute start_time_iso and end_time_iso in UTC; "
     "explicit dates (March 1 to March 7, 2024) set mode historical with those "
     "ISO bounds in temporal_scope, never in filters; "
@@ -61,8 +64,9 @@ CAPABILITY_ROUTE_SYSTEM_PROMPT = (
     "mark_locations and qualify each target with the shown city; propose places "
     "when the user delegates that choice.\n"
     "8. 'Here' or 'this view' for data uses target ['current map view']. "
-    "Provider record collections (airports, schools, earthquakes) need "
-    "data_retrieval even for maps. Dataset names belong in capability_queries, "
+    "Provider record collections (airports, schools, earthquakes) and a place's "
+    "boundary are datasets: they need data_retrieval and a query even for maps. "
+    "Dataset names belong in capability_queries, "
     "never target_refs. Use inspect_evidence with no location or queries only "
     "for results already retrieved.\n"
     "For 'Keep the current station map and add OpenStreetMap cafes within 300 m "
@@ -70,11 +74,13 @@ CAPABILITY_ROUTE_SYSTEM_PROMPT = (
     '{"primary_domain":"data_retrieval","task_mode":"execute",'
     '"presentation":"both","location_mode":"target",'
     f'"capability_queries":["{ROUTE_EXAMPLE_QUERIES[0]}"],"target_refs":["{ROUTE_EXAMPLE_TARGETS[0]}"],'
+    f'"target_types":{{"{ROUTE_EXAMPLE_TARGETS[0]}":"station"}},'
     '"spatial_scope":{"kind":"radius","relationship":"within_distance","distance_m":300}}. '
     "For 'Give current visibility at the marina from Open-Meteo; a map is not needed', use "
     '{"primary_domain":"data_retrieval","task_mode":"execute",'
     '"presentation":"text","location_mode":"target",'
     f'"capability_queries":["{ROUTE_EXAMPLE_QUERIES[1]}"],"target_refs":["{ROUTE_EXAMPLE_TARGETS[1]}"],'
+    f'"target_types":{{"{ROUTE_EXAMPLE_TARGETS[1]}":"poi"}},'
     '"temporal_scope":{"mode":"current"}}. Use the latest request\'s dataset, '
     "variables and target, and omit aggregation for current weather. "
     "Return the call immediately without explanation."

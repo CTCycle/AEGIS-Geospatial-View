@@ -2182,6 +2182,37 @@
             "maxItems": 16,
             "title": "Target Refs"
           },
+          "target_types": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "address",
+                "airport",
+                "city",
+                "country",
+                "coordinates",
+                "feature",
+                "landmark",
+                "poi",
+                "region",
+                "macro_region",
+                "river",
+                "road",
+                "street",
+                "station",
+                "neighborhood",
+                "district",
+                "municipality",
+                "county",
+                "province",
+                "state",
+                "administrative_geometry"
+              ]
+            },
+            "type": "object",
+            "title": "Target Types",
+            "description": "The kind of each place in target_refs, keyed by its exact text, e.g. {\"Fourvi\u00e8re basilica, Lyon\": \"landmark\"}; {} when there is none."
+          },
           "temporal_scope": {
             "$ref": "#/components/schemas/AgentTemporalScope"
           },

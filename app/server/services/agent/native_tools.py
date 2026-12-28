@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import json
 import math
 from collections.abc import Callable, Mapping
 from functools import partial
@@ -76,7 +77,11 @@ from server.services.agent.tool_handlers.measure import MeasureToolHandler
 from server.services.agent.tool_handlers.provider_layers import ProviderLayerToolHandler
 from server.services.agent.tool_handlers.history import HistoryToolHandler
 from server.services.agent.tool_registry import ToolRegistry
-from server.services.geospatial.capability_registry import CapabilityRegistry
+from server.services.geospatial.capability_registry import (
+    CapabilityArgumentSchemaError,
+    CapabilityRegistry,
+    normalized_execution_contract,
+)
 from server.services.agent.stated_thresholds import stated_thresholds
 from server.services.geospatial.provider_registry import ProviderRegistry
 from server.services.geospatial.runtime_registry import RuntimeRegistry
@@ -92,6 +97,9 @@ _ROUTE_PHASE = frozenset({AgentPhase.ROUTE_REQUEST})
 _ANY_DOMAIN: frozenset[CapabilityDomain] = frozenset()
 _DATA = frozenset({CapabilityDomain.DATA_RETRIEVAL, CapabilityDomain.SPATIAL_ANALYSIS})
 _MAP = frozenset({CapabilityDomain.MAP_RENDERING, CapabilityDomain.MAP_STATE})
+
+# A longer shortlist is cheaper to describe on demand than to spell out.
+MAX_INLINE_SOURCES = 12
 
 type JsonValue = (
     None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
@@ -273,8 +281,7 @@ def register_agent_tools(
             name="discover_geospatial_capabilities",
             description=(
                 "Discover eligible geospatial capabilities from the validated "
-                "route and catalog. Use describe_geospatial_capability for the "
-                "full execution contract. For an inventory request, follow "
+                "route and catalog. For an inventory request, follow "
                 "each next_cursor until it is null before presenting the list "
                 "as complete."
             ),
@@ -351,6 +358,7 @@ def register_agent_tools(
             argument_schema_provider=_execute_argument_schema_provider(
                 capability_registry
             ),
+            parameters_provider=partial(_source_parameters, capability_registry),
         ),
         _registration(
             name="inspect_evidence",
@@ -484,6 +492,7 @@ def _registration(
     idempotent: bool,
     semantic_validator: Any = None,
     argument_schema_provider: Any = None,
+    parameters_provider: Any = None,
     parameters_json_schema: dict[str, Any] | None = None,
 ) -> RegisteredTool:
     return RegisteredTool(
@@ -504,6 +513,7 @@ def _registration(
         result_normalizer=_normalize_result,
         semantic_validator=semantic_validator,
         argument_schema_provider=argument_schema_provider,
+        parameters_provider=parameters_provider,
     )
 
 
@@ -1570,6 +1580,118 @@ def _execute_argument_schema_provider(
             return None
 
     return provide
+
+
+###############################################################################
+def _source_parameters(
+    capability_registry: CapabilityRegistry, state: AgentRunState
+) -> dict[str, dict[str, Any]] | None:
+    """Spell out the shortlisted sources, so none needs a describe step first.
+
+    Returns nothing when the shortlist is empty, too long to spell out, or
+    holds a source without a usable manifest.
+    """
+
+    capability_ids = state.capability_ids
+    if not 0 < len(capability_ids) <= MAX_INLINE_SOURCES:
+        return None
+    cards: list[str] = []
+    schemas: dict[str, JsonSchema] = {}
+    for capability_id in capability_ids:
+        capability = capability_registry.get_capability(capability_id)
+        if capability is None:
+            return None
+        try:
+            schemas[capability_id] = capability_registry.argument_schema(capability_id)
+        except CapabilityArgumentSchemaError:
+            return None
+        cards.append(_source_card(capability))
+    return {
+        "capability_id": {
+            "type": "string",
+            "description": "The source to query:\n" + "\n".join(cards),
+        },
+        "operation": {
+            "type": "string",
+            "description": "One of the operations listed for the source.",
+        },
+        "arguments": _shared_argument_schema(schemas),
+    }
+
+
+###############################################################################
+def _source_card(capability: dict[str, Any]) -> str:
+    """One line with what decides whether and how a source is queried."""
+
+    contract = normalized_execution_contract(capability)
+    summary = str(capability.get("summary") or capability.get("description") or "")
+    facts = [
+        ("operations", contract["supported_operations"]),
+        ("scopes", contract["supported_scope_kinds"]),
+        ("time", contract["temporal_modes"]),
+        ("aggregations", contract["supported_aggregations"]),
+        ("coverage", [contract["coverage"]] if contract["coverage"] else []),
+        # Only imagery-backed sources limit how far values can be queried.
+        (
+            "values",
+            []
+            if contract["numeric_query"] == "numeric"
+            else [contract["numeric_query"]],
+        ),
+        ("limits", [" ".join(contract["limitations"])[:240]]),
+    ]
+    return f"- {capability['id']}: {summary[:160]} " + "; ".join(
+        f"{label}: {', '.join(values)}" for label, values in facts if any(values)
+    )
+
+
+###############################################################################
+def _shared_argument_schema(schemas: dict[str, JsonSchema]) -> JsonSchema:
+    """Merge the sources' argument schemas, naming what only some accept."""
+
+    variants: dict[str, dict[str, list[str]]] = {}
+    for capability_id, schema in schemas.items():
+        # Names the server binds from the route are not the model's to set.
+        for name, spec in _manifest_arguments(
+            json_object(schema["properties"])
+        ).items():
+            encoded = json.dumps(spec, sort_keys=True)
+            variants.setdefault(name, {}).setdefault(encoded, []).append(capability_id)
+    properties: JsonSchema = {}
+    for name, by_spec in variants.items():
+        specs = [json_object(json.loads(encoded)) for encoded in by_spec]
+        accepting = {item for ids in by_spec.values() for item in ids}
+        others = [item for item in schemas if item not in accepting]
+        spec, notes = specs[0], []
+        if len(by_spec) > 1:
+            # Each source's own limits are enforced when it is executed.
+            types = {str(item.get("type")) for item in specs}
+            spec = {"type": types.pop()} if len(types) == 1 else {}
+            notes = [f"{', '.join(ids)}: {text}." for text, ids in by_spec.items()]
+        if others:
+            notes.append(
+                f"Not for {', '.join(others)}."
+                if len(others) < len(accepting)
+                else f"Only for {', '.join(sorted(accepting))}."
+            )
+        if notes:
+            spec["description"] = " ".join(
+                [str(spec.get("description") or ""), *notes]
+            ).strip()
+        properties[name] = spec
+    merged: JsonSchema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": properties,
+    }
+    required = [
+        name
+        for name in properties
+        if all(name in json_array(item.get("required")) for item in schemas.values())
+    ]
+    if required:
+        merged["required"] = list(required)
+    return merged
 
 
 ###############################################################################

@@ -26,6 +26,7 @@ from server.contracts.geospatial import (
 from server.services.agent.run_obligations import compile_native_goal
 from server.services.agent.capability_execution import ToolExecutionContext
 from server.services.agent.completion import uncovered_route_targets
+from server.services.agent.native_tools import MAX_INLINE_SOURCES
 from server.services.agent.native_tools import register_agent_tools
 from server.services.agent.native_tools import _execute_capability_handler
 from server.services.agent.native_tools import _bind_execute_request
@@ -45,6 +46,7 @@ from server.services.agent.tool_definitions import (
 from server.services.agent.tool_definitions import ProviderLayerDiscoveryInput
 from server.services.agent.tool_handlers.provider_layers import ProviderLayerToolHandler
 from server.services.agent.tool_registry import ToolRegistry
+from server.services.geospatial.capability_registry import CapabilityRegistry
 
 
 ###############################################################################
@@ -143,12 +145,12 @@ class FakeCapabilityExecutionService:
 
 
 ###############################################################################
-def _registry() -> ToolRegistry:
+def _registry(capability_registry: Any = None) -> ToolRegistry:
     runtime = FakeRuntimeRegistry()
     registry = ToolRegistry(runtime_registry=runtime)  # type: ignore[arg-type]
     register_agent_tools(
         registry,
-        capability_registry=FakeCapabilityRegistry(),  # type: ignore[arg-type]
+        capability_registry=capability_registry or FakeCapabilityRegistry(),
         runtime_registry=runtime,  # type: ignore[arg-type]
         provider_registry=object(),  # type: ignore[arg-type]
         evidence_repository=FakeEvidenceRepository(),  # type: ignore[arg-type]
@@ -1357,8 +1359,8 @@ def test_route_tool_is_hidden_after_bootstrap_and_exposure_is_progressive() -> N
         latitude=47.3769,
         longitude=8.5417,
     )
+    # The execute tool spells the source out, so nothing is left to describe.
     assert [tool.name for tool in registry.expose(state)] == [
-        "describe_geospatial_capability",
         "execute_geospatial_capability",
         "apply_map_plan",
     ]
@@ -1374,10 +1376,7 @@ def test_route_tool_is_hidden_after_bootstrap_and_exposure_is_progressive() -> N
             metadata=ToolExecutionMetadata(duration_ms=0),
         )
     )
-    assert {tool.name for tool in registry.expose(state)} == {
-        "describe_geospatial_capability",
-        "apply_map_plan",
-    }
+    assert {tool.name for tool in registry.expose(state)} == {"apply_map_plan"}
 
 
 ###############################################################################
@@ -1497,6 +1496,113 @@ def test_capability_schema_is_specialized_to_validated_shortlist() -> None:
         "properties": {"query": {"type": "string", "minLength": 1}},
         "additionalProperties": False,
     }
+
+
+###############################################################################
+def _exposed_for_sources(
+    capability_registry: CapabilityRegistry, capability_ids: list[str]
+) -> dict[str, dict[str, Any]]:
+    """Parameter properties of each tool offered once the place is resolved."""
+
+    state = _state()
+    state.route = _route()
+    state.phase = AgentPhase.BUILD_TOOL_CONTEXT
+    state.capability_ids = capability_ids
+    state.location_refs["zurich"] = ResolvedLocation(
+        label="Zurich", latitude=47.3769, longitude=8.5417
+    )
+    return {
+        tool.name: tool.parameters_json_schema["properties"]
+        for tool in _registry(capability_registry).expose(state)
+    }
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("capability_ids", "descriptions"),
+    [
+        # One shared schema: nothing tells the sources' arguments apart.
+        (["usgs_earthquakes", "emsc_earthquakes", "gdacs_disaster_events"], {}),
+        (
+            [
+                "gbif_species_occurrences",
+                "overpass_residential_buildings",
+                "usgs_earthquakes",
+            ],
+            {
+                "taxon": "Only for gbif_species_occurrences.",
+                "location_text": "Not for overpass_residential_buildings.",
+                "limit": (
+                    'gbif_species_occurrences: {"maximum": 300, "minimum": 1, '
+                    '"type": "integer"}. overpass_residential_buildings, '
+                    'usgs_earthquakes: {"maximum": 10000, "minimum": 1, '
+                    '"type": "integer"}.'
+                ),
+            },
+        ),
+    ],
+    ids=["shared_schema", "differing_schemas"],
+)
+def test_shortlisted_sources_are_spelled_out_on_the_execute_tool(
+    capability_ids: list[str], descriptions: dict[str, str]
+) -> None:
+    exposed = _exposed_for_sources(CapabilityRegistry(), capability_ids)
+
+    assert "describe_geospatial_capability" not in exposed
+    execute = exposed["execute_geospatial_capability"]
+    assert execute["capability_id"]["enum"] == capability_ids
+    cards = execute["capability_id"]["description"].splitlines()[1:]
+    assert [card.split(":")[0] for card in cards] == [
+        f"- {capability_id}" for capability_id in capability_ids
+    ]
+    arguments = execute["arguments"]["properties"]
+    # The route owns geography and time.
+    assert not arguments.keys() & {
+        "bbox",
+        "latitude",
+        "longitude",
+        "location_ref",
+        "location_refs",
+        "time",
+        "temporal_mode",
+        "start_time_iso",
+        "end_time_iso",
+    }
+    stated = {
+        name: spec["description"]
+        for name, spec in arguments.items()
+        if "description" in spec
+    }
+    if not descriptions:
+        assert stated == {}
+    for name, expected in descriptions.items():
+        assert stated[name].endswith(expected)
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("capability_ids", "spelled_out"),
+    [
+        (
+            [item["id"] for item in CapabilityRegistry().list_capabilities()[:count]],
+            count <= MAX_INLINE_SOURCES,
+        )
+        for count in (MAX_INLINE_SOURCES, MAX_INLINE_SOURCES + 1)
+    ]
+    + [(["usgs_earthquakes", "unknown_source"], False)],
+    ids=["at_the_limit", "over_the_limit", "unknown_source"],
+)
+def test_sources_that_cannot_be_spelled_out_are_described_on_request(
+    capability_ids: list[str], spelled_out: bool
+) -> None:
+    exposed = _exposed_for_sources(CapabilityRegistry(), capability_ids)
+
+    assert ("describe_geospatial_capability" in exposed) is not spelled_out
+    execute = exposed["execute_geospatial_capability"]
+    assert execute["capability_id"]["enum"] == capability_ids
+    assert (
+        "describe_geospatial_capability" in execute["arguments"].get("description", "")
+    ) is not spelled_out
 
 
 ###############################################################################

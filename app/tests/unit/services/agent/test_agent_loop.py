@@ -2946,12 +2946,12 @@ def test_working_state_remains_valid_json_when_compacted() -> None:
 
     payload = json.loads(working)
     assert payload["phase"] == state.phase.value
-    assert payload["goal"] is None
-    assert payload["completion_contract"] is None
+    assert payload["requirements"] == []
 
 
 ###############################################################################
-def test_compacted_working_state_retains_goal_and_completion_invariants() -> None:
+@pytest.mark.parametrize("limit", [256, 4096])
+def test_working_state_states_the_request_once(limit: int) -> None:
     state = _state()
     state.route = CapabilityRoute(
         primary_domain=CapabilityDomain.DATA_RETRIEVAL,
@@ -2959,30 +2959,34 @@ def test_compacted_working_state_retains_goal_and_completion_invariants() -> Non
         presentation="text",
         location_mode="target",
         capability_queries=["rainfall"],
+        target_refs=["Lugano"],
+        target_types={"Lugano": "city"},
+        temporal_scope=AgentTemporalScope(mode="historical", granularity="week"),
+        filters={"minimum_mm": 5},
     )
-    state.goal = AgentGoal(
-        goal="Find rainfall around Lugano",
-        task_mode="execute",
-        presentation="text",
-        operation="show",
-        location_mode="target",
-        target_ids=["lugano"],
-    )
-    state.completion_contract = CompletionContract(
-        operation="show",
-        requirements=["location_resolved", "required_data_retrieved"],
-        location_required=True,
-        evidence_required=True,
-    )
+    compile_native_goal(state, state.route)
+    state.capability_ids = [f"source_{index}" for index in range(40)]
 
-    payload = json.loads(working_state_message(state, 256))
+    payload = json.loads(working_state_message(state, limit))
 
-    assert payload["goal"]["operation"] == "show"
-    assert payload["completion_contract"]["requirements"] == [
+    # Fields the request left unset, and the goal derived from the route, say
+    # nothing the model has not already been told.
+    assert payload["route"] == {
+        "primary_domain": "data_retrieval",
+        "task_mode": "execute",
+        "presentation": "text",
+        "location_mode": "target",
+        "capability_queries": ["rainfall"],
+        "target_refs": ["Lugano"],
+        "temporal_scope": {"mode": "historical", "granularity": "week"},
+        "filters": {"minimum_mm": 5},
+    }
+    assert payload["requirements"] == [
         "location_resolved",
         "required_data_retrieved",
+        "temporal_scope_applied",
     ]
-    assert payload["route"]["primary_domain"] == "data_retrieval"
+    assert len(payload["capability_ids"]) == (12 if limit == 256 else 40)
 
 
 ###############################################################################
@@ -4248,22 +4252,62 @@ async def test_s12_the_nested_path_a_summary_shows_addresses_the_flat_records() 
 
 
 ###############################################################################
-def test_map_route_target_is_resolved_only_after_text_survives_a_correction() -> None:
-    state = _state()
-    state.route = CapabilityRoute(
-        primary_domain=CapabilityDomain.MAP_RENDERING,
-        task_mode="execute",
-        presentation="map",
-        location_mode="target",
-        target_refs=["San Mauro Torinese"],
+def _place_route(**changes: Any) -> CapabilityRoute:
+    return CapabilityRoute(
+        **{
+            "primary_domain": CapabilityDomain.MAP_RENDERING,
+            "task_mode": "execute",
+            "presentation": "map",
+            "location_mode": "target",
+            "target_refs": ["San Mauro Torinese", "Lyon"],
+            **changes,
+        }
     )
-    tools = ["resolve_geospatial_location"]
 
+
+###############################################################################
+def test_route_places_are_looked_up_when_every_type_is_stated() -> None:
+    tools = ["resolve_geospatial_location"]
+    state = _state()
+    state.route = _place_route(
+        target_types={"san mauro torinese": "municipality", "Lyon": "city"}
+    )
+
+    calls = route_target_calls(state, tools)
+    assert [call.arguments for call in calls] == [
+        {"query": "San Mauro Torinese", "expected_location_type": "municipality"},
+        {"query": "Lyon", "expected_location_type": "city"},
+    ]
+    assert len({call.id for call in calls}) == 2
+    assert route_target_calls(state, []) == []
+
+    # A coordinate pair is exact without a type.
+    state.route = _place_route(target_refs=["45.76, 4.83"])
+    assert [call.arguments for call in route_target_calls(state, tools)] == [
+        {"query": "45.76, 4.83"}
+    ]
+
+
+###############################################################################
+def test_a_place_without_a_type_leaves_the_lookup_to_the_model() -> None:
+    tools = ["resolve_geospatial_location"]
+    state = _state()
+    # An unknown type is dropped instead of rejecting the route.
+    state.route = _place_route(
+        target_types={"San Mauro Torinese": "township", "Lyon": "city"}
+    )
+    assert state.route.target_types == {"Lyon": "city"}
     assert route_target_calls(state, tools) == []
 
+    # After a correction the model answered with text instead, so the server
+    # looks the places up rather than spending another step.
     state.no_progress_corrections = 1
-    calls = route_target_calls(state, tools)
-    assert [call.arguments for call in calls] == [{"query": "San Mauro Torinese"}]
+    assert [
+        call.arguments.get("query") for call in route_target_calls(state, tools)
+    ] == [
+        "San Mauro Torinese",
+        "Lyon",
+    ]
 
 
 ###############################################################################

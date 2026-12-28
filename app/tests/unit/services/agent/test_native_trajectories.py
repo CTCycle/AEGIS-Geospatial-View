@@ -288,11 +288,6 @@ async def test_manifest_backed_gibs_layer_reaches_map_preparation() -> None:
                 },
             ),
             _call(
-                "describe-1",
-                "describe_geospatial_capability",
-                {"capability_id": "SRTM_Color_Index"},
-            ),
-            _call(
                 "execute-1",
                 "execute_geospatial_capability",
                 {"capability_id": "SRTM_Color_Index", "arguments": {}},
@@ -361,7 +356,6 @@ async def test_manifest_backed_gibs_layer_reaches_map_preparation() -> None:
     )
     assert [result.tool_name for result in outcome.tool_results] == [
         "resolve_geospatial_location",
-        "describe_geospatial_capability",
         "execute_geospatial_capability",
         "apply_map_plan",
     ]
@@ -558,6 +552,138 @@ async def test_ambiguous_place_still_clarifies(place: str) -> None:
     )
     assert result.stopped_reason == "clarification_required"
     assert value.prepared_map_session is None
+
+
+###############################################################################
+class _TypedResolver:
+    """Resolves only a lookup that carries the type the place really has."""
+
+    # -------------------------------------------------------------------------
+    def __init__(self, places: dict[str, str]) -> None:
+        self.places = places
+        self.lookups: list[tuple[str, str]] = []
+
+    # -------------------------------------------------------------------------
+    async def resolve_location_signals(
+        self, signals: list[LocationSignal], *args: Any, **kwargs: Any
+    ) -> ResolvedLocation | ClarificationRequest:
+        name, kind = str(signals[0].raw_value), signals[0].signal_type
+        self.lookups.append((name, kind))
+        if self.places.get(name) != kind:
+            return ClarificationRequest(
+                question=f"Which {name}?",
+                reason="Ambiguous place",
+                missing_fields=["location"],
+            )
+        return ResolvedLocation(
+            label=name, latitude=48.0, longitude=2.0, location_type=kind
+        )
+
+
+###############################################################################
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("types", "lookups", "stopped_reason", "model_calls"),
+    [
+        # Both types stated: the next model step already executes.
+        (
+            {"Paris": "city", "Orly": "airport"},
+            [("Paris", "city"), ("Orly", "airport")],
+            "goal_satisfied",
+            3,
+        ),
+        # A missing type leaves every lookup to the model.
+        (
+            {"Paris": "city"},
+            [("Paris", "city"), ("Orly", "airport")],
+            "goal_satisfied",
+            4,
+        ),
+        # An ambiguous place still asks the user, without a model step.
+        (
+            {"Paris": "city", "Orly": "city"},
+            [("Paris", "city"), ("Orly", "city")],
+            "clarification_required",
+            1,
+        ),
+    ],
+)
+async def test_typed_route_places_are_resolved_without_a_model_step(
+    types: dict[str, str],
+    lookups: list[tuple[str, str]],
+    stopped_reason: str,
+    model_calls: int,
+) -> None:
+    def resolve(place: str, kind: str) -> LLMToolCall:
+        return LLMToolCall(
+            id=f"resolve-{place}",
+            name="resolve_geospatial_location",
+            arguments={"query": place, "expected_location_type": kind},
+        )
+
+    def weather(place: str) -> LLMToolCall:
+        return LLMToolCall(
+            id=f"weather-{place}",
+            name="execute_geospatial_capability",
+            arguments={
+                "capability_id": "openmeteo_weather_forecast",
+                "location_ref": place.lower(),
+            },
+        )
+
+    model = _ScriptedProvider(
+        [
+            _call(
+                "route",
+                "route_request",
+                {
+                    "primary_domain": "data_retrieval",
+                    "task_mode": "execute",
+                    "presentation": "text",
+                    "location_mode": "target",
+                    "operation": "show",
+                    "target_refs": ["Paris", "Orly"],
+                    "target_types": types,
+                    "capability_queries": ["weather"],
+                    "explicit_capability_ids": ["openmeteo_weather_forecast"],
+                },
+            ),
+            *(
+                [
+                    LLMResult(
+                        content="",
+                        tool_calls=[
+                            resolve("Paris", "city"),
+                            resolve("Orly", "airport"),
+                        ],
+                    )
+                ]
+                if len(types) == 1
+                else []
+            ),
+            LLMResult(content="", tool_calls=[weather("Paris"), weather("Orly")]),
+            LLMResult(content="Paris and Orly are both mild."),
+        ]
+    )
+    resolver = _TypedResolver({"Paris": "city", "Orly": "airport"})
+    value = AgentRunState(
+        phase=AgentPhase.RECEIVE_REQUEST,
+        request_id="typed",
+        conversation_id="typed",
+        user_message="Weather in Paris and Orly, no map",
+    )
+    result = await make_loop(model, DiscoveryProvider(), resolver).run(
+        AgentLoopRequest(
+            provider="scripted",
+            model="scripted",
+            state=value,
+            budget=AgentExecutionBudget(total_seconds=10),
+        )
+    )
+
+    assert resolver.lookups == lookups
+    assert value.model_calls == model_calls
+    assert result.stopped_reason == stopped_reason
 
 
 ###############################################################################
@@ -3568,38 +3694,34 @@ async def _raster_map_run(
     evidence: MemoryEvidence | None = None,
     excluded: tuple[str, ...] = (),
 ) -> tuple[AgentRunState, list[str]]:
-    """Run route -> resolve -> (describe first_try) -> describe -> execute -> map with a keyless raster source."""
+    """Run route -> resolve -> (execute first_try) -> execute -> map with a keyless raster source."""
 
     placed = place.lower()
     providers = _FakeProviderRegistry()
-    calls = [
-        "resolve_geospatial_location",
-        "describe_geospatial_capability",
-        "execute_geospatial_capability",
-        "apply_map_plan",
-    ]
     model = _ScriptedProvider(
         [
             _call("route", "route_request", route),
-            _call("resolve", calls[0], {"query": place, "target_id": place}),
-            *(
-                [_call("describe-first", calls[1], {"capability_id": first_try})]
-                if first_try
-                else []
-            ),
-            _call("describe", calls[1], {"capability_id": capability}),
             _call(
-                "execute",
-                calls[2],
-                {
-                    "capability_id": capability,
-                    "location_ref": placed,
-                    "operation": "show",
-                },
+                "resolve",
+                "resolve_geospatial_location",
+                {"query": place, "target_id": place},
+            ),
+            *(
+                _call(
+                    f"execute-{source}",
+                    "execute_geospatial_capability",
+                    {
+                        "capability_id": source,
+                        "location_ref": placed,
+                        "operation": "show",
+                    },
+                )
+                for source in (first_try, capability)
+                if source is not None
             ),
             _call(
                 "map",
-                calls[3],
+                "apply_map_plan",
                 {
                     "actions": [
                         {"action": "set_basemap", "capability_id": "osm_default"},
@@ -3676,7 +3798,7 @@ async def test_coverage_rejection_hands_over_to_the_covering_equivalent_and_maps
     ] == ["rainviewer_precipitation_radar"]
     assert [
         item.tool_name for item in state.tool_results if item.status == "failed"
-    ] == ["describe_geospatial_capability"]
+    ] == ["execute_geospatial_capability"]
     summary = completion_summary(state)
     assert len(summary.substitutions) == 1
     rejected_name, coverage, alternative_name = summary.substitutions[0]
@@ -3725,7 +3847,7 @@ async def test_imagery_only_evidence_on_an_analysis_route_is_mapped_and_the_anal
     )
 
     assert state.capability_ids == ["MODIS_Combined_Thermal_Anomalies_Fire"]
-    assert [item.status for item in state.tool_results] == ["success"] * 4
+    assert [item.status for item in state.tool_results] == ["success"] * 3
     assert state.prepared_map_session is not None
     assert [
         item.capability_id

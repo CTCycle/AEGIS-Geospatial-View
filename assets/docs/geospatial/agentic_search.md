@@ -377,7 +377,8 @@ plain answer, clarification, or finalization
   -> no model-facing tools
 
 location required and unresolved
-  -> resolve_geospatial_location
+  -> looked up by the server when the route states each place's kind,
+     otherwise resolve_geospatial_location
 
 shortlist missing after required locations are resolved
   -> discover_geospatial_capabilities
@@ -386,8 +387,10 @@ explicit provider-native discovery route
   -> discover_geospatial_provider_layers
 
 shortlist selected
-  -> describe_geospatial_capability (only when detail is needed)
-  -> execute_geospatial_capability (when data is required)
+  -> execute_geospatial_capability (when data is required; states the
+     operations and arguments of up to 12 shortlisted sources)
+  -> describe_geospatial_capability (when they are too many to state, or no
+     data is required)
 
 evidence analysis or transformation required
   -> inspect_evidence, transform_evidence

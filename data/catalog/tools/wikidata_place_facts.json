@@ -142,6 +142,7 @@
     "render_support": "metadata_only",
     "coverage": "global",
     "limitations": [
+      "Only a named place has facts; bare coordinates have none.",
       "Community-maintained values with per-value reference dates."
     ],
     "fallback_ids": []

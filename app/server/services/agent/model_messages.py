@@ -129,26 +129,16 @@ def _protocol_result_call_ids(messages: list[dict[str, Any]]) -> set[str]:
 
 ###############################################################################
 def working_state_message(state: AgentRunState, limit: int) -> str:
-    # Tool and render observations are already in the canonical context;
-    # repeating them here would only spend input tokens.
+    # Tool and render observations, the user's request and the status of every
+    # obligation are already in the canonical context, and the goal is derived
+    # from the route; repeating them here would only spend input tokens.
     payload: dict[str, Any] = {
         "phase": state.phase.value,
-        # The task ledger in the canonical context already lists every
-        # obligation, and the declared route copy only repeats them.
-        "goal": (
-            state.goal.model_dump(mode="json", exclude={"obligations"})
-            if state.goal is not None
-            else None
-        ),
-        "completion_contract": (
-            state.completion_contract.model_dump(mode="json")
+        "route": _stated_route(state),
+        "requirements": (
+            list(state.completion_contract.requirements)
             if state.completion_contract is not None
-            else None
-        ),
-        "route": (
-            state.route.model_dump(mode="json", exclude={"obligations"})
-            if state.route
-            else None
+            else []
         ),
         "capability_ids": list(state.capability_ids),
         "excluded_capability_ids": list(state.excluded_capability_ids),
@@ -175,83 +165,25 @@ def working_state_message(state: AgentRunState, limit: int) -> str:
     serialized = json.dumps(payload, separators=(",", ":"), default=str)
     if len(serialized) <= max(256, limit):
         return serialized
-    compact = dict(payload)
-    compact["evidence_refs"] = list(state.evidence_refs[-8:])
-    serialized = json.dumps(compact, separators=(",", ":"), default=str)
-    if len(serialized) <= max(256, limit):
-        return serialized
-    minimal: dict[str, Any] = {
-        "phase": state.phase.value,
-        "goal": _compact_goal(state),
-        "completion_contract": _compact_completion_contract(state),
-        "route": _compact_route(state),
-        "capability_ids": list(state.capability_ids[:12]),
-        "location_refs": sorted(state.location_refs)[:12],
-        "evidence_refs": list(state.evidence_refs[-8:]),
-        "prepared_map": bool(state.prepared_map_session),
-        "render_verified": state.render_verified,
-        "render_attempts": state.render_attempts,
-    }
-    return json.dumps(minimal, separators=(",", ":"), default=str)
+    payload.pop("reusable_evidence", None)
+    payload["capability_ids"] = list(state.capability_ids[:12])
+    payload["excluded_capability_ids"] = list(state.excluded_capability_ids[-12:])
+    payload["location_refs"] = sorted(state.location_refs)[:12]
+    payload["evidence_refs"] = list(state.evidence_refs[-8:])
+    return json.dumps(payload, separators=(",", ":"), default=str)
 
 
 ###############################################################################
-def _compact_goal(state: AgentRunState) -> dict[str, Any] | None:
-    if state.goal is None:
-        return None
-    return {
-        "goal": state.goal.goal[:500],
-        "task_mode": state.goal.task_mode,
-        "presentation": state.goal.presentation,
-        "operation": state.goal.operation,
-        "location_mode": state.goal.location_mode,
-        "analysis": state.goal.analysis.model_dump(mode="json")
-        if state.goal.analysis
-        else None,
-        "target_ids": list(state.goal.target_ids[:16]),
-        "temporal_scope": state.goal.temporal_scope,
-        "spatial_scope": list(state.goal.spatial_scope[:16]),
-        "filters": {
-            str(key): value for key, value in list(state.goal.filters.items())[:16]
-        },
-    }
+def _stated_route(state: AgentRunState) -> dict[str, Any] | None:
+    """The route without the fields the request left unset."""
 
-
-###############################################################################
-def _compact_completion_contract(state: AgentRunState) -> dict[str, Any] | None:
-    if state.completion_contract is None:
-        return None
-    return {
-        "operation": state.completion_contract.operation,
-        "data_requirement": state.completion_contract.data_requirement,
-        "requirements": list(state.completion_contract.requirements[:16]),
-        "location_required": state.completion_contract.location_required,
-        "evidence_required": state.completion_contract.evidence_required,
-        "map_preparation_required": state.completion_contract.map_preparation_required,
-        "temporal_scope_required": state.completion_contract.temporal_scope_required,
-        "spatial_scope_required": state.completion_contract.spatial_scope_required,
-        "render_verification_required": state.completion_contract.render_verification_required,
-        "render_verified": state.completion_contract.render_verified,
-    }
-
-
-###############################################################################
-def _compact_route(state: AgentRunState) -> dict[str, Any] | None:
     if state.route is None:
         return None
-    return {
-        "primary_domain": state.route.primary_domain.value,
-        "secondary_domains": [item.value for item in state.route.secondary_domains[:3]],
-        "task_mode": state.route.task_mode,
-        "presentation": state.route.presentation,
-        "location_mode": state.route.location_mode,
-        "analysis": state.route.analysis.model_dump(mode="json")
-        if state.route.analysis
-        else None,
-        "capability_queries": list(state.route.capability_queries[:4]),
-        "explicit_capability_ids": list(state.route.explicit_capability_ids[:8]),
-        "operation": state.route.operation,
-    }
+    # The task ledger lists the obligations; the server already used the types.
+    route = state.route.model_dump(
+        mode="json", exclude={"obligations", "target_types"}, exclude_defaults=True
+    )
+    return {key: value for key, value in route.items() if value not in ([], {})}
 
 
 ###############################################################################

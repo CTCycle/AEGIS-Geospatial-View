@@ -154,9 +154,10 @@ bounded to the most recent protocol window.
 Each tool observation is model-visible once. A result whose tool message is
 still in the protocol window appears only there. The canonical context's
 `recent_observations` carries only results that the window trimmed. For a
-hydrated run, the trailing working-state message carries obligations and flags
-(goal, completion contract, route, refs, render state) but no copies of tool or
-render observations.
+hydrated run, the trailing working-state message carries the route (only the
+fields the request set), the open requirements, refs and render state. It does
+not copy the user's request, the goal derived from the route, the task ledger,
+or tool and render observations.
 
 ## Tool and manifest boundaries
 

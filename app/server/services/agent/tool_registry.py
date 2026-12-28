@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from server.common.identifiers import location_ref_matches
 from server.domain.agent.capability_domains import CapabilityDomain
@@ -116,6 +116,7 @@ class ToolRegistry:
         current_phase = phase or state.phase
         exposed: list[LLMToolDefinition] = []
         active_map_update = _is_active_map_update(state)
+        source_parameters = self._source_parameters(state)
         for registered in self._registered_tools.values():
             if (
                 registered.visibility == "internal"
@@ -140,34 +141,30 @@ class ToolRegistry:
                 continue
             definition = registered.definition
             if (
+                definition.name == "describe_geospatial_capability"
+                and source_parameters is not None
+                and route_allows_capability_execution(state.route)
+            ):
+                # The execute tool already states every source's contract;
+                # offering this too only invites a step that adds nothing.
+                continue
+            if (
                 definition.name == "execute_geospatial_capability"
                 and state.capability_ids
             ):
                 schema = dict(definition.parameters_json_schema)
                 properties = dict(schema.get("properties") or {})
-                capability_schema = dict(properties.get("capability_id") or {})
-                capability_schema["enum"] = list(state.capability_ids)
-                properties["capability_id"] = capability_schema
-                if len(state.capability_ids) > 1:
+                if source_parameters is not None:
+                    properties.update(source_parameters)
+                else:
                     properties["arguments"] = {
                         **dict(properties.get("arguments") or {}),
                         "description": "Capability-specific arguments. Call describe_geospatial_capability for the selected capability's argument_schema before execution; contracts differ between capabilities.",
                     }
-                if (
-                    len(state.capability_ids) == 1
-                    and registered.argument_schema_provider
-                ):
-                    try:
-                        request = registered.input_model.model_validate(
-                            {"capability_id": state.capability_ids[0]}
-                        )
-                        argument_schema = registered.argument_schema_provider(
-                            request, state
-                        )
-                    except Exception:
-                        argument_schema = None
-                    if isinstance(argument_schema, dict):
-                        properties["arguments"] = dict(argument_schema)
+                properties["capability_id"] = {
+                    **dict(properties.get("capability_id") or {}),
+                    "enum": list(state.capability_ids),
+                }
                 schema["properties"] = properties
                 definition = LLMToolDefinition(
                     name=definition.name,
@@ -185,6 +182,17 @@ class ToolRegistry:
                     }
                 )
         return exposed
+
+    # -------------------------------------------------------------------------
+    def _source_parameters(
+        self, state: "AgentRunState"
+    ) -> dict[str, dict[str, Any]] | None:
+        """The execute parameters that spell out every shortlisted source."""
+
+        execute = self._registered_tools.get("execute_geospatial_capability")
+        if execute is None or execute.parameters_provider is None:
+            return None
+        return execute.parameters_provider(state)
 
     # -------------------------------------------------------------------------
     @staticmethod

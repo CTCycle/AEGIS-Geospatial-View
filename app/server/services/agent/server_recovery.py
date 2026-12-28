@@ -6,7 +6,11 @@ from collections.abc import Collection
 from difflib import SequenceMatcher
 from typing import Any
 
-from server.common.identifiers import location_ref_matches
+from server.common.identifiers import (
+    location_ref_matches,
+    normalize_target_key,
+    parse_coordinate_pair,
+)
 from server.common.typing import json_array, json_object
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import AgentRunState, CapabilityRoute
@@ -23,7 +27,10 @@ from server.services.agent.completion import (
 )
 from server.services.agent.policy_engine import PolicyEngine
 from server.services.agent.run_obligations import pending_native_requirements
-from server.services.agent.tool_registry import unresolved_route_targets
+from server.services.agent.tool_registry import (
+    is_active_map_update,
+    unresolved_route_targets,
+)
 
 
 ###############################################################################
@@ -80,30 +87,50 @@ def location_only_map_calls(
 def route_target_calls(
     state: AgentRunState, available_tools: Collection[str]
 ) -> list[LLMToolCall]:
-    """Resolve a map route's one named place when text survived a correction.
+    """Look up the route's places when the route already fixes every lookup.
 
-    The lookup and its argument are already fixed by the validated route.
-    It runs at most once, through the normal typed tool boundary.
+    A place's type decides how its candidates are ranked, so the model takes
+    the step when one is missing. Coordinates need no type, and neither does a
+    route whose correction already brought text instead of the lookup.
     """
 
     name = "resolve_geospatial_location"
-    unresolved = unresolved_route_targets(state)
+    route = state.route
     if (
-        not state.no_progress_corrections
-        or state.route is None
-        or state.route.presentation == "text"
-        or len(unresolved) != 1
+        route is None
         or name not in available_tools
-        or any(result.tool_name == name for result in state.tool_results)
+        or is_active_map_update(route, state)
     ):
         return []
-    return [
-        LLMToolCall(
-            id=f"server-target-resolution-{state.request_id}",
-            name=name,
-            arguments={"query": unresolved[0]},
+    types = {
+        normalize_target_key(target): kind
+        for target, kind in route.target_types.items()
+    }
+    untyped_allowed = (
+        state.route_source == "fast"
+        and route.operation == "show_location_on_map"
+        and route.presentation == "both"
+    ) or (state.no_progress_corrections > 0 and route.presentation != "text")
+    calls: list[LLMToolCall] = []
+    for index, target in enumerate(unresolved_route_targets(state)):
+        kind = types.get(normalize_target_key(target))
+        if (
+            kind is None
+            and not untyped_allowed
+            and parse_coordinate_pair(target) is None
+        ):
+            return []
+        calls.append(
+            LLMToolCall(
+                id=f"server-target-resolution-{state.current_iteration}-{index}",
+                name=name,
+                arguments={
+                    "query": target,
+                    **({"expected_location_type": kind} if kind else {}),
+                },
+            )
         )
-    ]
+    return calls
 
 
 ###############################################################################

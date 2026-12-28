@@ -514,8 +514,11 @@ def apply_result(state: AgentRunState, result: ToolResult, target: str = "") -> 
                 state.excluded_capability_ids.append(capability_id)
             # Re-open the discovery boundary after a provider/capability
             # failure.  Keeping only the failed ID would prevent the
-            # model from selecting an equivalent source.
-            state.capability_ids = []
+            # model from selecting an equivalent source.  A rejection that
+            # names the covering source hands over to that one directly.
+            substitution = json_object(json_object(result.data).get("substitution"))
+            alternative_id = str(substitution.get("alternative_id") or "")
+            state.capability_ids = [alternative_id] if alternative_id else []
         return
     if (
         result.tool_name == "execute_geospatial_capability"

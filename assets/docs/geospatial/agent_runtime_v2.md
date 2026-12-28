@@ -89,6 +89,22 @@ inspection/transformation, geospatial measurement, conversation-history search,
 and map preparation. Map preparation is not visible
 completion until a matching MapLibre `map.render_ack` is accepted.
 
+The server takes a step itself when the state already fixes it, so the model
+is not called to repeat what is known:
+
+- **Place lookup.** The route names its places and the kind of each
+  (`target_refs`, `target_types`). The server looks them up right after routing.
+  The model takes the step when a kind is missing (coordinates need none), for
+  an edit of the active map, or when a lookup did not settle the place. An
+  ambiguous place still asks the user.
+- **Source description.** With a shortlist of up to 12 sources, the execute
+  tool itself states each source's operations, scopes, time modes and
+  arguments, and `describe_geospatial_capability` is withheld. Longer
+  shortlists keep it.
+
+A simple data map therefore takes four model calls: route, execute, map plan,
+answer.
+
 ## Observability
 
 `RunEventType.TRACE` and `RunEventType.CHECKPOINT` are internal durable events.

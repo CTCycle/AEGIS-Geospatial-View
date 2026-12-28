@@ -2,6 +2,37 @@
 
 Last updated: 2026-12-26
 
+## 2026-12-28 · Fewer model calls in the agent loop (unreleased)
+
+A simple data map now takes 4 model calls instead of 6. Two calls only repeated what the server already knew.
+
+| Change | Effect |
+|---|---|
+| The route states the kind of each place, and the server looks the places up itself | Separate lookup steps: 108 → 6 in three passes |
+| The execute tool spells out up to 12 shortlisted sources, and `describe_geospatial_capability` is withheld | Describe steps: 76 → 0 |
+| The working state gives the route and requirements once, without the goal and contract copies | About 1,000 characters less in a typical call |
+
+**Comparison.** Three passes of the 38-scenario live matrix before and after (OpenCode Go / DeepSeek V4.1 Flash, database copy, headless Chrome).
+
+| Measure | Before | After |
+|---|---|---|
+| Passed | 32, 31, 30 | 31, 30, 31 |
+| False successes | 2, 0, 0 | 0, 1, 0 |
+| Model calls | 604 | 424 (−30%) |
+| Input tokens | 3.36 M | 2.38 M (−29%) |
+| Median turn | 13.1, 11.7, 11.5 s | 12.2, 11.4, 9.8 s |
+| Mean turn | 17.0, 12.4, 13.8 s | 13.1, 11.4, 10.4 s |
+
+The same six scenarios fail in every pass before and after. The false success after the change is a miscounted claim in `discovery-europe-seismic`, also seen before it. The offline trajectories went from 37 to 32 calls with the same endings.
+
+**Found on the way and fixed.** A map of named places alone could never pass the spatial scope check when the route stated a point. The routing prompt now says that a place's boundary is a dataset and that "today" is current time without dates. The Wikidata source states that bare coordinates have no facts. A search for `train_station` found nothing, because OpenStreetMap files stations under `railway`; this was fixed after the three passes and then passed 6 of 6 repeats.
+
+**Kept as it was.** Up to three no-progress corrections stay: in one set of passes the model returned to a tool after 7 of 21 of them.
+
+**Still open.** "Show the current weather in Rome, Italy" is usually routed as a text answer without a map (passed 1 of 3 before; 3 of 19 across the runs after the first change). "Show the elevation at …" can be read as a request for the terrain basemap (seen once in three passes before, not in the last nine runs).
+
+Checks: 2,002 unit tests and 15 end-to-end tests (map completion, documented conversations) pass; Ruff is clean. The end-to-end and live runs used the client build of 2026-12-26.
+
 ## 2026-12-26 · End-to-end tool audit (unreleased)
 
 Every one of the 87 registered tools (11 typed agent tools, 76 catalog capabilities) was called directly and put to the agent in natural language. 44 commits were made on `develop`, from `93527201` to `c4d0a98d`. This section holds the current per-tool matrix.

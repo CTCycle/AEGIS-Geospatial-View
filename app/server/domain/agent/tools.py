@@ -19,6 +19,8 @@ ToolSemanticValidator = Callable[[BaseModel, "AgentRunState"], list[str]]
 ToolArgumentSchemaProvider = Callable[
     [BaseModel, "AgentRunState"], dict[str, Any] | None
 ]
+# Parameter schemas the run state makes more specific, keyed by parameter name.
+ToolParametersProvider = Callable[["AgentRunState"], dict[str, dict[str, Any]] | None]
 
 
 ###############################################################################
@@ -38,3 +40,4 @@ class RegisteredTool:
     result_normalizer: ToolResultNormalizer
     semantic_validator: ToolSemanticValidator | None = None
     argument_schema_provider: ToolArgumentSchemaProvider | None = None
+    parameters_provider: ToolParametersProvider | None = None

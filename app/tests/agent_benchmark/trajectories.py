@@ -269,6 +269,7 @@ _RAIN_RANK_ROUTE = {
     "presentation": "map",
     "location_mode": "target",
     "target_refs": ["Europe"],
+    "target_types": {"Europe": "macro_region"},
     "capability_queries": ["weather"],
     "explicit_capability_ids": [_WEATHER],
     "operation": "show",
@@ -295,6 +296,8 @@ def _nested_weather(call_id: str, place: str) -> tuple[str, str, dict[str, Any]]
 
 
 SCENARIOS: tuple[Scenario, ...] = (
+    # Fast routes state no place type, so a named place is still looked up by
+    # a model step; a route with target_types is looked up by the server.
     Scenario(
         scenario_id="show_colosseum",
         user_message="Show the Colosseum",
@@ -317,18 +320,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         scenario_id="show_coordinates",
         user_message="Show 41.89, 12.49 on the map",
         route=_PLACE_ROUTE,
-        steps=lambda: [
-            call(
-                "resolve-1",
-                "resolve_geospatial_location",
-                {
-                    "query": "41.89, 12.49",
-                    "target_id": "point",
-                    "expected_location_type": "coordinates",
-                },
-            ),
-            call("map-1", "apply_map_plan", _show_place_map()),
-        ],
+        steps=lambda: [],
     ),
     Scenario(
         scenario_id="springfield_clarification",
@@ -358,6 +350,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "presentation": "text",
             "location_mode": "target",
             "target_refs": ["Paris", "Berlin"],
+            "target_types": {"Paris": "city", "Berlin": "city"},
             "capability_queries": ["weather"],
             "explicit_capability_ids": [_WEATHER],
             "operation": "compare",
@@ -367,18 +360,6 @@ SCENARIOS: tuple[Scenario, ...] = (
             "Berlin": _location("Berlin, Germany", 52.52, 13.405),
         },
         steps=lambda: [
-            calls(
-                (
-                    "resolve-paris",
-                    "resolve_geospatial_location",
-                    {"query": "Paris", "target_id": "Paris"},
-                ),
-                (
-                    "resolve-berlin",
-                    "resolve_geospatial_location",
-                    {"query": "Berlin", "target_id": "Berlin"},
-                ),
-            ),
             calls(
                 (
                     "weather-paris",
@@ -404,6 +385,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "presentation": "map",
             "location_mode": "target",
             "target_refs": ["Europe"],
+            "target_types": {"Europe": "macro_region"},
             "capability_queries": ["weather"],
             "explicit_capability_ids": [_WEATHER],
             "operation": "show",
@@ -465,6 +447,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "presentation": "text",
             "location_mode": "target",
             "target_refs": ["Rome"],
+            "target_types": {"Rome": "city"},
             "capability_queries": ["weather"],
             "explicit_capability_ids": [_WEATHER],
             "operation": "show",
@@ -475,11 +458,6 @@ SCENARIOS: tuple[Scenario, ...] = (
             {"role": "assistant", "content": "Rome, Italy is now shown on the map."},
         ],
         steps=lambda: [
-            call(
-                "resolve-1",
-                "resolve_geospatial_location",
-                {"query": "Rome", "target_id": "Rome"},
-            ),
             call(
                 "weather-1",
                 "execute_geospatial_capability",
@@ -494,14 +472,14 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         scenario_id="entity_request_regression",
         user_message="Locate the major airports in Switzerland and display them on the map.",
-        route={**_PLACE_ROUTE, "presentation": "both", "target_refs": ["Switzerland"]},
+        route={
+            **_PLACE_ROUTE,
+            "presentation": "both",
+            "target_refs": ["Switzerland"],
+            "target_types": {"Switzerland": "country"},
+        },
         places={"Switzerland": _location("Switzerland", 46.8, 8.2, "country")},
         steps=lambda: [
-            call(
-                "resolve-1",
-                "resolve_geospatial_location",
-                {"query": "Switzerland", "target_id": "Switzerland"},
-            ),
             LLMResult(content="The major Swiss airports are shown on the map."),
         ],
     ),
@@ -537,6 +515,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "presentation": "text",
             "location_mode": "target",
             "target_refs": ["Lugano", "Como", "Milan"],
+            "target_types": {"Lugano": "city", "Como": "city", "Milan": "city"},
             "capability_queries": ["weather"],
             "explicit_capability_ids": [_WEATHER],
             "operation": "compare",
@@ -547,23 +526,6 @@ SCENARIOS: tuple[Scenario, ...] = (
             "Milan": _location("Milan, Italy", 45.4642, 9.19),
         },
         steps=lambda: [
-            calls(
-                (
-                    "resolve-lugano",
-                    "resolve_geospatial_location",
-                    {"query": "Lugano", "target_id": "Lugano"},
-                ),
-                (
-                    "resolve-como",
-                    "resolve_geospatial_location",
-                    {"query": "Como", "target_id": "Como"},
-                ),
-                (
-                    "resolve-milan",
-                    "resolve_geospatial_location",
-                    {"query": "Milan", "target_id": "Milan"},
-                ),
-            ),
             calls(
                 _nested_weather("weather-lugano", "Lugano"),
                 _nested_weather("weather-como", "Como"),

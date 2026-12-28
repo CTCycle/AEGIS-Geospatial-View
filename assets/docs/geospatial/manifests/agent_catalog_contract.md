@@ -41,9 +41,9 @@ route and completion responsibilities:
 |---|---|
 | Route bootstrap | `route_request` only, internally |
 | Plain answer, clarification, or finalization | No model-facing tools |
-| Required location unresolved | `resolve_geospatial_location` |
+| Required location unresolved | None when the route states each place's kind (the server looks it up), else `resolve_geospatial_location` |
 | No validated capability shortlist | `discover_geospatial_capabilities` |
-| Shortlist selected and detail needed | `describe_geospatial_capability` |
+| Shortlist selected, contracts not stated on the execute tool | `describe_geospatial_capability` |
 | Shortlist selected and data required | `execute_geospatial_capability` |
 | Evidence analysis or transformation required | `inspect_evidence`, `transform_evidence` |
 | Explicit resolved-location measurement required | `measure_geospatial` |
@@ -63,6 +63,9 @@ registry is filtered again after each state update and completion evaluation.
   plus coverage). Pagination is deterministic and page size is capped at 50.
 - `describe_geospatial_capability` returns one full manifest descriptor plus
   its executable argument schema.
+- `execute_geospatial_capability` states the contract and arguments of the
+  shortlisted sources in its own schema, up to 12 of them; the describe tool is
+  then withheld.
 - `execute_geospatial_capability` validates the `operation` (must be a declared
   `supported_operations` entry) and the arguments (declared names only, types,
   ranges, enums, required keys) against the chosen capability's manifest before

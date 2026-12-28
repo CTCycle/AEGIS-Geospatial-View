@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -38,6 +38,31 @@ class AgentAnalysisIntent(BaseModel):
 
 GeometryOperationKind = Literal[
     "area", "buffer", "spatial_join", "intersection", "union", "difference", "clip"
+]
+
+# Canonical place types the location resolver ranks its candidates by.
+LocationTypeHint = Literal[
+    "address",
+    "airport",
+    "city",
+    "country",
+    "coordinates",
+    "feature",
+    "landmark",
+    "poi",
+    "region",
+    "macro_region",
+    "river",
+    "road",
+    "street",
+    "station",
+    "neighborhood",
+    "district",
+    "municipality",
+    "county",
+    "province",
+    "state",
+    "administrative_geometry",
 ]
 
 # "identification": name or describe a place, e.g. what place coordinates are.
@@ -108,6 +133,14 @@ class CapabilityRoute(BaseModel):
     # request contract without a separate interpretation stage.
     operation: str | None = Field(default=None, min_length=1, max_length=80)
     target_refs: list[str] = Field(default_factory=lambda: list[str](), max_length=16)
+    # With its type stated, a place is looked up without another model step.
+    target_types: dict[str, LocationTypeHint] = Field(
+        default_factory=lambda: dict[str, LocationTypeHint](),
+        description=(
+            "The kind of each place in target_refs, keyed by its exact text, e.g. "
+            '{"Fourvière basilica, Lyon": "landmark"}; {} when there is none.'
+        ),
+    )
     temporal_scope: "AgentTemporalScope" = Field(
         default_factory=lambda: AgentTemporalScope()
     )
@@ -159,6 +192,15 @@ class CapabilityRoute(BaseModel):
     @classmethod
     def _normalize_clarification_options(cls, value: list[str]) -> list[str]:
         return normalize_clarification_options(value)
+
+    # -------------------------------------------------------------------------
+    @field_validator("target_types", mode="before")
+    @classmethod
+    def _keep_known_target_types(cls, value: object) -> object:
+        """Drop a type outside the vocabulary: the hint is never worth a revision."""
+
+        known = get_args(LocationTypeHint)
+        return {key: kind for key, kind in json_object(value).items() if kind in known}
 
     # -------------------------------------------------------------------------
     @field_validator("target_area_km2", mode="before")

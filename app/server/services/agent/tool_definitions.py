@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from server.domain.agent.capability_route import CapabilityRoute
+from server.domain.agent.capability_route import CapabilityRoute, LocationTypeHint
 from server.domain.agent.map_plan import MapAction
 from server.domain.agent.tool_result import INSPECT_PAGE_LIMIT
 
@@ -20,32 +20,7 @@ class StrictToolInput(BaseModel):
 class ResolveLocationInput(StrictToolInput):
     query: str | None = Field(default=None, min_length=1, max_length=300)
     target_id: str | None = Field(default=None, min_length=1, max_length=200)
-    expected_location_type: (
-        Literal[
-            "address",
-            "airport",
-            "city",
-            "country",
-            "coordinates",
-            "feature",
-            "landmark",
-            "poi",
-            "region",
-            "macro_region",
-            "river",
-            "road",
-            "street",
-            "station",
-            "neighborhood",
-            "district",
-            "municipality",
-            "county",
-            "province",
-            "state",
-            "administrative_geometry",
-        ]
-        | None
-    ) = Field(
+    expected_location_type: LocationTypeHint | None = Field(
         default=None,
         description=(
             "Optional canonical target type. Use administrative_geometry for "
@@ -133,7 +108,7 @@ class ExecuteCapabilityToolInput(StrictToolInput):
     operation: str | None = Field(
         default=None,
         max_length=80,
-        description="Operation name from describe_capability.",
+        description="Operation the source supports.",
     )
     location_ref: str | None = Field(
         default=None,
@@ -147,11 +122,11 @@ class ExecuteCapabilityToolInput(StrictToolInput):
     )
     filters: dict[str, Any] = Field(
         default_factory=dict,
-        description="Filter fields from describe_capability.",
+        description="Attribute filters the source supports.",
     )
     arguments: dict[str, Any] = Field(
         default_factory=dict,
-        description="Arguments from describe_capability.",
+        description="Arguments the source accepts.",
     )
 
     # -------------------------------------------------------------------------
@@ -488,7 +463,7 @@ class ApplyMapPlanInput(StrictToolInput):
 def _require_route_fields(schema: dict[str, Any]) -> None:
     # Demand these choices on the wire, while retaining defaults when internal
     # code constructs a route or validates a legacy provider's arguments.
-    fields = ["location_mode", "capability_queries"]
+    fields = ["location_mode", "capability_queries", "target_types"]
     schema["required"] = [*schema.get("required", []), *fields]
     properties = schema["properties"]
     properties["location_mode"].pop("default", None)
