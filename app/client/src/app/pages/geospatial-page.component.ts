@@ -191,6 +191,9 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
   private removeRealtimeMessageListener?: () => void;
   private removeRealtimeStateListener?: () => void;
   private cancelRequested = false;
+  // Enter was pressed before the server accepted the run: the draft goes out
+  // with the acknowledgement, unless the user edits it or stops the run first.
+  private sendDraftOnRunAck = false;
   private historyRequestNonce = 0;
   private sessionListNonce = 0;
 
@@ -776,6 +779,7 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
   }
 
   onComposerChange(value: string): void {
+    this.sendDraftOnRunAck = false;
     this.composerDraft = value;
     this.composerError = '';
     this.syncState();
@@ -1058,20 +1062,20 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
     if (!this.isLoading && this.agentReadiness.settingsTab) {
       return;
     }
+    if (this.isLoading && !this.activeRunId) {
+      this.sendDraftOnRunAck = true;
+      return;
+    }
     this.setComposerDraft('');
     if (this.isLoading && this.conversationId && this.progressStage !== 'awaiting_render') {
-      if (this.activeRunId) {
-        await this.sendSteeringMessage(message);
-      } else {
-        this.setComposerDraft(message);
-        this.syncState();
-      }
+      await this.sendSteeringMessage(message);
       return;
     }
     await this.startAgentRun(message, requestNonce);
   }
 
   private async startAgentRun(message: string, requestNonce: number): Promise<void> {
+    this.sendDraftOnRunAck = false;
     // A reconnect may still have an unacknowledged render command queued for
     // the previous candidate. Remove it before enqueueing the new run so an
     // old browser observation cannot commit stale geography first.
@@ -1152,6 +1156,7 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
       this.runFailureSummary = fallback;
       this.progressPercent = 0;
       this.isLoading = false;
+      this.sendDraftOnRunAck = false;
     } finally {
       this.syncState();
       this.queueTranscriptScroll();
@@ -1196,6 +1201,7 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
 
   async cancelActiveRun(): Promise<void> {
     this.cancelRequested = true;
+    this.sendDraftOnRunAck = false;
     this.status = 'Stopping…';
     this.progressLabel = 'Stopping…';
     if (!this.conversationId || !this.activeRunId) {
@@ -1257,6 +1263,9 @@ export class GeospatialPageComponent implements OnInit, AfterViewInit, OnDestroy
           if (this.activeRunId !== runId) {
             this.isLoading = false;
           }
+        } else if (this.sendDraftOnRunAck) {
+          this.sendDraftOnRunAck = false;
+          void this.sendMessage();
         }
       }
       if (message.payload['command'] === 'run.cancel') {

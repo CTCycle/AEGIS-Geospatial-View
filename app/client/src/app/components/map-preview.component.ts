@@ -215,6 +215,7 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
     container: HTMLDivElement;
     originalContainer: HTMLDivElement;
     generation: number;
+    sessionKey: string | null;
   };
   private retainedPrevious?: {
     map: Map;
@@ -659,13 +660,17 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
     if (!this.mapContainerRef?.nativeElement) {
       return;
     }
-    if (this.mapPreparing) {
-      return;
-    }
-
     const nextBasemapId = this.mapSession?.basemap_id || this.mapSession?.basemap?.id || null;
     const nextCenterKey = `${latitude.toFixed(5)}:${longitude.toFixed(5)}`;
     const nextSessionKey = this.mapSessionIdentityKey(this.mapSession);
+    if (this.mapPreparing) {
+      if (!this.pendingCandidate || this.pendingCandidate.sessionKey === nextSessionKey) {
+        return;
+      }
+      // A newer map replaces one that is still loading. Left to finish, the old
+      // candidate would report an identity nobody is waiting for any more.
+      this.discardPendingCandidate();
+    }
     if (this.mapRef && this.activeSessionKey === nextSessionKey) {
       // Overlay and metadata updates are applied to the known-good map in place.
       this.unbindInspectionListeners();
@@ -734,6 +739,7 @@ export class MapPreviewComponent implements AfterViewInit, OnChanges, OnDestroy 
       container: candidateContainer,
       originalContainer,
       generation,
+      sessionKey: nextSessionKey,
     };
     this.awaitingBackendAcknowledgment = Boolean(candidateIdentity);
     this.awaitingCandidateMap = candidateIdentity ? candidate : null;
@@ -1025,6 +1031,19 @@ candidate.on('load', () => {
     map.remove();
     if (this.mapRef === map) {
       this.mapRef = null;
+    }
+  }
+
+  private discardPendingCandidate(): void {
+    this.clearRenderWatchdog();
+    const pending = this.pendingCandidate;
+    this.pendingCandidate = undefined;
+    this.mapPreparing = false;
+    this.awaitingBackendAcknowledgment = false;
+    this.awaitingCandidateMap = null;
+    if (pending) {
+      this.removeCandidateMap(pending.map);
+      this.removeCandidateContainer(pending.container, pending.originalContainer);
     }
   }
 

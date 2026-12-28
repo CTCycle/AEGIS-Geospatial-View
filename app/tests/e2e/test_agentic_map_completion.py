@@ -373,6 +373,14 @@ def _controlled_socket(
     current_presentation = presentation
     cancelled = False
     deferred_superseded_ack: dict[str, Any] | None = None
+    first_candidate_ack: dict[str, Any] = {
+        "run_id": RUN_ID,
+        "run_version": 1,
+        "map_session_id": map_session.get("session_id"),
+        "collection_revision": map_session.get("overlay_collection", {}).get(
+            "revision"
+        ),
+    }
     fixture_state.setdefault("rejected_acknowledgments", [])
 
     def send_event(
@@ -533,17 +541,7 @@ def _controlled_socket(
                 )
                 send_prepared(socket)
                 if superseding_new_run:
-                    reject_superseded_ack(
-                        socket,
-                        {
-                            "run_id": RUN_ID,
-                            "run_version": 1,
-                            "map_session_id": map_session.get("session_id"),
-                            "collection_revision": map_session.get(
-                                "overlay_collection", {}
-                            ).get("revision"),
-                        },
-                    )
+                    reject_superseded_ack(socket, first_candidate_ack)
                 if deferred_superseded_ack is not None:
                     reject_superseded_ack(socket, deferred_superseded_ack)
                     deferred_superseded_ack = None
@@ -596,9 +594,12 @@ def _controlled_socket(
                     run_version=active_run_version,
                 )
                 send_prepared(socket)
-                if deferred_superseded_ack is not None:
-                    reject_superseded_ack(socket, deferred_superseded_ack)
-                    deferred_superseded_ack = None
+                # The browser drops the first map if it was still loading, so the
+                # late rejection is sent whether or not it was acknowledged.
+                reject_superseded_ack(
+                    socket, deferred_superseded_ack or first_candidate_ack
+                )
+                deferred_superseded_ack = None
                 return
             if request_type != "map.render_ack":
                 return

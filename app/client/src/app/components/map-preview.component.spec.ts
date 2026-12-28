@@ -178,6 +178,45 @@ describe('components/map-preview.component', () => {
     expect(fakeMap.remove).toHaveBeenCalledTimes(1);
   });
 
+  it('replaces a candidate that is still loading when a newer map arrives', () => {
+    const loads: Array<() => void> = [];
+    const makeCandidate = () => ({
+      ...fakeMap,
+      on: jasmine.createSpy('on').and.callFake((event: string, listener: () => void) => {
+        if (event === 'load') {
+          loads.push(listener);
+        } else if (event === 'idle') {
+          listener();
+        }
+      }),
+      remove: jasmine.createSpy('remove'),
+    });
+    const older = makeCandidate();
+    const newer = makeCandidate();
+    (maplibregl.Map as unknown as jasmine.Spy).and.returnValues(older as never, newer as never);
+    const ready: Array<string | undefined> = [];
+    component.renderStateChange.subscribe((change) => {
+      if (change.state === 'ready') {
+        ready.push(`${change.sessionId}:${change.runVersion}`);
+      }
+    });
+    const prepare = (sessionId: string, runVersion: number) => {
+      fixture.componentRef.setInput('renderIdentity', {
+        runId: 'run-1', runVersion, mapSessionId: sessionId, collectionRevision: 1,
+      });
+      fixture.componentRef.setInput('payload', { map_session: makeMapSession({ session_id: sessionId }) as never });
+      fixture.detectChanges();
+    };
+
+    prepare('first', 1);
+    prepare('second', 2);
+    loads.forEach((load) => load());
+
+    expect(older.remove).toHaveBeenCalledTimes(1);
+    expect(newer.remove).not.toHaveBeenCalled();
+    expect(ready).toEqual(['second:2']);
+  });
+
   it('keeps the active map when a replacement candidate fails', () => {
     let candidateError: ((event: unknown) => void) | undefined;
     let candidateLoad: (() => void) | undefined;

@@ -1447,6 +1447,60 @@ describe('pages/geospatial-page.component', () => {
     expect(component.status).toBe('Agent ready');
   });
 
+  describe('a message sent before the run is acknowledged', () => {
+    const sendTwoMessages = async () => {
+      const fixture = TestBed.createComponent(GeospatialPageComponent);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const component = fixture.componentInstance;
+      spyOn(realtime, 'sendRunStart').and.returnValue('start-1');
+      const steer = spyOn(realtime, 'sendRunSteer').and.returnValue('steer-1');
+      let created: (value: { conversation_id: string; title: string }) => void = () => undefined;
+      apiClient.createConversation.and.returnValue(new Promise((resolve) => { created = resolve; }));
+      component.onComposerChange('earthquakes around Rome');
+      const first = component.sendMessage();
+      while (!component.isLoading) {
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+      component.onComposerChange('focus on Milan instead');
+      await component.sendMessage();
+      created({ conversation_id: 'conv-1', title: 'test' });
+      await first;
+      const acknowledge = async () => {
+        component['handleRealtimeMessage']({
+          protocol_version: 1,
+          type: 'run.ack',
+          message_id: 'ack-start',
+          conversation_id: 'conv-1',
+          payload: { command: 'run.start', accepted: true, run_id: 'run-1', run_version: 1 },
+        } as never);
+        await fixture.whenStable();
+      };
+      return { component, steer, acknowledge };
+    };
+
+    it('goes out with the acknowledgement, in the same conversation', async () => {
+      const { component, steer, acknowledge } = await sendTwoMessages();
+      expect(apiClient.createConversation).toHaveBeenCalledTimes(1);
+      expect(component.composerDraft).toBe('focus on Milan instead');
+
+      await acknowledge();
+
+      expect(steer).toHaveBeenCalledOnceWith('run-1', 'focus on Milan instead', jasmine.any(String));
+      expect(component.composerDraft).toBe('');
+    });
+
+    it('stays in the composer when the user edits it first', async () => {
+      const { component, steer, acknowledge } = await sendTwoMessages();
+      component.onComposerChange('focus on Milan and');
+
+      await acknowledge();
+
+      expect(steer).not.toHaveBeenCalled();
+      expect(component.composerDraft).toBe('focus on Milan and');
+    });
+  });
+
   it('shows the selected model context cap and exposes the compact workspace footer', async () => {
     const fixture = TestBed.createComponent(GeospatialPageComponent);
     fixture.detectChanges();
