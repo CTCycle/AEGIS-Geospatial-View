@@ -155,6 +155,20 @@ class OverpassService:
             ("historic", "monument"),
         ),
     }
+    # OpenStreetMap files every faith's buildings under one tag and names the
+    # faith in ``religion``.
+    WORSHIP_FAITHS = {
+        "church": "christian",
+        "churches": "christian",
+        "cathedral": "christian",
+        "cathedrals": "christian",
+        "chapel": "christian",
+        "chapels": "christian",
+        "mosque": "muslim",
+        "mosques": "muslim",
+        "synagogue": "jewish",
+        "synagogues": "jewish",
+    }
     # OpenStreetMap files kinds of place under these keys: a museum is
     # tourism=museum, a playground leisure=playground, a bakery shop=bakery.
     PLACE_KEYS = ("amenity", "tourism", "shop", "leisure", "historic")
@@ -282,6 +296,8 @@ class OverpassService:
             raise OverpassInvalidQueryError(
                 "No supported OpenStreetMap POI category was requested."
             )
+        faiths = self._requested_faiths(categories)
+        unrecorded_faith = 0
         # Overpass returns elements in its own order, not by distance; fetch
         # more than requested so the nearest ones survive the trim below.
         fetch_limit = min(self.MAX_FETCH_LIMIT, resolved_limit * 4)
@@ -327,6 +343,12 @@ class OverpassService:
             )
             if not category:
                 continue
+            if faiths and category == "place_of_worship":
+                religion = str(tags_payload.get("religion") or "")
+                if religion not in faiths:
+                    unrecorded_faith += not religion
+                    continue
+                category = f"{religion}_place_of_worship"
             lat = raw.get("lat")
             lon = raw.get("lon")
             if lat is None or lon is None:
@@ -378,6 +400,7 @@ class OverpassService:
             "returned_results": len(trimmed),
             "limit": resolved_limit,
             "truncated": truncated,
+            "unrecorded_faith": unrecorded_faith,
             "items": trimmed,
             "resolved_at": fetched_at,
             "coverage": {
@@ -404,6 +427,8 @@ class OverpassService:
         known = cls.CATEGORY_SELECTORS.get(normalized)
         if known is not None:
             return known
+        if normalized in cls.WORSHIP_FAITHS:
+            return (("amenity", "place_of_worship"),)
         text = str(category or "").strip().casefold()
         key, separator, value = text.partition("=")
         if separator:
@@ -415,10 +440,26 @@ class OverpassService:
 
     # -------------------------------------------------------------------------
     @classmethod
+    def _requested_faiths(cls, categories: list[str] | None) -> set[str]:
+        """The faiths asked for, or none when every place of worship was.
+
+        Callers often add the general tag next to the word they mean, as in
+        ``["mosque", "place_of_worship"]``; the word decides.
+        """
+
+        return {
+            cls.WORSHIP_FAITHS[name]
+            for name in map(cls._normalize_category, categories or [])
+            if name in cls.WORSHIP_FAITHS
+        }
+
+    # -------------------------------------------------------------------------
+    @classmethod
     def names_category(cls, text: object) -> bool:
         """Whether free text is one of the supported category names."""
 
-        return cls._normalize_category(text) in cls.CATEGORY_SELECTORS
+        normalized = cls._normalize_category(text)
+        return normalized in cls.CATEGORY_SELECTORS or normalized in cls.WORSHIP_FAITHS
 
     # -------------------------------------------------------------------------
     @staticmethod

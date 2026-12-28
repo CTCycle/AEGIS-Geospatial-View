@@ -168,11 +168,16 @@ class OverpassProvider(GeospatialProvider):
                 "radius_m": radius_m,
                 "truncated": bool(payload.get("truncated")),
             },
-            warnings=_truncation_warning(payload.get("limit"))
-            if payload.get("truncated")
-            else _unlisted_category_warning(categories)
-            if not features
-            else [],
+            warnings=[
+                *(
+                    _truncation_warning(payload.get("limit"))
+                    if payload.get("truncated")
+                    else _unlisted_category_warning(categories)
+                    if not features
+                    else []
+                ),
+                *_unrecorded_faith_warning(payload.get("unrecorded_faith")),
+            ],
             spatial_resolution="point features",
             units={"distance_m": "m", "radius_m": "m"},
             source_url=getattr(self.service, "active_url", None),
@@ -224,7 +229,17 @@ def _unlisted_category_warning(categories: list[str] | None) -> list[str]:
     return [
         f"No place here is tagged {', '.join(unlisted)} in OpenStreetMap, which may "
         "use another tag for it. Retry with the exact tag as key=value, such as "
-        "amenity=place_of_worship for churches."
+        "leisure=swimming_pool for pools."
+    ]
+
+
+###############################################################################
+def _unrecorded_faith_warning(count: object) -> list[str]:
+    if not count:
+        return []
+    return [
+        f"{count} more places of worship here have no faith recorded in "
+        "OpenStreetMap and are not counted."
     ]
 
 

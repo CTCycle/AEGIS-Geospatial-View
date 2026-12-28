@@ -670,3 +670,55 @@ def test_overpass_keeps_results_of_non_amenity_categories() -> None:
     assert [(item["name"], item["category"]) for item in result["items"]] == [
         ("Ottawa International Airport", "aerodrome")
     ]
+
+
+###############################################################################
+@pytest.mark.parametrize(
+    ("categories", "names", "unrecorded"),
+    [
+        (["churches"], ["Church"], 1),
+        (["mosque", "synagogues"], ["Mosque", "Synagogue"], 1),
+        (["churches", "cafes"], ["Church", "Cafe"], 1),
+        (["place_of_worship"], ["Church", "Mosque", "Synagogue", "Unknown"], 0),
+        (["churches", "amenity=place_of_worship"], ["Church"], 1),
+    ],
+)
+def test_overpass_narrows_places_of_worship_to_the_faith_asked_for(
+    categories, names, unrecorded
+) -> None:
+    faiths = {"Church": "christian", "Mosque": "muslim", "Synagogue": "jewish"}
+    service = OverpassService(base_url="https://overpass.example/api/interpreter")
+
+    def query(*, selectors, **_kwargs):
+        rows = [
+            ("Church", "place_of_worship"),
+            ("Mosque", "place_of_worship"),
+            ("Synagogue", "place_of_worship"),
+            ("Unknown", "place_of_worship"),
+            ("Cafe", "cafe"),
+        ]
+        return {
+            "elements": [
+                {
+                    "type": "node",
+                    "id": index,
+                    "lat": 41.9 + index * 0.0001,
+                    "lon": 12.5,
+                    "tags": {
+                        "name": name,
+                        "amenity": amenity,
+                        **({"religion": faiths[name]} if name in faiths else {}),
+                    },
+                }
+                for index, (name, amenity) in enumerate(rows)
+                if ("amenity", amenity) in selectors
+            ]
+        }
+
+    service._query_overpass = query  # type: ignore[method-assign]
+    result = run_async_in_thread(
+        service.get_nearby_poi(latitude=41.9, longitude=12.5, categories=categories)
+    )
+
+    assert [item["name"] for item in result["items"]] == names
+    assert result["unrecorded_faith"] == unrecorded

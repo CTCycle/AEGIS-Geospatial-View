@@ -508,7 +508,7 @@ def test_overpass_provider_distinguishes_invalid_query_from_transport_failure() 
     [
         ({}, False),
         ({"categories": ["hospital"]}, False),
-        ({"categories": ["churches"]}, True),
+        ({"categories": ["lidos"]}, True),
     ],
 )
 def test_overpass_provider_returns_empty_result(params, warned) -> None:

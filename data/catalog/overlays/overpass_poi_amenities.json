@@ -61,7 +61,10 @@
       "airport",
       "attractions",
       "attraction",
-      "tourism"
+      "tourism",
+      "churches",
+      "mosques",
+      "synagogues"
     ],
     "action_tags": [
       "poi search",
