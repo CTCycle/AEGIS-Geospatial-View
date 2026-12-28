@@ -406,6 +406,60 @@ def test_noaa_provider_resolves_missing_alert_geometry_from_affected_zones() -> 
 
 
 ###############################################################################
+def test_noaa_provider_loads_many_zone_outlines_together() -> None:
+    calls: list[str] = []
+    land = [f"https://api.weather.gov/zones/forecast/CAZ{i:03d}" for i in range(1, 13)]
+    marine = "https://api.weather.gov/zones/forecast/PZZ530"
+    square = {
+        "type": "Polygon",
+        "coordinates": [[[-120, 36], [-119, 36], [-119, 37], [-120, 37], [-120, 36]]],
+    }
+
+    def zone(field: str, zone_id: str) -> dict[str, object]:
+        return {"type": "Feature", "properties": {field: zone_id}, "geometry": square}
+
+    async def fetcher(url: str, headers=None):  # noqa: ANN001
+        calls.append(url)
+        if "alerts/active" in url:
+            return {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "id": "many-zones",
+                        "properties": {
+                            "event": "Heat Advisory",
+                            "affectedZones": [*land, marine],
+                        },
+                        "geometry": None,
+                    }
+                ],
+            }
+        if "MapServer/8/" in url:
+            # CA012 is missing from the answer and must be asked for on its own.
+            return {
+                "features": [zone("state_zone", f"CA{i:03d}") for i in range(1, 12)]
+            }
+        if "MapServer/5/" in url:
+            return {"features": [zone("id", "PZZ530")]}
+        return {"type": "Feature", "geometry": square}
+
+    response = run_async_in_thread(
+        NOAAProvider(fetcher=fetcher).fetch(
+            ProviderRequest(
+                capability_id="noaa_weather_alerts",
+                bbox=(-120.0, 36.0, -119.5, 36.5),
+                params={"live": True},
+            )
+        )
+    )
+
+    assert sum("MapServer" in call for call in calls) == 2
+    assert sorted(call for call in calls if "/zones/" in call) == [land[-1]]
+    assert len(response.payload["features"][0]["geometry"]["geometries"]) == 13
+    assert response.partial is False
+
+
+###############################################################################
 def test_noaa_provider_keeps_alert_data_when_zone_geometry_is_temporarily_unavailable() -> (
     None
 ):

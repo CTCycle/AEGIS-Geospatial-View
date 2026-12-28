@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import re
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 
@@ -40,6 +41,19 @@ ALERT_AREA_MAX_SPACING_DEGREES = 3.0
 ALERT_REQUEST_CONCURRENCY = 16
 # Zone outlines follow the coastline in full detail, up to megabytes each.
 ALERT_ZONE_TOLERANCE_DEGREES = 0.01
+# Many outlines come faster from NOAA's map server, which returns them together;
+# the alerts API answers for one zone at a time.
+ALERT_ZONE_BULK_THRESHOLD = 10
+ALERT_ZONE_BULK_CHUNK = 100
+ALERT_ZONE_MAP_URL = (
+    "https://mapservices.weather.noaa.gov/static/rest/services/"
+    "nws_reference_maps/nws_reference_map/MapServer"
+)
+ALERT_FORECAST_ZONE_URL = re.compile(r"/zones/forecast/([A-Z]{2})Z(\d{3})$")
+ALERT_MARINE_AREAS = frozenset(
+    {"AM", "AN", "GM", "LC", "LE", "LH", "LM", "LO", "LS"}
+    | {"PH", "PK", "PM", "PS", "PZ", "SL"}
+)
 ALERT_COVERAGE_MESSAGE = (
     "NWS alerts cover the United States and its marine areas only; "
     "the requested area is outside that coverage."
@@ -217,6 +231,10 @@ class NOAAProvider(GeospatialProvider):
         gate = asyncio.Semaphore(ALERT_REQUEST_CONCURRENCY)
 
         async def areas_at(latitude: float, longitude: float) -> set[str]:
+            cache_key = f"noaa:alert-areas:v1:{latitude:.4f},{longitude:.4f}"
+            cached = self.cache.get(cache_key)
+            if cached.status == CacheLookupStatus.HIT and is_json_array(cached.value):
+                return {str(area) for area in cached.value}
             url = (
                 "https://api.weather.gov/zones?type=forecast&include_geometry=false"
                 f"&point={latitude:.4f},{longitude:.4f}"
@@ -226,11 +244,18 @@ class NOAAProvider(GeospatialProvider):
                     payload = await call_json_fetcher(self.fetcher, url, NWS_HEADERS)
                 except ProviderInvalidQueryError:
                     return set()
-            return {
+            areas = {
                 # A zone id starts with its area: AKZ846, PKZ766.
                 str(json_object(json_object(zone).get("properties")).get("id"))[:2]
                 for zone in json_array(json_object(payload).get("features"))
             }
+            self.cache.set(
+                cache_key,
+                sorted(areas),
+                ttl_seconds=self.ALERT_ZONE_CACHE_TTL_SECONDS,
+                stale_while_revalidate_seconds=0,
+            )
+            return areas
 
         found = await asyncio.gather(*(areas_at(lat, lon) for lat, lon in points))
         areas = sorted(set[str]().union(*found))
@@ -243,6 +268,80 @@ class NOAAProvider(GeospatialProvider):
                 NWS_HEADERS,
             )
         )
+
+    # -------------------------------------------------------------------------
+    def _zone_is_cached(self, zone_url: str) -> bool:
+        return (
+            self.cache.get(f"noaa:alert-zone:v2:{zone_url}").status
+            != CacheLookupStatus.MISS
+        )
+
+    # -------------------------------------------------------------------------
+    async def _cache_zones_in_bulk(self, zone_urls: list[str]) -> None:
+        """Cache many forecast-zone outlines with a few map-server requests.
+
+        Best effort: a zone it does not return is looked up on its own.
+        """
+
+        pending: dict[bool, dict[str, str]] = {False: {}, True: {}}
+        for zone_url in zone_urls:
+            match = ALERT_FORECAST_ZONE_URL.search(zone_url)
+            if match is None or self._zone_is_cached(zone_url):
+                continue
+            area, number = match.groups()
+            marine = area in ALERT_MARINE_AREAS
+            # The land layer names a zone CA006, the marine layer PZZ530.
+            zone_id = f"{area}Z{number}" if marine else f"{area}{number}"
+            pending[marine][zone_id] = zone_url
+        if sum(map(len, pending.values())) <= ALERT_ZONE_BULK_THRESHOLD:
+            return
+
+        async def load(layer: int, field: str, zones: dict[str, str]) -> None:
+            listed = ",".join(f"'{zone_id}'" for zone_id in zones)
+            query = urlencode(
+                {
+                    "where": f"{field} IN ({listed})",
+                    "outFields": field,
+                    "outSR": 4326,
+                    "maxAllowableOffset": ALERT_ZONE_TOLERANCE_DEGREES,
+                    "geometryPrecision": 4,
+                    "f": "geojson",
+                }
+            )
+            try:
+                payload = await call_json_fetcher(
+                    self.fetcher,
+                    f"{ALERT_ZONE_MAP_URL}/{layer}/query?{query}",
+                    NWS_HEADERS,
+                )
+            except Exception:
+                return
+            # A zone split into several records needs every part.
+            parts: dict[str, list[dict[str, object]]] = {}
+            for item in json_array(json_object(payload).get("features")):
+                zone_id = str(
+                    json_object(json_object(item).get("properties")).get(field)
+                )
+                outline = _normalize_noaa_zone_geometry(item)
+                if zone_id in zones and outline is not None:
+                    parts.setdefault(zone_id, []).append(outline)
+            for zone_id, outlines in parts.items():
+                geometry = _combine_noaa_geometries(outlines)
+                if geometry is not None:
+                    self.cache.set(
+                        f"noaa:alert-zone:v2:{zones[zone_id]}",
+                        geometry,
+                        ttl_seconds=self.ALERT_ZONE_CACHE_TTL_SECONDS,
+                        stale_while_revalidate_seconds=self.ALERT_ZONE_CACHE_STALE_SECONDS,
+                    )
+
+        requests = [
+            load(layer, field, dict(ids[start : start + ALERT_ZONE_BULK_CHUNK]))
+            for marine, layer, field in ((False, 8, "state_zone"), (True, 5, "id"))
+            if (ids := list(pending[marine].items()))
+            for start in range(0, len(ids), ALERT_ZONE_BULK_CHUNK)
+        ]
+        await asyncio.gather(*requests)
 
     # -------------------------------------------------------------------------
     async def _load_alert_zone(
@@ -300,13 +399,16 @@ class NOAAProvider(GeospatialProvider):
             )
         ordered_urls = sorted(zone_urls)
         warnings: list[str] = []
-        if len(ordered_urls) > self.MAX_ALERT_ZONE_LOOKUPS:
+        await self._cache_zones_in_bulk(ordered_urls)
+        single = [url for url in ordered_urls if not self._zone_is_cached(url)]
+        if len(single) > self.MAX_ALERT_ZONE_LOOKUPS:
             warnings.append(
                 "NOAA returned more affected zones than the bounded alert "
                 f"geometry lookup limit ({self.MAX_ALERT_ZONE_LOOKUPS}); "
                 "the remaining zones were not requested."
             )
-            ordered_urls = ordered_urls[: self.MAX_ALERT_ZONE_LOOKUPS]
+            skipped = set(single[self.MAX_ALERT_ZONE_LOOKUPS :])
+            ordered_urls = [url for url in ordered_urls if url not in skipped]
 
         gate = asyncio.Semaphore(ALERT_REQUEST_CONCURRENCY)
 
