@@ -192,7 +192,7 @@ def test_documented_conversation_map_search_happy_path(
     write_snapshot(page, dirs["screenshots"], "03-overlay-panel")
 
     # Some builds render compliance warnings inline without an Alerts toggle.
-    alerts = page.get_by_role("button", name="Alerts")
+    alerts = page.get_by_role("button", name="Alerts", exact=True)
     if alerts.count() > 0:
         alerts.click()
     alert_item = page.get_by_role("listitem").filter(has_text="Demo alert summary")

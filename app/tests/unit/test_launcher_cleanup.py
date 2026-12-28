@@ -499,7 +499,7 @@ def test_batch_entrypoint_reports_missing_powershell_without_cmd_parse_error() -
     cmd = system_root / "System32" / "cmd.exe"
     environment = os.environ.copy()
     environment["PATH"] = str(system_root / "System32")
-    command = "call start_on_windows.bat"
+    command = r"call .\start_on_windows.bat"
     result = subprocess.run(
         [str(cmd), "/d", "/c", command],
         cwd=REPOSITORY_ROOT,
