@@ -1,6 +1,6 @@
 # Project Status Ledger
 
-Last updated: 2026-12-26
+Last updated: 2026-12-28
 
 ## 2026-12-28 · Fewer model calls in the agent loop (unreleased)
 
@@ -70,15 +70,33 @@ Every one of the 87 registered tools (11 typed agent tools, 76 catalog capabilit
 
 **Performance.** Eight parallel conversations all completed, in 10 to 95 s. Meanwhile the API answered in 4 ms at the median, 656 ms at the 95th percentile and 3.3 s at worst. Backend memory went from 306 MB to a peak of 343 MB and back to 333 MB. Stopping a run at 3, 7 or 14 s took effect in the interface within 0.1 s, and the next request worked. Database work on the event loop causes pauses of 0.3 to 0.9 s under load.
 
+**Follow-up, 2026-12-28.** The open items of the audit were worked through with the same model, a copy of the database and headless Chromium.
+
+| Open item | Now |
+|---|---|
+| Places that did not resolve | Schiphol, stazione di Bari, the Po, the Amazon rainforest, the Venice lagoon and the Sahara resolve. When the geocoder has no good match, the name is looked up on Wikipedia and accepted only if the geocoder returns the same Wikidata entity. |
+| Churches counted as places of worship | "Church", "mosque" and "synagogue" (with cathedral and chapel) narrow by OpenStreetMap's `religion` tag. Sites with no recorded faith are left out and counted in a warning. |
+| No legend for land surface temperature and JRC layers | Legends are drawn, and their colours reach the model so it can explain them. |
+| Answer says imagery was retrieved when its tiles failed | It no longer does. |
+| About 208 requests for California alerts | About 40 on the first call and 1 on a repeat. |
+| Stopping a run in its first half second | Tested at 0, 0.3, 1.5 and 8 s; each stopped cleanly. |
+| Database work blocking the event loop | Run events, render acknowledgements and run state are written from worker threads. The longest pause for one California alerts turn went from 1.87 s to 0.73 s. |
+
+Found on the way: correct answers with a typographic minus sign, or with kelvin values given in Celsius, were refused. When the model put a source's own field one level too high, the suggested correction dropped it and so asked for something else.
+
+Two client faults showed up in the end-to-end run. A follow-up sent before the server had accepted the first message stayed in the composer without a word; it now goes out with the acceptance. A new map that arrived while an earlier one was still loading was ignored, so it stayed on "rendering"; it now replaces the earlier one.
+
+Checks after these changes: 1,990 unit tests, 362 client tests and 19 frontend-state tests pass. The end-to-end run with live lanes gave 84 passed, 1 failed (EEA refusing requests) and 2 skipped (no local Ollama model). The follow-up test then passed 90 times in a row.
+
 **Open items**
 
-- The five stand-in capabilities need a check against their real sources.
-- Some places do not resolve: "Schiphol" as an airport, "stazione di Bari", the Po as a river, the A4 motorway, Route 66, the Amazon rainforest. "Venice lagoon" resolves to a canal in New Jersey.
-- "Churches" are counted as places of worship, because OpenStreetMap files all faiths under one tag. The answer says so.
-- Land surface temperature and JRC layers show no legend.
-- When tiles fail in the browser, the answer can still say the data was retrieved.
-- `noaa_weather_alerts` makes about 208 requests for California. The Mobility Database lists 50 feeds and says so. The map draws the first 5,000 features.
-- Stopping a run in its first half second was not tested. There was no multi-hour soak and no hosted CI run. OpenAI, Google, DeepSeek direct and OpenCode Zen were not run live.
+- PVGIS (maintenance page) and the EEA noise server (HTTP 403) were still refusing requests on 2026-12-28.
+- The four webcam capabilities are templates without a source of their own, and Overture Maps needs a locally ingested index. None has a real source here to test against.
+- The A4 motorway without a country and the M25 are not found. "Route 66" asks which place is meant. "Milan station" gives Porta Garibaldi.
+- Under eight parallel conversations the event loop still pauses for up to about 0.8 s, mostly while large map payloads are copied and serialised.
+- An area search by radius includes buildings that touch the circle, so a few listed distances can exceed it slightly.
+- The Mobility Database lists 50 feeds and says so. The map draws the first 5,000 features and says so; no live result was that large.
+- There was no multi-hour soak and no hosted CI run. OpenAI, Google, DeepSeek direct and OpenCode Zen were not run live.
 
 <details>
 <summary>Per-tool validation matrix</summary>

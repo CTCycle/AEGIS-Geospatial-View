@@ -1,8 +1,8 @@
 # Native Agent Validation Gate Ledger
 
-Last updated: 2026-12-26
+Last updated: 2026-12-28
 
-Current tool-by-tool coverage is in the [project status ledger](../project_status_ledger.md) under "2026-12-26 · End-to-end tool audit". The entries below are earlier gate records.
+Current tool-by-tool coverage is in the [project status ledger](../project_status_ledger.md) under "2026-12-26 · End-to-end tool audit", with a follow-up of 2026-12-28. The entries below are earlier gate records.
 
 ## 2026-12-07 pre-release audit (`develop@84523a3b`)
 
