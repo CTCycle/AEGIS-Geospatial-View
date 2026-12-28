@@ -9,6 +9,7 @@ import hashlib
 import json
 from typing import Any, cast
 
+from server.common.blocking import run_blocking
 from server.common.time import utc_now
 from server.contracts.events import RunEventType, RunEventVisibility, RunProgressStage
 from server.contracts.geospatial import MapSession
@@ -274,21 +275,15 @@ class RenderCompletionService:
                 or False
             ),
         }
-        snapshot, transitioned = self.run_repository.prepare_render(
+        _, transitioned = self.run_repository.prepare_render(
             run_id,
             run_version,
             presentation,
         )
-        self._schedule_render_deadline(
-            conversation_id=snapshot.conversation_id,
-            run_id=run_id,
-            run_version=run_version,
-            timeout_seconds=render_ack_timeout_seconds,
-        )
         return presentation, transitioned
 
     # -------------------------------------------------------------------------
-    def _schedule_render_deadline(
+    def schedule_render_deadline(
         self,
         *,
         conversation_id: str,
@@ -501,7 +496,7 @@ class RenderCompletionService:
         payload: RealtimeRenderAckPayload,
     ) -> RenderAcknowledgementResult:
         acknowledgment = payload.model_dump(mode="json")
-        prior_snapshot = self.run_repository.get_run(payload.run_id)
+        prior_snapshot = await run_blocking(self.run_repository.get_run, payload.run_id)
         prior_presentation = _json_object(
             prior_snapshot.presentation if prior_snapshot else None
         )
@@ -564,7 +559,8 @@ class RenderCompletionService:
                 "action_fingerprint": action_fingerprint,
             }
         )
-        self.run_repository.expire_pending_render(
+        await run_blocking(
+            self.run_repository.expire_pending_render,
             conversation_id=conversation_id,
             run_id=payload.run_id,
             run_version=payload.run_version,
@@ -573,18 +569,17 @@ class RenderCompletionService:
         try:
             if payload.status == "ready":
                 self._enforce_presentation_contract(prior_presentation, payload)
-            snapshot, duplicate, pending_response = (
-                self.run_repository.acknowledge_render(
-                    conversation_id=conversation_id,
-                    run_id=payload.run_id,
-                    run_version=payload.run_version,
-                    map_session_id=payload.map_session_id,
-                    collection_revision=payload.collection_revision,
-                    status=payload.status,
-                    acknowledgment=acknowledgment,
-                    resume=self.resume_mode,
-                    observation=observation.model_dump(mode="json"),
-                )
+            snapshot, duplicate, pending_response = await run_blocking(
+                self.run_repository.acknowledge_render,
+                conversation_id=conversation_id,
+                run_id=payload.run_id,
+                run_version=payload.run_version,
+                map_session_id=payload.map_session_id,
+                collection_revision=payload.collection_revision,
+                status=payload.status,
+                acknowledgment=acknowledgment,
+                resume=self.resume_mode,
+                observation=observation.model_dump(mode="json"),
             )
         except ValueError as exc:
             if "does not match the prepared map" in str(exc):
@@ -661,18 +656,17 @@ class RenderCompletionService:
                 }
             )
             try:
-                snapshot, duplicate, pending_response = (
-                    self.run_repository.acknowledge_render(
-                        conversation_id=conversation_id,
-                        run_id=payload.run_id,
-                        run_version=payload.run_version,
-                        map_session_id=payload.map_session_id,
-                        collection_revision=payload.collection_revision,
-                        status="failed",
-                        acknowledgment=acknowledgment,
-                        resume=True,
-                        observation=observation.model_dump(mode="json"),
-                    )
+                snapshot, duplicate, pending_response = await run_blocking(
+                    self.run_repository.acknowledge_render,
+                    conversation_id=conversation_id,
+                    run_id=payload.run_id,
+                    run_version=payload.run_version,
+                    map_session_id=payload.map_session_id,
+                    collection_revision=payload.collection_revision,
+                    status="failed",
+                    acknowledgment=acknowledgment,
+                    resume=True,
+                    observation=observation.model_dump(mode="json"),
                 )
             except ValueError as retry_exc:
                 raise RenderAcknowledgementError(str(retry_exc)) from retry_exc

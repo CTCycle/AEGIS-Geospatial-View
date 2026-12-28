@@ -34,6 +34,27 @@ from server.services.agent_runs.render_completion import (
 
 
 ###############################################################################
+def _prepare_and_watch(
+    service: RenderCompletionService,
+    *,
+    run_id: str,
+    run_version: int,
+    response_payload: dict[str, object],
+) -> None:
+    presentation, _ = service.prepare(
+        run_id=run_id, run_version=run_version, response_payload=response_payload
+    )
+    snapshot = service.run_repository.get_run(run_id)
+    assert snapshot is not None
+    service.schedule_render_deadline(
+        conversation_id=snapshot.conversation_id,
+        run_id=run_id,
+        run_version=run_version,
+        timeout_seconds=float(presentation["render_ack_timeout_seconds"]),
+    )
+
+
+###############################################################################
 def test_map_preparation_cannot_override_missing_checkpoint_evidence(
     render_context,
 ) -> None:
@@ -170,7 +191,8 @@ def test_unacknowledged_candidate_fails_at_the_render_deadline(
     )
 
     async def prepare_and_wait() -> None:
-        service.prepare(
+        _prepare_and_watch(
+            service,
             run_id=run_id,
             run_version=1,
             response_payload={
@@ -229,7 +251,8 @@ def test_transient_client_gap_extends_once_then_redelivers_and_completes(
     _away(service, conversation_id, cause)
 
     async def scenario() -> None:
-        service.prepare(
+        _prepare_and_watch(
+            service,
             run_id=run_id,
             run_version=1,
             response_payload={
@@ -294,7 +317,8 @@ def test_transient_client_gap_is_bounded_and_fails_with_the_observed_cause(
     _away(service, conversation_id, cause)
 
     async def scenario() -> None:
-        service.prepare(
+        _prepare_and_watch(
+            service,
             run_id=run_id,
             run_version=1,
             response_payload={
@@ -324,7 +348,8 @@ def test_explicit_failure_ack_fails_fast_even_while_the_client_is_away(
     _away(service, conversation_id, "render_client_hidden")
 
     async def scenario() -> None:
-        service.prepare(
+        _prepare_and_watch(
+            service,
             run_id=run_id,
             run_version=1,
             response_payload={
@@ -361,7 +386,8 @@ def test_shutdown_cancels_pending_render_deadline(render_context) -> None:
     )
 
     async def prepare_and_shutdown() -> None:
-        service.prepare(
+        _prepare_and_watch(
+            service,
             run_id=run_id,
             run_version=1,
             response_payload={

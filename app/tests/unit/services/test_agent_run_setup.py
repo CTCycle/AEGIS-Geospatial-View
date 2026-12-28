@@ -213,6 +213,11 @@ class _FakeRenderCompletionService:
         return True
 
     # -------------------------------------------------------------------------
+    @staticmethod
+    def schedule_render_deadline(**_kwargs: object) -> None:
+        return None
+
+    # -------------------------------------------------------------------------
     def prepare(
         self,
         *,
@@ -224,6 +229,7 @@ class _FakeRenderCompletionService:
         assert isinstance(map_session, dict)
         presentation = {
             "status": "pending",
+            "render_ack_timeout_seconds": 90.0,
             "map_session_id": map_session["session_id"],
             "collection_revision": map_session["overlay_collection"]["revision"],
             "run_id": run_id,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 import pytest
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from server.api.chat import get_chat_runtime, router, get_models, pull_ollama_model
 from server.app import create_app
 from server.common.paths import FASTAPI_API_PREFIX
+from server.configurations import DatabaseSettings
 from server.contracts.chat import (
     ChatOperationResult,
     ContextUsageResponse,
@@ -26,6 +28,7 @@ from server.repositories.agent_run_events import AgentRunEventRepository
 from server.repositories.agent_runs import AgentRunRepository
 from server.repositories.chat_history import ChatHistoryRepository
 from server.repositories.conversations import ConversationRepository
+from server.repositories.database.engine import build_engine
 from server.repositories.schemas.models import Base
 from server.services.agent_runs.aggregation import AggregatedRequestService
 from server.services.agent_runs.events import RunEventPublisher
@@ -485,13 +488,10 @@ class _Backend:
     db_path = None
 
     # -------------------------------------------------------------------------
-    def __init__(self) -> None:
-        self.engine = sqlalchemy.create_engine(
-            "sqlite://",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
+    def __init__(self, database_path: Path) -> None:
+        # Events are written from worker threads, so every session needs its own
+        # connection, as in the application; a shared one mixes transactions.
+        self.engine = build_engine(DatabaseSettings(database_path=str(database_path)))
         self.session = sessionmaker(bind=self.engine, future=True)
 
 
@@ -536,11 +536,12 @@ class _Agent:
 @pytest.fixture()
 def realtime_client(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> Iterator[tuple[TestClient, FastAPI]]:
     monkeypatch.setenv("FASTAPI_HOST", "127.0.0.1")
     monkeypatch.setenv("UI_HOST", "127.0.0.1")
     monkeypatch.setenv("UI_PORT", "8001")
-    backend = _Backend()
+    backend = _Backend(tmp_path / "database.db")
     Base.metadata.create_all(backend.engine)
     conversations = ConversationRepository(backend)
     runs = AgentRunRepository(backend)
@@ -570,10 +571,11 @@ def realtime_client(
     app.state.realtime_connections = RealtimeConnectionRegistry()
     app.state.realtime_metrics = RealtimeMetrics()
     client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
-    try:
+    # Entered, the client serves every request from one event loop, as the
+    # application does, so a run outlives the socket that started it.
+    with client:
         yield client, app
-    finally:
-        client.close()
+    backend.engine.dispose()
 
 
 ###############################################################################

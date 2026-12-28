@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator
 
+from server.common.blocking import run_blocking
 from server.contracts.events import (
     RunEvent,
     RunEventCreate,
@@ -39,6 +40,9 @@ class RunEventPublisher:
             set
         )
         self._lock = asyncio.Lock()
+        # First come, first served: a run's events keep the order in which they
+        # were published, and nothing lands after its cancellation.
+        self._append_lock = asyncio.Lock()
 
     # -------------------------------------------------------------------------
     async def publish(
@@ -51,16 +55,18 @@ class RunEventPublisher:
         payload: dict[str, Any],
         visibility: RunEventVisibility = RunEventVisibility.USER,
     ) -> RunEvent:
-        event = self.event_repository.append_event(
-            RunEventCreate(
-                conversation_id=conversation_id,
-                run_id=run_id,
-                run_version=run_version,
-                type=type,
-                visibility=visibility,
-                payload=payload,
+        async with self._append_lock:
+            event = await run_blocking(
+                self.event_repository.append_event,
+                RunEventCreate(
+                    conversation_id=conversation_id,
+                    run_id=run_id,
+                    run_version=run_version,
+                    type=type,
+                    visibility=visibility,
+                    payload=payload,
+                ),
             )
-        )
         self._log_lifecycle(event)
         if event.visibility == RunEventVisibility.USER:
             await self._fanout(event)
@@ -75,7 +81,7 @@ class RunEventPublisher:
         rows and notifies live subscribers; it never creates a second event.
         """
 
-        event = self.event_repository.get_event(event_id)
+        event = await asyncio.to_thread(self.event_repository.get_event, event_id)
         if event is not None:
             self._log_lifecycle(event)
             if event.visibility == RunEventVisibility.USER:
@@ -145,7 +151,8 @@ class RunEventPublisher:
         # cursor lookup and subscription cannot be lost. The generator below
         # rereads by sequence after every notification and deduplicates any
         # overlap between replay and live fan-out.
-        replay = self.replay(
+        replay = await asyncio.to_thread(
+            self.replay,
             run_id,
             after_sequence=after_sequence,
         )
@@ -209,7 +216,8 @@ class RunEventPublisher:
                 # A notification is only a wake-up signal. Reading the
                 # durable log gives every subscriber the same sequence order,
                 # even if concurrent publishers fan out in opposite order.
-                for event in self.event_repository.list_events(
+                for event in await asyncio.to_thread(
+                    self.event_repository.list_events,
                     run_id,
                     after_sequence=cursor,
                     visibility="user",

@@ -8,6 +8,7 @@ from contextlib import suppress
 from functools import partial
 from typing import Any, cast
 
+from server.common.blocking import run_blocking
 from server.common.logging_handlers import log_unexpected_failure
 from server.common.typing import is_json_object
 from server.contracts.geospatial import MapSession
@@ -64,16 +65,16 @@ class AgentRunOrchestrator:
     async def execute_run(self, run_id: str) -> None:
         """Run the current version of a run until it ends, waits or is replaced."""
 
-        snapshot = self.run_repository.get_run(run_id)
+        snapshot = await run_blocking(self.run_repository.get_run, run_id)
         if snapshot is None:
             return
         if snapshot.cancel_requested_at is not None:
             await self._publish_cancelled(snapshot)
             return
         version = snapshot.active_run_version
-        checkpoint = self._latest_checkpoint(run_id, version)
-        snapshot, transitioned = self.run_repository.mark_started_if_current(
-            run_id, version
+        checkpoint = await run_blocking(self._latest_checkpoint, run_id, version)
+        snapshot, transitioned = await run_blocking(
+            self.run_repository.mark_started_if_current, run_id, version
         )
         if not transitioned:
             await self._follow_winning_change(snapshot, version)
@@ -83,7 +84,7 @@ class AgentRunOrchestrator:
         if response is None:
             return
 
-        latest = self.run_repository.get_run(run_id) or snapshot
+        latest = await run_blocking(self.run_repository.get_run, run_id) or snapshot
         if latest.cancel_requested_at is not None:
             await self._publish_cancelled(latest)
             return
@@ -245,7 +246,7 @@ class AgentRunOrchestrator:
                 run_version=snapshot.active_run_version,
                 conversation_state={},
                 run_state=run_state,
-                state_hash=_hash_json(run_state),
+                state_hash=await run_blocking(_hash_json, run_state),
                 completed_call_fingerprints=list(state.successful_fingerprints)[-32:],
                 completion_reason=state.termination_reason,
             ).model_dump(mode="json"),
@@ -369,7 +370,8 @@ class AgentRunOrchestrator:
         """Store the map candidate and wait for the browser to confirm it."""
 
         try:
-            presentation, prepared = render_service.prepare(
+            presentation, prepared = await run_blocking(
+                render_service.prepare,
                 run_id=snapshot.run_id,
                 run_version=snapshot.active_run_version,
                 response_payload=response.model_dump(mode="json"),
@@ -397,6 +399,12 @@ class AgentRunOrchestrator:
             # A cancellation or version change won the compare-and-swap; never
             # let the normal completion path promote this stale candidate.
             return
+        render_service.schedule_render_deadline(
+            conversation_id=snapshot.conversation_id,
+            run_id=snapshot.run_id,
+            run_version=snapshot.active_run_version,
+            timeout_seconds=float(presentation["render_ack_timeout_seconds"]),
+        )
         message = "Data prepared; the map is loading."
         operation = response.operation.model_copy(
             update={"status": "pending", "message": message}
@@ -407,7 +415,9 @@ class AgentRunOrchestrator:
                 update={"assistant_message": message, "operation": operation}
             ),
         )
-        awaiting = self.run_repository.get_run(snapshot.run_id) or snapshot
+        awaiting = (
+            await run_blocking(self.run_repository.get_run, snapshot.run_id) or snapshot
+        )
         await self._publish_progress(awaiting, RunProgressStage.AWAITING_RENDER)
         await self._publish(
             awaiting,
@@ -455,7 +465,8 @@ class AgentRunOrchestrator:
                 ),
             )
         else:
-            current, transitioned = self.run_repository.mark_completed_if_current(
+            current, transitioned = await run_blocking(
+                self.run_repository.mark_completed_if_current,
                 run_id,
                 version,
                 presentation_status=(

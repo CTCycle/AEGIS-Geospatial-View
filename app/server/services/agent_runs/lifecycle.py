@@ -245,7 +245,9 @@ class RunLifecycleService:
             raise RunNotFoundError("Run not found.")
         cancelled, transitioned = self.run_repository.request_cancel_once(run_id)
         task = self._tasks_by_run.get(run_id)
-        if task is not None and not task.done():
+        # A run that ended first is still announcing its result; interrupting it
+        # would leave the client waiting for an event that never comes.
+        if transitioned and task is not None and not task.done():
             task.cancel()
         if transitioned:
             await self.event_publisher.publish(

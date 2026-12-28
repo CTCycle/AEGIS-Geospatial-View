@@ -57,7 +57,9 @@ connection enables foreign keys, WAL mode, a five-second busy timeout, and
 `synchronous=NORMAL`. `check_same_thread=False` is retained because the
 application uses a background worker and `asyncio.to_thread`; repositories
 still create a short-lived session per operation and never share a session
-between requests or threads.
+between requests or threads. Agent runs write their events and state through
+`server/common/blocking.py`, which finishes a started write before it lets a
+cancellation through; plain reads use `asyncio.to_thread`.
 
 Repository methods own their transaction boundaries. Successful writes commit;
 integrity failures roll back before the operation returns an error. SQLite

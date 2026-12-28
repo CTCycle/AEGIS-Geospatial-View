@@ -320,8 +320,8 @@ class CapabilityExecutionService:
                 provider_id = _provider_id(manifest)
                 request = request.model_copy(update={"capability_id": capability_id})
 
-        response, spatial_satisfied = _within_requested_area(
-            response, request, location
+        response, spatial_satisfied = await asyncio.to_thread(
+            _within_requested_area, response, request, location
         )
         response = _with_honest_partial(response)
         response = _with_unapplied_filters(response, request)

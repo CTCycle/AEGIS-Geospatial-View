@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 from tests.conftest import run_async_in_thread
 
@@ -833,6 +834,82 @@ def test_cancel_run_cancels_the_matching_in_flight_task(run_repositories) -> Non
         assert response.state == "cancelled"
         assert orchestrator.cancelled is True
         await lifecycle.shutdown()
+
+    run_async_in_thread(_run())
+
+
+###############################################################################
+def test_a_write_under_way_at_cancellation_lands_before_the_cancelled_event(
+    run_repositories,
+) -> None:
+    async def _run() -> None:
+        lifecycle, _, publisher, _ = _services(run_repositories)
+        conversation = lifecycle.create_conversation(title="Cancel mid-write")
+        run = await _start_run(
+            lifecycle,
+            conversation.conversation_id,
+            AgentRunCreateRequest(message="Map Rome"),
+        )
+        writing = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        append = publisher.event_repository.append_event
+
+        def slow_append(event):  # noqa: ANN001, ANN202
+            if event.type == RunEventType.PROGRESS:
+                loop.call_soon_threadsafe(writing.set)
+                time.sleep(0.1)
+            return append(event)
+
+        publisher.event_repository.append_event = slow_append
+
+        def publish():  # noqa: ANN202
+            return asyncio.create_task(
+                publisher.publish(
+                    conversation_id=conversation.conversation_id,
+                    run_id=run.run_id,
+                    run_version=run.run_version,
+                    type=RunEventType.PROGRESS,
+                    payload={},
+                )
+            )
+
+        under_way, waiting = publish(), publish()
+        await writing.wait()
+        lifecycle._tasks_by_run[run.run_id] = under_way  # noqa: SLF001
+        waiting.cancel()
+        await lifecycle.cancel_run_with_status(conversation.conversation_id, run.run_id)
+
+        assert under_way.cancelled() and waiting.cancelled()
+        assert [event.type for event in publisher.replay(run.run_id)] == [
+            RunEventType.PROGRESS,
+            RunEventType.CANCELLED,
+        ]
+
+    run_async_in_thread(_run())
+
+
+###############################################################################
+def test_stopping_a_finished_run_lets_it_announce_its_result(run_repositories) -> None:
+    async def _run() -> None:
+        lifecycle, _, _, _ = _services(run_repositories)
+        conversation = lifecycle.create_conversation(title="Late stop")
+        run = await _start_run(
+            lifecycle,
+            conversation.conversation_id,
+            AgentRunCreateRequest(message="Map Rome"),
+        )
+        runs = run_repositories["runs"]
+        runs.mark_started_if_current(run.run_id, run.run_version)
+        runs.mark_completed_if_current(run.run_id, run.run_version)
+        announcing = asyncio.create_task(asyncio.sleep(0.01))
+        lifecycle._tasks_by_run[run.run_id] = announcing  # noqa: SLF001
+
+        response, transitioned = await lifecycle.cancel_run_with_status(
+            conversation.conversation_id, run.run_id
+        )
+
+        assert (response.state, transitioned) == ("completed", False)
+        await announcing
 
     run_async_in_thread(_run())
 
