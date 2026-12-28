@@ -33,6 +33,7 @@ from server.services.agent.completion import (
     lost_route_targets,
     map_layer_counts,
     needs_numeric_values,
+    only_imagery_requested,
     prior_evidence_numbers,
 )
 from server.services.agent.tool_registry import (
@@ -197,6 +198,8 @@ def answer_violations(state: AgentRunState, candidate: str) -> list[str]:
         ],
         prior_numbers=prior_evidence_numbers(state),
         render_settled=state.render_verified,
+        imagery_unloaded=summary.map_state == "failed"
+        and only_imagery_requested(state),
     )
 
 

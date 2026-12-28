@@ -9,7 +9,7 @@ from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from server.common.identifiers import location_ref_matches, normalize_target_key
-from server.common.typing import json_array, json_object
+from server.common.typing import is_json_object, json_array, json_object
 from server.contracts.geospatial import MapSession
 from server.domain.agent.capability_domains import CapabilityDomain
 from server.domain.agent.capability_route import (
@@ -1313,6 +1313,19 @@ def evidence_coordinates(state: AgentRunState) -> tuple[list[float], list[float]
 
 
 ###############################################################################
+def _kelvin_as_celsius(value: object) -> list[float]:
+    """Celsius equivalents of the numbers a payload states in kelvin."""
+
+    if is_json_object(value):
+        if "K" in (value.get("units"), value.get("unit")):
+            return [round(item - 273.15, 6) for _, item in _numeric_leaves(value)]
+        return [n for item in value.values() for n in _kelvin_as_celsius(item)]
+    if isinstance(value, list):
+        return [n for item in json_array(value) for n in _kelvin_as_celsius(item)]
+    return []
+
+
+###############################################################################
 def evidence_numbers(state: AgentRunState) -> list[float]:
     """Every number the run's evidence carries, for checking cited values."""
 
@@ -1325,6 +1338,7 @@ def evidence_numbers(state: AgentRunState) -> list[float]:
             continue
         numbers.extend(value for _, value in _numeric_leaves(result.data))
         numbers.extend(_note_numbers(result.data))
+        numbers.extend(_kelvin_as_celsius(result.data))
         if len(numbers) >= _MAX_EVIDENCE_NUMBERS:
             break
     return numbers[:_MAX_EVIDENCE_NUMBERS]
@@ -1815,6 +1829,22 @@ def _truncations(state: AgentRunState) -> list[tuple[int, int]]:
 
 
 ###############################################################################
+def only_imagery_requested(state: AgentRunState) -> bool:
+    """Whether every source that answered this run only gave an imagery address.
+
+    The browser fetches the tiles, so a failed map means nothing was received.
+    """
+
+    kinds = {
+        json_object(result.data).get("result_type")
+        for result in state.tool_results
+        if result.tool_name == "execute_geospatial_capability"
+        and result.status != "failed"
+    }
+    return kinds == {"raster"}
+
+
+###############################################################################
 def _incomplete_sources(state: AgentRunState) -> list[str]:
     """Names of the sources whose result was capped or cut short."""
 
@@ -1982,6 +2012,11 @@ def build_completion_summary(
             and failure.failure_summary
         ):
             findings = [failure.failure_summary]
+        if only_imagery_requested(state):
+            findings.append(
+                "the source is map imagery that the browser loads itself, so no "
+                "data was received for it"
+            )
     uncovered = uncovered_route_targets(state)
     uncovered_data = uncovered_data_obligations(state)
     lost_data = lost_data_obligations(state)

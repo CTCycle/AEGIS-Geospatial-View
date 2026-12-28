@@ -75,6 +75,18 @@ _LAYER_EDIT_CLAIM = re.compile(
     r"\b(?:remov(?:ed|ing)|delet(?:ed|ing)|cleared|hidden|hid|taken off|turned off|switched off)\b",
     re.IGNORECASE,
 )
+# Data reported as received; imagery that never loaded delivered none.
+_RECEIVED_CLAIM = re.compile(
+    r"\b(?:data|imagery|values|measurements|records)\b(?P<gap>[^.!?;\n]{0,40}?)"
+    r"\b(?:retrieved|fetched|obtained|received|downloaded)\b"
+    r"|\b(?:retrieved|fetched|obtained|received|downloaded)\b[^.!?;\n]{0,24}?"
+    r"\b(?:data|imagery|values|measurements|records)\b",
+    re.IGNORECASE,
+)
+_NEGATIVE_WORD = re.compile(
+    r"\b(?:not|no|never|none|nothing|cannot|unable|failed|without)\b|n['’]t\b",
+    re.IGNORECASE,
+)
 _LAYER_WORD = re.compile(r"\b(?:layers?|overlays?)\b", re.IGNORECASE)
 # A coordinate cited with a hemisphere ("45.76° N", "4.83 E") or an axis label
 # ("latitude 41.89", "lon: -3.7"); either names the axis the value must match.
@@ -273,6 +285,7 @@ def check_final_answer(
     longitudes: Sequence[float] = (),
     prior_numbers: Sequence[float] = (),
     render_settled: bool = False,
+    imagery_unloaded: bool = False,
 ) -> list[str]:
     """Return the claims in ``text`` that the verified run facts contradict.
 
@@ -296,9 +309,13 @@ def check_final_answer(
     resolved places' and inspected records' positions, which a number with a
     bare degree sign may cite and a hemisphere or axis label must match;
     and ``prior_numbers`` are values earlier turns verified, which an answer may
-    repeat but not derive from (their long series would support any difference).
+    repeat but not derive from (their long series would support any difference);
+    and ``imagery_unloaded`` is set when the only sources were imagery whose map
+    failed, so no data of theirs was ever received.
     """
 
+    # "−73 °C" with a typographic minus is a negative number, not 73.
+    text = text.replace("\u2212", "-")
     violations: list[str] = []
     targets = {name.strip().lower() for name in target_names if name.strip()}
 
@@ -375,6 +392,16 @@ def check_final_answer(
             ):
                 violations.append(
                     f"describes map content ({match.group(0)!r}) but no map was verified"
+                )
+                break
+
+    if imagery_unloaded:
+        for match in _RECEIVED_CLAIM.finditer(text):
+            before = text[max(0, match.start() - 40) : match.start()]
+            clause = re.split(r"[.!?;,\n]", before)[-1] + match.group(0)
+            if not _NEGATIVE_WORD.search(clause):
+                violations.append(
+                    f"says data was received ({match.group(0)!r}) but the imagery never loaded"
                 )
                 break
 

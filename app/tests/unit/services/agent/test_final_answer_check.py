@@ -607,6 +607,49 @@ def test_missing_data_is_told_apart_from_data_never_requested() -> None:
 
 
 ###############################################################################
+def test_imagery_that_never_loaded_is_not_reported_as_received() -> None:
+    kwargs = {"target_names": [], "map_rendered": False, "imagery_unloaded": True}
+    for text in (
+        "The layer failed to load. The data itself was retrieved successfully for Paris.",
+        "The layer could not load, but I successfully retrieved the data.",
+    ):
+        assert check_final_answer(text, **kwargs)
+        assert not check_final_answer(text, target_names=[], map_rendered=False)
+    for text in (
+        "The noise layer could not load, so no data was received for Paris.",
+        "The noise imagery could not be retrieved from the EEA service.",
+        "The noise layer failed to load (HTTP 502). Try again later.",
+    ):
+        assert not check_final_answer(text, **kwargs)
+
+
+###############################################################################
+def test_failed_imagery_map_says_no_data_was_received() -> None:
+    state = AgentRunState(
+        request_id="r",
+        conversation_id="c",
+        phase=AgentPhase.ROUTE_REQUEST,
+        user_message="road noise in Paris",
+        render_retry_exhausted=True,
+    )
+
+    def execute(result_type: str) -> ToolResult:
+        return ToolResult(
+            call_id=result_type,
+            tool_name="execute_geospatial_capability",
+            status="success",
+            summary="ok",
+            data={"result_type": result_type},
+            metadata=ToolExecutionMetadata(duration_ms=1),
+        )
+
+    state.tool_results.append(execute("raster"))
+    assert "no data was received" in build_completion_summary(state, {}).disclosure()
+    state.tool_results.append(execute("features"))
+    assert "no data" not in build_completion_summary(state, {}).disclosure()
+
+
+###############################################################################
 def test_records_said_to_be_left_out_are_not_map_claims() -> None:
     kwargs = {"target_names": [], "feature_count": 181}
     for text in (
@@ -618,4 +661,48 @@ def test_records_said_to_be_left_out_are_not_map_claims() -> None:
     assert check_final_answer("I removed the stops layer.", layer_edits=0, **kwargs)
     assert check_final_answer(
         "The map shows 199 features, with 5 records removed.", **kwargs
+    )
+
+
+###############################################################################
+def test_a_kelvin_scale_supports_its_celsius_values() -> None:
+    # Live 2026-12-28: a correct reading of the 200-350 K legend was rejected
+    # because "−73 °C" was read as 73 and kelvin was never converted.
+    state = AgentRunState(
+        request_id="kelvin",
+        conversation_id="kelvin",
+        user_message="Show the land surface temperature and explain the colours",
+        phase="update_state",
+    )
+    state.tool_results.append(
+        ToolResult(
+            call_id="1",
+            tool_name="execute_geospatial_capability",
+            status="success",
+            summary="Raster.",
+            data={"map_legend": {"units": "K", "min": 200.0, "max": 350.0}},
+            metadata=ToolExecutionMetadata(duration_ms=1),
+        )
+    )
+
+    def violations(text: str) -> list[str]:
+        return check_final_answer(
+            text, target_names=[], evidence_numbers=evidence_numbers(state)
+        )
+
+    assert not violations("It runs from 200 K (−73 °C) to 350 K (77 °C, 170 °F).")
+    assert violations("It runs from 200 K (73 °C) to 350 K.")
+    assert violations("It runs from −73 °C to 91 °C.")
+
+
+###############################################################################
+def test_a_typographic_minus_is_read_as_a_negative_value() -> None:
+    assert not check_final_answer(
+        "Oslo is −5.2 °C.",
+        target_names=[],
+        evidence_numbers=[-5.2],
+        cite_groups=[[-5.2]],
+    )
+    assert check_final_answer(
+        "Oslo is −5.2 °C.", target_names=[], evidence_numbers=[5.2]
     )
