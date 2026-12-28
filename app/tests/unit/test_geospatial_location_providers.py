@@ -2,6 +2,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from tests.conftest import run_async_in_thread
 from server.services.geospatial.nominatim import NominatimService
+from server.services.geospatial.place_titles import PlaceTitleLookup
+from server.services.geospatial.providers.base import ProviderUnavailableError
 import pytest
 
 # --- test_nominatim_service.py ---
@@ -1301,3 +1303,187 @@ def test_nominatim_reads_central_as_a_qualifier_unless_it_is_part_of_the_name(
 
     assert selected is not None
     assert selected["lat"] == latitude
+
+
+# --- place titles ---
+
+
+###############################################################################
+def _title_payload(title: str, qid: str, **page: object) -> dict[str, object]:
+    return {
+        "query": {
+            "pages": [{"title": title, "pageprops": {"wikibase_item": qid}, **page}]
+        }
+    }
+
+
+###############################################################################
+def _airport(name: str, qid: str, importance: float = 0.5) -> dict[str, object]:
+    return {
+        "lat": "52.3",
+        "lon": "4.7",
+        "display_name": f"{name}, Netherlands",
+        "class": "aeroway",
+        "type": "aerodrome",
+        "importance": importance,
+        "boundingbox": ["52.28", "52.36", "4.70", "4.80"],
+        "namedetails": {"name": name},
+        "extratags": {"wikidata": qid},
+    }
+
+
+###############################################################################
+@pytest.mark.parametrize(("found_id", "resolved"), [("Q9694", True), ("Q1", False)])
+def test_place_title_result_must_be_the_same_entity(
+    found_id: str, resolved: bool
+) -> None:
+    async def fetch(url: str, headers: dict[str, str]) -> object:
+        return _title_payload("Amsterdam Airport Schiphol", "Q9694")
+
+    service = NominatimService(place_titles=PlaceTitleLookup(fetcher=fetch))
+    service.perform_request = lambda params: (  # type: ignore[method-assign]
+        [_airport("Amsterdam Airport Schiphol", found_id)]
+        if params["q"] == "Amsterdam Airport Schiphol"
+        else []
+    )
+    result = run_async_in_thread(
+        service.extract_coordinates(
+            "Schiphol airport", None, None, None, expected_location_type="airport"
+        )
+    )
+    assert (result is not None) is resolved
+    if result is not None:
+        assert result["wikidata_id"] == "Q9694"
+        assert "Schiphol airport" in result["namedetails"].values()
+
+
+###############################################################################
+def test_place_title_failure_or_ambiguity_yields_no_title() -> None:
+    calls: list[str] = []
+
+    async def fetch(url: str, headers: dict[str, str]) -> object:
+        calls.append(url)
+        if "Down" in url:
+            raise ProviderUnavailableError("offline")
+        return _title_payload(
+            "Po", "Q1", pageprops={"wikibase_item": "Q1", "disambiguation": ""}
+        )
+
+    lookup = PlaceTitleLookup(fetcher=fetch)
+    for name in ("Down", "Down", "Po", "Po"):
+        assert run_async_in_thread(lookup.find(name)) is None
+    # An outage is asked again; a settled answer is not.
+    assert len(calls) == 3
+
+
+###############################################################################
+def test_station_named_in_the_local_language_is_found() -> None:
+    station = {
+        "lat": "41.12",
+        "lon": "16.87",
+        "display_name": "Bari Centrale, Bari, Italy",
+        "class": "railway",
+        "type": "station",
+        "importance": 0.38,
+        "namedetails": {"name": "Bari Centrale"},
+        "extratags": {"wikidata": "Q790420"},
+    }
+    site = {
+        "lat": "41.09",
+        "lon": "16.86",
+        "display_name": "Stazione di servizio, Bari, Italy",
+        "class": "landuse",
+        "type": "construction",
+        "importance": 0.08,
+    }
+    service = NominatimService(user_agent="test-suite", timeout=0.1)
+    service.perform_request = lambda params: (  # type: ignore[method-assign]
+        [station] if params["q"] == "Bari station" else [site]
+    )
+    result = run_async_in_thread(
+        service.extract_coordinates(
+            "stazione di Bari", None, None, None, expected_location_type="station"
+        )
+    )
+    assert result is not None and result["wikidata_id"] == "Q790420"
+
+
+###############################################################################
+def test_road_number_is_not_a_station_or_a_junction() -> None:
+    def item(kind: str, name: str, type_name: str) -> dict[str, object]:
+        return {
+            "lat": "45.4",
+            "lon": "11.8",
+            "display_name": f"{name}, Italy",
+            "class": kind,
+            "type": type_name,
+            "importance": 0.5,
+            "namedetails": {"ref": "A4"},
+        }
+
+    ranked = NominatimService(user_agent="test-suite").rank_candidates(
+        [
+            item("railway", "Ikebukuro", "station"),
+            item("highway", "A4/A5 Diramazione", "motorway_junction"),
+            item("highway", "Autostrada Serenissima", "motorway"),
+        ],
+        address="A4 motorway",
+        city=None,
+        country_name="Italy",
+        country_code=None,
+        query="A4, Italy",
+        expected_location_type="road",
+    )
+    assert [entry["selected_result_type"] for entry in ranked] == [
+        "motorway",
+        "motorway_junction",
+    ]
+
+
+###############################################################################
+def test_named_airport_prefers_the_prominent_one() -> None:
+    ranked = NominatimService(user_agent="test-suite").rank_candidates(
+        [
+            _airport("San Nicolás de Bari Airport", "Q7415027", 0.25),
+            _airport("Bari Palese Airport", "Q779805", 0.49),
+        ],
+        address="Bari airport",
+        city=None,
+        country_name=None,
+        country_code=None,
+        query="Bari airport",
+        expected_location_type="airport",
+    )
+    assert ranked[0]["wikidata_id"] == "Q779805"
+
+
+###############################################################################
+def test_region_lookup_prefers_the_desert_over_a_city() -> None:
+    ranked = NominatimService(user_agent="test-suite").rank_candidates(
+        [
+            {
+                "lat": "35.4",
+                "lon": "139.6",
+                "display_name": "Yokohama, Japan",
+                "class": "boundary",
+                "type": "administrative",
+                "importance": 0.7,
+            },
+            {
+                "lat": "22.2",
+                "lon": "9.8",
+                "display_name": "Sahara, Algeria",
+                "name": "Sahara",
+                "class": "natural",
+                "type": "desert",
+                "importance": 0.65,
+            },
+        ],
+        address="Sahara",
+        city=None,
+        country_name=None,
+        country_code=None,
+        query="Sahara",
+        expected_location_type="region",
+    )
+    assert ranked[0]["selected_result_type"] == "desert"

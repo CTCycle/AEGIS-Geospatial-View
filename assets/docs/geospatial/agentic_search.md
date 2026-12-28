@@ -73,6 +73,13 @@ station) is never rivalled by a road of the same name unless a street, road or
 address was requested. The resolved label names the chosen candidate; comparable
 candidates (Springfield) still ask.
 
+When the geocoder has no match, an obscure one or one of the wrong kind, the
+name is looked up as a Wikipedia title (`place_titles.py`): "Schiphol airport"
+redirects to "Amsterdam Airport Schiphol". The geocoder is asked again with that
+title, and its answer counts only if it carries the same Wikidata identifier.
+Only the place name is sent. Answers are cached, and a failed lookup leaves the
+geocoder's result as it was.
+
 Coordinates are resolved without geocoder egress, except a coordinate
 target that an `identification` obligation names: `resolve_geospatial_location`
 then calls `LocationResolver.reverse_geocode`, which asks the same keyless

@@ -716,6 +716,68 @@
         "FR",
         "NL"
       ]
+    },
+    {
+      "id": "amazon_rainforest",
+      "name": "Amazon rainforest",
+      "aliases": [
+        "the Amazon rainforest",
+        "Amazon rain forest",
+        "Amazon jungle",
+        "Amazon basin",
+        "Amazonia"
+      ],
+      "bbox": [
+        -79,
+        -17,
+        -44,
+        9
+      ],
+      "kind": "subregion"
+    },
+    {
+      "id": "sahara",
+      "name": "Sahara",
+      "aliases": [
+        "the Sahara",
+        "Sahara desert",
+        "the Sahara desert"
+      ],
+      "bbox": [
+        -17,
+        15,
+        38,
+        34
+      ],
+      "kind": "subregion"
+    },
+    {
+      "id": "sahel",
+      "name": "Sahel",
+      "aliases": [
+        "the Sahel"
+      ],
+      "bbox": [
+        -18,
+        10,
+        40,
+        18
+      ],
+      "kind": "subregion"
+    },
+    {
+      "id": "patagonia",
+      "name": "Patagonia",
+      "aliases": [
+        "Patagonia region"
+      ],
+      "bbox": [
+        -76,
+        -56,
+        -62,
+        -37
+      ],
+      "kind": "subregion"
     }
   ]
 }

@@ -72,6 +72,7 @@ inside a request handler.
 Implemented service integrations include:
 
 - OpenStreetMap and Nominatim
+- Wikipedia page titles, for place names the geocoder does not know
 - Overpass
 - Overture Maps, OpenAddresses, OurAirports, Natural Earth, and local open-data snapshots
 - NASA GIBS

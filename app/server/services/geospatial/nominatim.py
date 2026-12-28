@@ -24,6 +24,7 @@ from server.common.constants import (
 )
 from server.common.logger import logger
 from server.configurations.settings import NominatimSettings
+from server.services.geospatial.place_titles import PlaceTitleLookup
 
 
 _CITY_RESULT_TYPES = {"city", "town", "village", "municipality", "hamlet"}
@@ -41,6 +42,58 @@ _NAMED_AFTER_TYPES = {
     "subway_entrance",
     "train_station_entrance",
     "tram_stop",
+}
+# Kinds whose common name may differ from the name the geocoder indexes.
+_TITLE_LOOKUP_KINDS = _DISTINCT_OBJECT_KINDS | {"feature", "landmark", "region"}
+# A result this obscure and without a Wikidata entity is probably a namesake.
+_OBSCURE_IMPORTANCE = 0.2
+_TITLE_SEARCH_DEGREES = 2.5
+# Alternate-name key under which a verified wording of the request is kept.
+REQUESTED_NAME_KEY = "alt_name:requested"
+# The kind of place written in the language of the country it is in.
+_LOCAL_KIND_RE = {
+    "station": re.compile(
+        r"^(?:stazione|gare|bahnhof|estaci[oó]n|esta[cç][aã]o)\s+"
+        r"(?:(?:di|de|del|della|da|do|du)\s+|d')?(?P<name>\S.*)$",
+        re.IGNORECASE,
+    ),
+    "airport": re.compile(
+        r"^(?:aeroporto|a[eé]roport|aeropuerto|flughafen)\s+"
+        r"(?:(?:di|de|del|della|da|do|du)\s+|d')?(?P<name>\S.*)$",
+        re.IGNORECASE,
+    ),
+}
+_ROAD_DESCRIPTORS = frozenset(
+    {
+        "autobahn",
+        "autopista",
+        "autoroute",
+        "autostrada",
+        "freeway",
+        "highway",
+        "motorway",
+    }
+)
+_NON_ROAD_CLASSES = {"aeroway", "amenity", "railway", "shop", "tourism", "waterway"}
+# Objects along a road that carry its number but are not the road.
+_ROADSIDE_TYPES = {
+    "bus_stop",
+    "motorway_junction",
+    "platform",
+    "rest_area",
+    "services",
+    "traffic_signals",
+}
+_PHYSICAL_AREA_TYPES = {
+    "archipelago",
+    "bay",
+    "desert",
+    "lagoon",
+    "mountain_range",
+    "peninsula",
+    "plateau",
+    "sea",
+    "valley",
 }
 _STATE_LEVEL_EXPECTATIONS = {"administrative_geometry", "region", "state", "province"}
 
@@ -69,6 +122,26 @@ def _normalize_provider_item(item: dict[str, Any]) -> dict[str, Any]:
 ###############################################################################
 def _leading_importance(items: list[dict[str, Any]]) -> float:
     return float(items[0].get("geocoder_importance") or 0.0) if items else 0.0
+
+
+###############################################################################
+def _name_after_local_kind(address: str | None, expected: str | None) -> str:
+    pattern = _LOCAL_KIND_RE.get(str(expected or ""))
+    match = pattern.match(str(address or "").strip()) if pattern else None
+    return match.group("name").strip() if match else ""
+
+
+###############################################################################
+def _with_requested_name(candidate: dict[str, Any], name: str | None) -> dict[str, Any]:
+    """Keep the requested wording as an alternate name of a verified result."""
+
+    return {
+        **candidate,
+        "namedetails": {
+            **json_object(candidate.get("namedetails")),
+            REQUESTED_NAME_KEY: str(name or "").strip(),
+        },
+    }
 
 
 ###############################################################################
@@ -135,7 +208,9 @@ class NominatimService:
         timeout: float | None = None,
         *,
         settings: NominatimSettings | None = None,
+        place_titles: PlaceTitleLookup | None = None,
     ) -> None:
+        self.place_titles = place_titles
         configured = settings or NominatimSettings()
         self.base_url = configured.base_url
         self.user_agent = user_agent or configured.user_agent
@@ -161,7 +236,15 @@ class NominatimService:
         queries = self.compose_query_variants(address, city, country_name)
         if not queries:
             return None
-        if expected_location_type in {"airport", "station"} and (
+        local_name = _name_after_local_kind(address, expected_location_type)
+        local_query = ""
+        if local_name:
+            # "stazione di Bari" is indexed as "Bari Centrale".
+            local_query = self.compose_query(
+                f"{local_name} {expected_location_type}", city, country_name
+            )
+            queries.insert(1, local_query)
+        elif expected_location_type in {"airport", "station"} and (
             expected_location_type not in self.tokenize(address)
         ):
             # "Schiphol" alone finds only the hamlet the airport is named after.
@@ -215,6 +298,8 @@ class NominatimService:
                 and self._is_mount_name_variant(address, candidate_query)
                 else address
             )
+            if local_query and candidate_query == local_query:
+                candidate_address = local_name
             candidate_ranked = self.rank_candidates(
                 response,
                 address=candidate_address or "",
@@ -258,8 +343,16 @@ class NominatimService:
                 fallback_ranked = candidate_ranked
                 fallback_query = candidate_query
                 continue
-            if expected_location_type in _DISTINCT_OBJECT_KINDS and not (
-                self._is_requested_kind(candidate_ranked[0], expected_location_type)
+            if expected_location_type in _DISTINCT_OBJECT_KINDS | {"road"} and not (
+                self._is_requested_kind(
+                    candidate_ranked[0], str(expected_location_type)
+                )
+                and (
+                    # A disused military field also reads "aeroporto di Bari".
+                    not local_query
+                    or candidate_query == local_query
+                    or candidate_ranked[0].get("wikidata_id")
+                )
             ):
                 if not fallback_ranked:
                     fallback_ranked = candidate_ranked
@@ -267,6 +360,10 @@ class NominatimService:
                 continue
             ranked = candidate_ranked
             selected_query = candidate_query
+            if local_query and candidate_query == local_query:
+                ranked = [
+                    _with_requested_name(candidate, address) for candidate in ranked
+                ]
             break
         if not ranked and fallback_ranked:
             ranked = fallback_ranked
@@ -283,6 +380,18 @@ class NominatimService:
         )
         if article_free is not None:
             ranked, selected_query = article_free
+        if not city and self._may_be_indexed_differently(
+            ranked, expected_location_type
+        ):
+            titled = await self._titled_candidate(
+                address,
+                country_name,
+                country_code,
+                expected_location_type,
+                fetched_at,
+            )
+            if titled is not None:
+                return titled
         if not ranked:
             return None
         selected = dict(ranked[0])
@@ -300,6 +409,104 @@ class NominatimService:
         if ambiguous_candidates:
             selected["ambiguous_candidates"] = ambiguous_candidates
         return selected
+
+    # -------------------------------------------------------------------------
+    def _may_be_indexed_differently(
+        self, ranked: list[dict[str, Any]], expected_location_type: str | None
+    ) -> bool:
+        if self.place_titles is None or (
+            expected_location_type not in _TITLE_LOOKUP_KINDS
+        ):
+            return False
+        if not ranked:
+            return True
+        if expected_location_type in _DISTINCT_OBJECT_KINDS and not (
+            self._is_requested_kind(ranked[0], expected_location_type)
+        ):
+            return True
+        if expected_location_type == "region" and (
+            ranked[0].get("selected_address_type") in _CITY_RESULT_TYPES
+        ):
+            # "Patagonia" is also a town in Arizona.
+            return True
+        return (
+            not ranked[0].get("wikidata_id")
+            and _leading_importance(ranked) < _OBSCURE_IMPORTANCE
+        )
+
+    # -------------------------------------------------------------------------
+    async def _titled_candidate(
+        self,
+        address: str | None,
+        country_name: str | None,
+        country_code: str | None,
+        expected_location_type: str | None,
+        fetched_at: datetime,
+    ) -> dict[str, Any] | None:
+        """Find a place by its encyclopedia title and verify it by identifier.
+
+        The geocoder's result must carry the same Wikidata entity as the title,
+        so another place of a similar name is never accepted.
+        """
+
+        name = str(address or "").strip()
+        if self.place_titles is None or not name or "," in name:
+            return None
+        names = [name]
+        if expected_location_type in _DISTINCT_OBJECT_KINDS and (
+            expected_location_type not in self.tokenize(name)
+        ):
+            # "Po" alone is ambiguous where "Po river" is not.
+            names.insert(0, f"{name} {expected_location_type}")
+        for candidate_name in names:
+            title = await self.place_titles.find(candidate_name)
+            if title is None:
+                continue
+            for query in dict.fromkeys((title.title, candidate_name)):
+                params = {
+                    "q": self.compose_query(query, None, country_name),
+                    "format": "jsonv2",
+                    "addressdetails": "1",
+                    "namedetails": "1",
+                    "extratags": "1",
+                    "accept-language": "en",
+                    "limit": "10",
+                }
+                if code := country_code or title.country_code:
+                    params["countrycodes"] = code.lower()
+                if title.latitude is not None and title.longitude is not None:
+                    # Many small streams are called "Po"; look near the right one.
+                    params["viewbox"] = ",".join(
+                        f"{value:g}"
+                        for value in (
+                            max(-180.0, title.longitude - _TITLE_SEARCH_DEGREES),
+                            min(90.0, title.latitude + _TITLE_SEARCH_DEGREES),
+                            min(180.0, title.longitude + _TITLE_SEARCH_DEGREES),
+                            max(-90.0, title.latitude - _TITLE_SEARCH_DEGREES),
+                        )
+                    )
+                for item in await asyncio.to_thread(self.perform_request, params):
+                    formatted = self.format_result(
+                        item,
+                        address=title.title,
+                        city=None,
+                        country_name=country_name,
+                        country_code=country_code,
+                        query=query,
+                        fetched_at=fetched_at,
+                    )
+                    if (
+                        formatted is not None
+                        and formatted.get("wikidata_id") == title.wikidata_id
+                        and (
+                            expected_location_type not in _DISTINCT_OBJECT_KINDS
+                            or self._is_requested_kind(
+                                formatted, str(expected_location_type)
+                            )
+                        )
+                    ):
+                        return _with_requested_name(formatted, name)
+        return None
 
     # -------------------------------------------------------------------------
     async def _article_free_ranking(
@@ -440,11 +647,12 @@ class NominatimService:
             return []
         variants = [primary]
         address_tokens = self.tokenize(address)
-        core_tokens = [
-            token
-            for token in address_tokens
-            if token not in self.GENERIC_QUERY_DESCRIPTORS
-        ]
+        descriptors = self.GENERIC_QUERY_DESCRIPTORS
+        if city or country_name or "," in str(address or ""):
+            # "A4 motorway, Italy" is indexed as "A4"; without a country the
+            # bare number would match a road anywhere.
+            descriptors = descriptors | _ROAD_DESCRIPTORS
+        core_tokens = [token for token in address_tokens if token not in descriptors]
         core_address = " ".join(core_tokens)
         if core_address and self.normalize_component(
             core_address
@@ -1174,6 +1382,10 @@ class NominatimService:
         if expected in feature_scores:
             if administrative:
                 return 0.0
+            if expected == "road" and (
+                type_name in _ROADSIDE_TYPES or type_name.endswith("_link")
+            ):
+                return 0.5
             candidates_for_type = feature_scores[expected]
             if (class_name, type_name) in candidates_for_type or (
                 class_name,
@@ -1349,6 +1561,13 @@ class NominatimService:
                 query=query,
             )
             if (
+                expected_location_type == "region"
+                and candidate.get("type") in _PHYSICAL_AREA_TYPES
+                and self._names_query(candidate, query)
+            ):
+                # "Sahara" is a desert, not whichever city sounds like it.
+                location_type_bonus = 3.0
+            if (
                 expected_location_type in {"city", "municipality"}
                 and location_type_bonus >= 3.0
                 and self._names_query(candidate, query)
@@ -1358,7 +1577,12 @@ class NominatimService:
                 location_type_bonus += 0.2
             # Confidence rewards tight bounding boxes, so a same-name hamlet
             # can outscore a major city; the provider's prominence breaks it.
-            importance_bonus = 0.3 * float(formatted.get("geocoder_importance") or 0.0)
+            # For an airport, a river or a station prominence decides: "Bari
+            # airport" is not San Nicolás de Bari's airfield in Cuba.
+            weight = 1.0 if expected_location_type in _DISTINCT_OBJECT_KINDS else 0.3
+            importance_bonus = weight * float(
+                formatted.get("geocoder_importance") or 0.0
+            )
             score = confidence + text_bonus + location_type_bonus + importance_bonus
             scored.append((location_type_bonus, score, formatted))
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
@@ -1447,14 +1671,16 @@ class NominatimService:
             "station",
         }:
             return True
+        descriptors = self.GENERIC_QUERY_DESCRIPTORS
+        if expected in {"road", "street"}:
+            # "M25" is also the number of a station.
+            if candidate.get("class") in _NON_ROAD_CLASSES:
+                return False
+            descriptors = descriptors | _ROAD_DESCRIPTORS
         target_tokens = self.tokenize(address)
         if not target_tokens:
             return False
-        target_tokens = [
-            token
-            for token in target_tokens
-            if token not in self.GENERIC_QUERY_DESCRIPTORS
-        ]
+        target_tokens = [token for token in target_tokens if token not in descriptors]
         if not target_tokens:
             return False
         candidate_tokens = self.tokenize(self._candidate_text(candidate))

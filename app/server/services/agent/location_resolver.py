@@ -215,6 +215,7 @@ class LocationResolver:
             "forest",
             "glacier",
             "island",
+            "lagoon",
             "lake",
             "mountain range",
             "natural",
@@ -1183,7 +1184,9 @@ class LocationResolver:
         target_words = set(_alphanumeric_tokens(target)) - {"the"}
         shared_words = name_words & target_words
         if (
-            len(target_components) == 1
+            # A name in another language, or one verified for the request, counts.
+            not self._contains_location_text(names, target)
+            and len(target_components) == 1
             and shared_words
             and len(shared_words) * 2 < len(name_words)
             and not target_words <= name_words
@@ -1289,7 +1292,12 @@ class LocationResolver:
             "street",
             "station",
         }:
-            if result_type in self.ADMINISTRATIVE_RESULT_TYPES:
+            # A mapped region such as the Black Forest is a feature of its own.
+            if result_type in self.ADMINISTRATIVE_RESULT_TYPES and not (
+                signal.signal_type in {"feature", "landmark"}
+                and result_class == "place"
+                and result_type == "region"
+            ):
                 return False
             if result_type in self.CITY_RESULT_TYPES:
                 return False

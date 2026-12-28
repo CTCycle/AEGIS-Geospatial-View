@@ -16,6 +16,7 @@ from server.services.geospatial.catalog import GeospatialCatalogService
 from server.services.geospatial.credential_resolver import GeospatialCredentialResolver
 from server.services.geospatial.manifest_loader import GeospatialManifestLoader
 from server.services.geospatial.nominatim import NominatimService
+from server.services.geospatial.place_titles import PlaceTitleLookup
 from server.services.geospatial.openmeteo import OpenMeteoService
 from server.services.geospatial.overpass import OverpassService
 from server.services.geospatial.provider_registry import (
@@ -103,7 +104,10 @@ def build_geospatial_runtime(
         capability_registry=capability_registry,
         runtime_registry=runtime_registry,
     )
-    nominatim_service = NominatimService(settings=settings.nominatim)
+    nominatim_service = NominatimService(
+        settings=settings.nominatim,
+        place_titles=PlaceTitleLookup(),
+    )
     openmeteo_service = OpenMeteoService(settings=settings.openmeteo)
     overpass_service = OverpassService(settings=settings.overpass)
     rainviewer_service = RainViewerService(settings=settings.rainviewer)
