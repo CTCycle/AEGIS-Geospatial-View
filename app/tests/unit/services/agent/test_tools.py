@@ -1828,6 +1828,54 @@ def test_location_reference_never_falls_back_to_another_resolved_location() -> N
 
 
 ###############################################################################
+@pytest.mark.parametrize(
+    ("ref", "latitude", "longitude", "mirrored"),
+    [
+        ("0, -140", 0.0, -140.0, "0, 140"),
+        ("40, -74", 40.0, -74.0, "40, 74"),
+        ("-33, 151", -33.0, 151.0, "33, 151"),
+    ],
+)
+def test_coordinate_reference_keeps_its_minus_sign(
+    ref: str, latitude: float, longitude: float, mirrored: str
+) -> None:
+    state = _state()
+    location = ResolvedLocation(label=ref, latitude=latitude, longitude=longitude)
+    state.location_refs = {ref: location}
+    state.goal = AgentGoal(
+        goal="Earthquakes near this point",
+        task_mode="execute",
+        presentation="map",
+        operation="inspect",
+        location_mode="target",
+        target_ids=[f"latitude {latitude:g}, longitude {longitude:g}"],
+    )
+
+    def errors(location_ref: str) -> list[str]:
+        request = ExecuteCapabilityInput(
+            capability_id="places:hospitals", location_ref=location_ref
+        )
+        return [
+            error
+            for error in _capability_semantic_validator(request, state)
+            if "exact" in error and "location" in error
+        ]
+
+    def located(location_ref: str) -> ResolvedLocation | None:
+        return _location_for_request(
+            ExecuteCapabilityInput(
+                capability_id="places:hospitals", location_ref=location_ref
+            ),
+            state,
+        )
+
+    assert located(ref) == location
+    assert errors(ref) == []
+    assert located(mirrored) is None
+    assert errors(mirrored)
+
+
+###############################################################################
 def test_location_reference_also_matches_the_resolved_label() -> None:
     state = _state()
     state.location_refs = {

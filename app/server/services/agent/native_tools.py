@@ -636,9 +636,7 @@ def _bind_execute_request(
         "bbox": None,
     }
     # A derived follow-up point is queried as that point, not as the area.
-    follow_up = _is_follow_up_location(
-        normalize_target_key(str(request.location_ref or "")), state
-    )
+    follow_up = _is_follow_up_location(str(request.location_ref or ""), state)
     if (
         goal.location_mode == "search_area"
         and not follow_up
@@ -894,15 +892,18 @@ def _lower_execution_extent(
 
 ###############################################################################
 def _names_goal_target(
-    requested: str, state: AgentRunState, goal_targets: set[str]
+    requested: str, state: AgentRunState, goal_targets: list[str]
 ) -> bool:
     """Accept a goal target named directly or through its resolved location.
 
     A follow-up goal may spell a place by its resolved label while the model
-    passes that location's reference key, or the other way round.
+    passes that location's reference key, or the other way round. References
+    are matched as written: a normalized key loses the minus sign of "0, -140".
     """
 
-    if requested in goal_targets or _is_follow_up_location(requested, state):
+    if any(
+        location_ref_matches(requested, goal, goal) for goal in goal_targets
+    ) or _is_follow_up_location(requested, state):
         return True
     return any(
         location_ref_matches(requested, str(key), location.label)
@@ -942,15 +943,15 @@ def _is_follow_up_location(requested: str, state: AgentRunState) -> bool:
 def _location_for_request(
     request: ExecuteCapabilityInput, state: AgentRunState
 ) -> ResolvedLocation | None:
-    requested = normalize_target_key(str(request.location_ref or ""))
-    goal_targets = {
-        normalize_target_key(str(item))
+    requested = str(request.location_ref or "")
+    goal_targets = [
+        str(item)
         for item in (state.goal.target_ids if state.goal is not None else [])
         if normalize_target_key(str(item))
-    }
+    ]
     if goal_targets and not _names_goal_target(requested, state, goal_targets):
         return None
-    if requested:
+    if normalize_target_key(requested):
         for key, location in state.location_refs.items():
             if location_ref_matches(requested, str(key), location.label):
                 return location
@@ -1291,19 +1292,19 @@ def _capability_semantic_validator(
             + ", ".join(state.capability_ids[:12])
             + "."
         )
-    goal_targets = {
-        normalize_target_key(str(item))
+    goal_targets = [
+        str(item)
         for item in (state.goal.target_ids if state.goal is not None else [])
         if normalize_target_key(str(item))
-    }
+    ]
     known_refs = (
         f" Use one of: {', '.join(list(state.location_refs)[:12])}."
         if state.location_refs
         else ""
     )
-    requested_target = normalize_target_key(str(request.location_ref or ""))
+    requested_target = str(request.location_ref or "")
     if (
-        requested_target
+        normalize_target_key(requested_target)
         and goal_targets
         and not _names_goal_target(requested_target, state, goal_targets)
     ):
