@@ -200,13 +200,21 @@ def test_active_overlay_identity_survives_context_bounding() -> None:
                 "label": "Rain rate",
                 "visible": True,
                 "opacity": 1.0,
-                # The full legend stays out of context; only its range remains.
+                # The full legend stays out of context; only its range and a few
+                # colours remain.
                 "legend_summary": {
                     "title": "Rain rate",
                     "units": "mm/h",
                     "kind": "continuous",
                     "min": 1.0,
                     "max": 39.0,
+                    "colors": [
+                        {"value": 1.0, "color": "#000001"},
+                        {"value": 11.0, "color": "#00000b"},
+                        {"value": 20.0, "color": "#000014"},
+                        {"value": 29.0, "color": "#00001d"},
+                        {"value": 39.0, "color": "#000027"},
+                    ],
                 },
             },
         ],

@@ -68,6 +68,7 @@ from server.services.geospatial.providers.base import (
     ProviderUnsupportedError,
     classify_provider_error,
 )
+from server.services.geospatial.raster_sampling import summarize_legend
 from server.services.geospatial.runtime_registry import RuntimeRegistry
 
 LOGGER = logging.getLogger(__name__)
@@ -328,6 +329,12 @@ class CapabilityExecutionService:
         summary = _response_summary(response, request=request, location=location)
         if unapplied := _unapplied_filters(response, request):
             summary["unapplied_filters"] = unapplied
+        if response.result_type == "raster":
+            # The map draws the catalog legend; an answer that never saw it
+            # tells the user there is none.
+            legend = json_object(manifest.get("metadata")).get("legend")
+            if (shown := summarize_legend(legend)) is not None:
+                summary["map_legend"] = shown
         if substitution is not None:
             summary["substitution"] = substitution
         unmet_attributes = _unmet_requested_attributes(request, response, summary)

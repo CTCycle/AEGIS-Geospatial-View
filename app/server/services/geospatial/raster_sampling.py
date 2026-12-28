@@ -28,6 +28,7 @@ MAX_MERCATOR_LATITUDE = 85.05112878
 LEGEND_COLOR_TOLERANCE = 24.0
 # Legend labels shown in a compact model-facing legend summary.
 MAX_SUMMARY_LABELS = 8
+MAX_SUMMARY_COLORS = 5
 
 LegendKind = Literal["continuous", "categorical"]
 Rgb = tuple[int, int, int]
@@ -221,10 +222,21 @@ def summarize_legend(legend: object) -> dict[str, Any] | None:
         "units": compiled.units,
         "kind": compiled.kind,
     }
-    values = [entry.value for entry in compiled.entries if entry.value is not None]
-    if compiled.kind == "continuous" and values:
+    stops = [entry for entry in compiled.entries if entry.value is not None]
+    if compiled.kind == "continuous" and stops:
+        values = [entry.value for entry in stops if entry.value is not None]
         summary["min"] = min(values)
         summary["max"] = max(values)
+        # Without the colours an answer can only guess what they mean.
+        step = (len(stops) - 1) / (MAX_SUMMARY_COLORS - 1)
+        picked = (
+            stops
+            if len(stops) <= MAX_SUMMARY_COLORS
+            else [stops[round(i * step)] for i in range(MAX_SUMMARY_COLORS)]
+        )
+        summary["colors"] = [
+            {"value": entry.value, "color": _hex(entry.rgb)} for entry in picked
+        ]
         return summary
     labels = list(dict.fromkeys(entry.label[:60] for entry in compiled.entries))
     summary["labels"] = labels[:MAX_SUMMARY_LABELS]

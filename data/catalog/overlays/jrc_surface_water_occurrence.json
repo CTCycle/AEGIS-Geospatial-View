@@ -82,7 +82,7 @@
     "coverage_scope": "global",
     "temporal_behavior": "static",
     "constraints": "Static 1984-2024 release; tiles exist to zoom 13 and are RGB renderings without values.",
-    "human_summary": "Share of 1984-2024 observations with water: white/pink rarely wet, blue permanently wet.",
+    "human_summary": "Share of 1984-2024 observations with water: faint red rarely wet, solid blue permanently wet.",
     "source_protocol": "XYZ tiles via AEGIS backend proxy",
     "data_format": "image/png tiles",
     "geometry_type": "raster-grid",
@@ -93,7 +93,36 @@
     "official_docs_url": "https://global-surface-water.appspot.com/download",
     "rate_limit_notes": "Public static tiles; cache through the tile proxy.",
     "retrieval_mode": "direct",
-    "last_validated": "2026-11-11"
+    "last_validated": "2026-11-11",
+    "legend": {
+      "kind": "continuous",
+      "title": "Water present, 1984-2024",
+      "units": "%",
+      "entries": [
+        {"color": "#ff0000", "value": 0, "label": "rarely"},
+        {"color": "#f2000d", "value": 5, "label": "5% of the time"},
+        {"color": "#e6001a", "value": 10, "label": "10% of the time"},
+        {"color": "#d90026", "value": 15, "label": "15% of the time"},
+        {"color": "#cc0033", "value": 20, "label": "20% of the time"},
+        {"color": "#bf0040", "value": 25, "label": "25% of the time"},
+        {"color": "#b2004c", "value": 30, "label": "30% of the time"},
+        {"color": "#a60059", "value": 35, "label": "35% of the time"},
+        {"color": "#990066", "value": 40, "label": "40% of the time"},
+        {"color": "#8c0073", "value": 45, "label": "45% of the time"},
+        {"color": "#800080", "value": 50, "label": "50% of the time"},
+        {"color": "#73008c", "value": 55, "label": "55% of the time"},
+        {"color": "#660099", "value": 60, "label": "60% of the time"},
+        {"color": "#5900a6", "value": 65, "label": "65% of the time"},
+        {"color": "#4c00b2", "value": 70, "label": "70% of the time"},
+        {"color": "#4000bf", "value": 75, "label": "75% of the time"},
+        {"color": "#3300cc", "value": 80, "label": "80% of the time"},
+        {"color": "#2600d9", "value": 85, "label": "85% of the time"},
+        {"color": "#1a00e6", "value": 90, "label": "90% of the time"},
+        {"color": "#0d00f2", "value": 95, "label": "95% of the time"},
+        {"color": "#0000ff", "value": 100, "label": "100% of the time"}
+      ],
+      "nodata_colors": []
+    }
   },
   "agenticUse": {
     "defaultEnabled": false,
@@ -148,7 +177,7 @@
     "coverage": "global",
     "limitations": [
       "Map imagery only: no water percentages or areas can be read from the tiles.",
-      "Share of 1984-2024 observations with water: white/pink rarely wet, blue permanently wet."
+      "Share of 1984-2024 observations with water: faint red rarely wet, solid blue permanently wet."
     ],
     "fallback_ids": []
   }

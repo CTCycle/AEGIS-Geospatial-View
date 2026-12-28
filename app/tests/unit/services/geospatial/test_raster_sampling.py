@@ -92,7 +92,24 @@ def test_legend_summary_is_compact() -> None:
         "kind": "continuous",
         "min": 1.0,
         "max": 20.0,
+        "colors": [
+            {"value": 1.0, "color": "#0000ff"},
+            {"value": 5.0, "color": "#00ff00"},
+            {"value": 20.0, "color": "#ff0000"},
+        ],
     }
+    long = summarize_legend(
+        {
+            "kind": "continuous",
+            "entries": [
+                {"color": f"#0000{index:02x}", "value": float(index), "label": ""}
+                for index in range(200)
+            ],
+        }
+    )
+    assert long is not None
+    assert len(long["colors"]) == 5
+    assert (long["colors"][0]["value"], long["colors"][-1]["value"]) == (0.0, 199.0)
     categorical = {
         "kind": "categorical",
         "title": "Land cover",
@@ -183,5 +200,5 @@ def test_sample_endpoint_rejects_layer_without_legend() -> None:
     response = client.get("/api/geospatial/sample/fixture_rain?lon=12.5&lat=41.9&z=5")
 
     assert response.status_code == 422
-    assert "no colour legend" in response.json()["detail"]
+    assert "no legend that values can be read from" in response.json()["detail"]
     assert fetched == []

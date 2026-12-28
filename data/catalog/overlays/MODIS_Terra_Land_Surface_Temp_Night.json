@@ -73,7 +73,7 @@
       "title": "Land surface temperature (night)",
       "units": "K",
       "entries": [
-        {"color": "#c900ff", "value": 100.0, "label": "0.02–200"},
+        {"color": "#c900ff", "value": 200.0, "label": "<200"},
         {"color": "#c500ff", "value": 200.3, "label": "200–200.6"},
         {"color": "#c100ff", "value": 200.9, "label": "200.6–201.2"},
         {"color": "#bd00ff", "value": 201.5, "label": "201.2–201.8"},
@@ -324,7 +324,7 @@
         {"color": "#ff0a00", "value": 348.5, "label": "348.2–348.8"},
         {"color": "#ff0700", "value": 349.1, "label": "348.8–349.4"},
         {"color": "#ff0400", "value": 349.7, "label": "349.4–350"},
-        {"color": "#ff0100", "value": 501.0, "label": "350–652"}
+        {"color": "#ff0100", "value": 350.0, "label": ">=350"}
       ],
       "nodata_colors": ["#404040"]
     }

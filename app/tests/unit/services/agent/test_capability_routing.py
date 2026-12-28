@@ -186,6 +186,47 @@ async def test_raster_result_satisfies_spatial_scope_for_bounded_request(
 
 ###############################################################################
 @pytest.mark.asyncio
+async def test_raster_result_names_the_legend_the_map_shows() -> None:
+    response = ProviderResponse(
+        capability_id="lst",
+        provider_id="gibs",
+        payload={"tileUrl": "https://example.test/tiles"},
+        result_type="raster",
+    )
+    legend = {
+        "kind": "continuous",
+        "title": "Land surface temperature",
+        "units": "K",
+        "entries": [
+            {"color": "#0000ff", "value": 200.0, "label": "<200"},
+            {"color": "#ff0000", "value": 350.0, "label": ">=350"},
+        ],
+        "nodata_colors": [],
+    }
+
+    result = await _service(
+        FakeProviderRegistry(response),
+        manifest={"id": "lst", "provider": "gibs", "metadata": {"legend": legend}},
+    ).execute_capability(
+        ExecuteCapabilityInput(capability_id="lst", bbox=[8, 45, 10, 46]),
+        ToolExecutionContext(conversation_id="conversation-1"),
+    )
+
+    assert result.data["map_legend"] == {
+        "title": "Land surface temperature",
+        "units": "K",
+        "kind": "continuous",
+        "min": 200.0,
+        "max": 350.0,
+        "colors": [
+            {"value": 200.0, "color": "#0000ff"},
+            {"value": 350.0, "color": "#ff0000"},
+        ],
+    }
+
+
+###############################################################################
+@pytest.mark.asyncio
 async def test_single_frame_raster_for_a_monthly_aggregation_is_disclosed_but_not_rejected() -> (
     None
 ):

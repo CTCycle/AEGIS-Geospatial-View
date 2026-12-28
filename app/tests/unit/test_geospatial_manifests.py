@@ -390,9 +390,13 @@ def test_raster_overlay_legends_follow_the_shared_schema() -> None:
         for item in overlays
         if "legend" in item["metadata"]
     }
-    assert {"SRTM_Color_Index", "MODIS_Terra_NDVI_8Day", "esa_worldcover"} <= set(
-        legends
-    )
+    assert {
+        "SRTM_Color_Index",
+        "MODIS_Terra_NDVI_8Day",
+        "esa_worldcover",
+        "jrc_surface_water_occurrence",
+        "jrc_surface_water_change",
+    } <= set(legends)
     hex_color = re.compile(r"^#[0-9a-f]{6}$")
     for layer_id, legend in legends.items():
         assert set(legend) == {"kind", "title", "units", "entries", "nodata_colors"}, (

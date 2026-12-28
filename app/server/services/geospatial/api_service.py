@@ -350,7 +350,7 @@ class GeospatialApiService:
         compiled = compile_legend(raw_legend) if is_json_object(raw_legend) else None
         if compiled is None:
             raise GeospatialSampleUnavailableError(
-                f"Capability '{capability_id}' has no colour legend to read values from."
+                f"Capability '{capability_id}' has no legend that values can be read from."
             )
         zoom = max(0, min(int(z), self._sample_max_zoom(metadata)))
         tile_size = metadata.get("tile_size")
