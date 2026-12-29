@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from math import isfinite
 
-from server.common.typing import is_json_array, is_json_object
+from server.common.typing import is_json_array, is_json_object, json_array
 
 import argparse
 import asyncio
@@ -14,7 +14,11 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
-from server.domain.geospatial.providers import ProviderRequest
+from server.configurations.settings import AppSettings
+from server.domain.geospatial.providers import (
+    ProviderExecutionPolicy,
+    ProviderRequest,
+)
 from server.domain.geospatial.registry import (
     LiveCheck,
     LiveValidationCheckResult,
@@ -31,6 +35,8 @@ from server.services.geospatial.providers.base import (
 
 ROME_BBOX = (12.45, 41.88, 12.55, 41.93)
 NYC_BBOX = (-74.1, 40.6, -73.7, 40.9)
+# Farmland: SoilGrids masks cities, so a city centre has no value.
+PO_VALLEY_BBOX = (10.95, 45.05, 11.05, 45.15)
 
 # Keep this tuple as the single smoke-matrix declaration. Every provider
 # factory entry must have exactly one case; the unit test enforces that
@@ -247,11 +253,12 @@ PROVIDER_SMOKE_CHECKS = (
         provider_id="soilgrids",
         request=ProviderRequest(
             capability_id="soilgrids_soil_properties",
-            bbox=ROME_BBOX,
+            bbox=PO_VALLEY_BBOX,
             params={"property": "phh2o", "depth": "0-5cm", "quantile": "mean"},
         ),
-        response_contract="raster_metadata",
-        required_payload_keys=("serviceUrl", "coverageId", "coverageDownloadUrl"),
+        response_contract="json_object",
+        required_payload_keys=("property", "value", "unit"),
+        numeric_payload_keys=("value",),
     ),
     LiveCheck(
         provider_id="opentripmap",
@@ -388,10 +395,20 @@ _SECRET_PATTERN = re.compile(
 
 
 ###############################################################################
+def _live_registry() -> ProviderRegistry:
+    """A registry with the app's own deadline, so slow sources pass as in the app."""
+
+    deadline = AppSettings().agent_execution.provider_request_seconds
+    return ProviderRegistry(
+        execution_policy=ProviderExecutionPolicy(timeout_seconds=deadline)
+    )
+
+
+###############################################################################
 async def validate_live_geospatial_sources(
     *,
     include_credentialed: bool = False,
-    registry_factory: Callable[[], ProviderRegistry] = ProviderRegistry,
+    registry_factory: Callable[[], ProviderRegistry] = _live_registry,
     checks: tuple[LiveCheck, ...] | None = None,
 ) -> LiveValidationReport:
     registry = registry_factory()
@@ -688,6 +705,11 @@ def _has_feature_geometry(feature: dict[str, Any]) -> bool:
     geometry = feature.get("geometry")
     if not is_json_object(geometry):
         return False
+    if geometry.get("type") == "GeometryCollection":
+        return any(
+            is_json_object(part) and _valid_coordinates(part.get("coordinates"))
+            for part in json_array(geometry.get("geometries"))
+        )
     return _valid_coordinates(geometry.get("coordinates"))
 
 

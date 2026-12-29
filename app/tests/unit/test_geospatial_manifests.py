@@ -273,10 +273,26 @@ def test_live_validator_rejects_error_payloads() -> None:
 
 
 ###############################################################################
-def test_live_validator_rejects_malformed_feature_geometry() -> None:
+@pytest.mark.parametrize(
+    ("geometry", "status"),
+    [
+        (None, "failed"),
+        ({"type": "GeometryCollection", "geometries": []}, "failed"),
+        (
+            {
+                "type": "GeometryCollection",
+                "geometries": [{"type": "Point", "coordinates": [-73.4, 40.6]}],
+            },
+            "passed",
+        ),
+    ],
+)
+def test_live_validator_checks_feature_geometry(
+    geometry: dict | None, status: str
+) -> None:
 
     ###############################################################################
-    class _MalformedRegistry(_LiveValidationRegistry):
+    class _GeometryRegistry(_LiveValidationRegistry):
         # -------------------------------------------------------------------------
         async def fetch(
             self, provider_id: str, request: ProviderRequest
@@ -284,12 +300,12 @@ def test_live_validator_rejects_malformed_feature_geometry() -> None:
             return ProviderResponse(
                 capability_id=request.capability_id,
                 provider_id=provider_id,
-                payload={"features": [{"id": "missing-geometry"}]},
+                payload={"features": [{"id": "feature", "geometry": geometry}]},
             )
 
     result = run_async_in_thread(
         _run_check(
-            _MalformedRegistry(),
+            _GeometryRegistry(),
             PROVIDER_SMOKE_CHECKS[1].__class__(
                 provider_id="census",
                 request=ProviderRequest(capability_id="census_cartographic_boundaries"),
@@ -299,8 +315,8 @@ def test_live_validator_rejects_malformed_feature_geometry() -> None:
         )
     )
 
-    assert result.status == "failed"
-    assert "geometry" in (result.message or "")
+    assert result.status == status
+    assert ("geometry" in (result.message or "")) is (status == "failed")
 
 
 ###############################################################################
