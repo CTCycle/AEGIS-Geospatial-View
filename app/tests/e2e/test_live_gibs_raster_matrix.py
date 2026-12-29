@@ -45,8 +45,8 @@ GIBS_SCENARIOS = (
         True,
     ),
     (
-        "MODIS_Terra_Aerosol",
-        "Show NASA GIBS MODIS Terra aerosol over Rome, Italy.",
+        "MODIS_Aqua_Aerosol",
+        "Show NASA GIBS MODIS Aqua aerosol over Rome, Italy.",
         True,
     ),
     (
@@ -55,23 +55,23 @@ GIBS_SCENARIOS = (
         False,
     ),
     (
-        "MODIS_Terra_Land_Surface_Temp_Day",
-        "Show NASA GIBS MODIS Terra daytime land surface temperature over Rome, Italy.",
+        "MODIS_Aqua_Land_Surface_Temp_Day",
+        "Show NASA GIBS MODIS Aqua daytime land surface temperature over Rome, Italy.",
         True,
     ),
     (
-        "MODIS_Terra_Land_Surface_Temp_Night",
-        "Show NASA GIBS MODIS Terra nighttime land surface temperature over Rome, Italy.",
+        "MODIS_Aqua_Land_Surface_Temp_Night",
+        "Show NASA GIBS MODIS Aqua nighttime land surface temperature over Rome, Italy.",
         True,
     ),
     (
-        "MODIS_Terra_NDVI_8Day",
-        "Show NASA GIBS MODIS Terra 8-day NDVI vegetation over Rome, Italy.",
+        "VIIRS_NOAA20_NDVI_8Day",
+        "Show NASA GIBS VIIRS NOAA-20 8-day NDVI vegetation over Rome, Italy.",
         True,
     ),
     (
         "OMPS_Ozone_Total_Column",
-        "Show NASA GIBS OMPS total ozone column over Rome, Italy.",
+        "Show NASA GIBS OMPS total ozone column over Rome, Italy, on 2026-11-01.",
         True,
     ),
     (
@@ -80,13 +80,13 @@ GIBS_SCENARIOS = (
         False,
     ),
     (
-        "VIIRS_SNPP_CorrectedReflectance_TrueColor",
-        "Show NASA GIBS VIIRS corrected reflectance true color over Rome, Italy.",
+        "VIIRS_NOAA20_CorrectedReflectance_TrueColor",
+        "Show NASA GIBS VIIRS NOAA-20 corrected reflectance true color over Rome, Italy.",
         True,
     ),
     (
-        "VIIRS_SNPP_DayNightBand_ENCC",
-        "Show NASA GIBS VIIRS day-night band ENCC over Rome, Italy.",
+        "VIIRS_NOAA20_DayNightBand",
+        "Show NASA GIBS VIIRS NOAA-20 day-night band over Rome, Italy.",
         True,
     ),
 )
@@ -131,7 +131,9 @@ def test_live_gibs_raster_layer(
     capture.attach(page)
     page.get_by_label("Chat message").fill(prompt)
     page.get_by_role("button", name="Send message").click()
-    expect(page.get_by_text(prompt, exact=True)).to_be_visible(timeout=15_000)
+    expect(
+        page.get_by_label("Agent Chat").get_by_text(prompt, exact=True)
+    ).to_be_visible(timeout=15_000)
     expect(page.locator(".chat-message--assistant").last).to_be_visible(timeout=90_000)
     stop_button = page.get_by_role("button", name="Stop generating")
     if stop_button.count():

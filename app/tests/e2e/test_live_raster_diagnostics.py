@@ -69,18 +69,18 @@ TARGET_LABEL_HINTS: dict[str, tuple[str, ...]] = {
     "IMERG_Precipitation_Rate": ("imerg", "precipitation"),
     "MODIS_Combined_L3_IGBP_Land_Cover_Type_Annual": ("land cover",),
     "MODIS_Combined_Thermal_Anomalies_Fire": ("fire", "thermal anomaly"),
-    "MODIS_Terra_Aerosol": ("aerosol",),
+    "MODIS_Aqua_Aerosol": ("aerosol",),
     "MODIS_Terra_L3_Land_Water_Mask": ("land and water", "water mask"),
-    "MODIS_Terra_Land_Surface_Temp_Day": ("daytime", "surface temperature"),
-    "MODIS_Terra_Land_Surface_Temp_Night": ("nighttime", "surface temperature"),
-    "MODIS_Terra_NDVI_8Day": ("ndvi", "vegetation index"),
+    "MODIS_Aqua_Land_Surface_Temp_Day": ("daytime", "surface temperature"),
+    "MODIS_Aqua_Land_Surface_Temp_Night": ("nighttime", "surface temperature"),
+    "VIIRS_NOAA20_NDVI_8Day": ("ndvi", "vegetation index"),
     "OMPS_Ozone_Total_Column": ("ozone",),
     "SRTM_Color_Index": ("srtm", "color index"),
-    "VIIRS_SNPP_CorrectedReflectance_TrueColor": (
+    "VIIRS_NOAA20_CorrectedReflectance_TrueColor": (
         "true color",
         "corrected reflectance",
     ),
-    "VIIRS_SNPP_DayNightBand_ENCC": (
+    "VIIRS_NOAA20_DayNightBand": (
         "day-night",
         "day night",
         "nighttime lights",
@@ -846,7 +846,9 @@ def test_live_public_raster_request_diagnostics(
             expect(page.locator(".chat-message--assistant")).to_have_count(0)
             page.get_by_label("Chat message").fill(prompt)
             page.get_by_role("button", name="Send message").click()
-            expect(page.get_by_text(prompt, exact=True)).to_be_visible(timeout=15_000)
+            expect(
+                page.get_by_label("Agent Chat").get_by_text(prompt, exact=True)
+            ).to_be_visible(timeout=15_000)
             expect(page.locator(".chat-message--assistant").last).to_be_visible(
                 timeout=90_000
             )
