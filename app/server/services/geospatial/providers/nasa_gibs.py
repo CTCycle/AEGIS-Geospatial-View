@@ -44,8 +44,9 @@ CAPABILITIES_FAILURE_TTL_SECONDS = 30
 # A daily layer whose newest image is older than this has stopped publishing
 # current imagery; near-real-time products lag by about a day.
 STALE_DAILY_LAYER_DAYS = 3
-# GIBS publishes a rolling composite such as "NDVI_8Day" as a daily extent.
-_COMPOSITE_LAYER_ID = re.compile(r"_\d+Day(?:_|$)")
+# GIBS publishes a rolling composite such as "NDVI_8Day" as a daily extent; its
+# newest image may lag by the length of its period on top of the daily limit.
+_COMPOSITE_LAYER_ID = re.compile(r"_(\d+)Day(?:_|$)")
 PARTIAL_LATEST_DAY_NOTE = (
     "The newest published day is often only partly filled and can render mostly "
     "empty; an earlier day is more complete."
@@ -313,9 +314,11 @@ class NASAGIBSProvider(GeospatialProvider):
                 # current: say so instead of showing an old day as today's.
                 result_status = "valid_empty"
                 warnings.append(
-                    f"No current imagery is published; the latest available date "
-                    f"is {coverage['latest_available_date']}, "
-                    f"{coverage['days_behind']} days ago. {PARTIAL_LATEST_DAY_NOTE}"
+                    f"This layer stopped updating: its last image is from "
+                    f"{coverage['latest_available_date']}, "
+                    f"{coverage['days_behind']} days ago. Other layers may show "
+                    f"the same measurement from a current satellite. "
+                    f"{PARTIAL_LATEST_DAY_NOTE}"
                 )
         return ProviderResponse(
             capability_id=request.capability_id,
@@ -345,23 +348,22 @@ class NASAGIBSProvider(GeospatialProvider):
     ) -> dict[str, object] | None:
         """Coverage verdict for an undated request to a daily layer that stopped.
 
-        Only daily (``P1D``) layers qualify: 8-day, monthly and annual products
-        are legitimately older than a few days.
+        Only layers with a daily (``P1D``) extent qualify: monthly and annual
+        products are legitimately older than a few days. A rolling composite is
+        allowed its period as well.
         """
 
         extent = (layer.time_extent or "").split(",")[-1].strip()
-        if (
-            not extent.endswith("/P1D")
-            or not layer.default_time
-            or _COMPOSITE_LAYER_ID.search(layer.layer_id)
-        ):
+        if not extent.endswith("/P1D") or not layer.default_time:
             return None
         try:
             latest = date.fromisoformat(layer.default_time[:10])
         except ValueError:
             return None
         behind = (today - latest).days
-        if behind <= STALE_DAILY_LAYER_DAYS:
+        composite = _COMPOSITE_LAYER_ID.search(layer.layer_id)
+        period_days = int(composite.group(1)) if composite else 0
+        if behind <= period_days + STALE_DAILY_LAYER_DAYS:
             return None
         return {
             "time": today.isoformat(),

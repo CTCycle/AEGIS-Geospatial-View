@@ -871,8 +871,10 @@ def test_nasa_gibs_provider_says_a_date_cannot_apply_to_a_layer_without_dates() 
         ("VIIRS_True", "2026-07-16/2026-11-02/P1D", date(2026, 11, 4), None),
         # Multi-day products are legitimately older.
         ("VIIRS_True", "2026-01-01/2026-11-02/P8D", date(2026, 11, 27), None),
-        # A rolling composite is published daily but still lags by its period.
-        ("NDVI_8Day", "2026-07-16/2026-11-02/P1D", date(2026, 11, 16), None),
+        # A rolling composite is published daily and may lag by its period too.
+        ("NDVI_8Day", "2026-07-16/2026-11-02/P1D", date(2026, 11, 3), None),
+        ("NDVI_8Day", "2026-07-16/2026-11-02/P1D", date(2026, 11, 13), None),
+        ("NDVI_8Day", "2026-07-16/2026-11-02/P1D", date(2026, 11, 30), 28),
     ],
 )
 def test_nasa_gibs_undated_request_flags_a_daily_layer_that_stopped(
