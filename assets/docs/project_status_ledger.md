@@ -1,6 +1,32 @@
 # Project Status Ledger
 
-Last updated: 2026-12-28
+Last updated: 2026-12-29
+
+## 2026-12-29 · Retired NASA satellites (unreleased)
+
+Several NASA layers had no current imagery. The NASA API was healthy and unchanged: the catalog pointed at Suomi NPP (data ended 2026-11-02) and Terra (ended in early December 2026). The Suomi NPP night-lights product had already stopped on 2023-07-07.
+
+| Old layer | Now |
+|---|---|
+| `MODIS_Terra_Aerosol` | `MODIS_Aqua_Aerosol` |
+| `MODIS_Terra_Land_Surface_Temp_Day`, `_Night` | `MODIS_Aqua_Land_Surface_Temp_Day`, `_Night` |
+| `MODIS_Terra_NDVI_8Day` | `VIIRS_NOAA20_NDVI_8Day` (history from 2025-09-22 only) |
+| `VIIRS_SNPP_CorrectedReflectance_TrueColor` | `VIIRS_NOAA20_CorrectedReflectance_TrueColor` |
+| `VIIRS_SNPP_DayNightBand_ENCC` | `VIIRS_NOAA20_DayNightBand` |
+| `MODIS_Terra_CorrectedReflectance_TrueColor` | Kept as an archive, 2000-02-24 to 2026-12-02 |
+| `OMPS_Ozone_Total_Column` | Kept as an archive, 2012-01-26 to 2026-11-02; GIBS has no current global total-ozone layer |
+
+- The staleness check skipped 8-day composites, so old NDVI was shown as current. It now allows the composite period plus the usual margin.
+- The live validator fails when a GIBS layer with a `current_service` window is stale. The ozone archive still accepts undated requests, so that the answer names its last date.
+- Three validator false alarms are fixed: NOAA alerts with a `GeometryCollection`, a SoilGrids check of the wrong payload shape, and a 10 s deadline shorter than the app's own (the GIBS layer list sometimes takes about 10 s).
+
+**Verified live** (DeepSeek V4.1 Flash, database copy, headless Chrome, client build of 2026-12-28): all 12 GIBS layers in the matrix drew. Census tracts in Chicago and FEMA zones in New Orleans drew. Undated ozone requests name the last image date.
+
+**Still open.**
+
+- PVGIS is under maintenance until 4 January 2027; EEA noise still refuses requests.
+- ESA WorldCover answers bursts of tile requests with HTTP 429: 18 of 19 tiles drew over Rome.
+- The live end-to-end lanes skip on OpenCode, because it does not publish whether a model supports tools. This run used a temporary override.
 
 ## 2026-12-28 · Fewer model calls in the agent loop (unreleased)
 
@@ -147,18 +173,18 @@ Direct times are median / maximum over the calls that returned data, in millisec
 | `MODIS_Aqua_CorrectedReflectance_TrueColor` | pass | pass | pass | 319 / 323 | 2 | Passed |
 | `MODIS_Combined_L3_IGBP_Land_Cover_Type_Annual` | pass | pass | pass | 314 / 314 | 2 | Passed |
 | `MODIS_Combined_Thermal_Anomalies_Fire` | pass | pass | pass | 337 / 353 | 2 | Passed |
-| `MODIS_Terra_Aerosol` | pass | pass | pass | 313 / 313 | 2 | Passed |
-| `MODIS_Terra_CorrectedReflectance_TrueColor` | pass | pass | pass | 321 / 321 | 3 | Passed |
+| `MODIS_Terra_Aerosol` | pass | pass | pass | 313 / 313 | 2 | Replaced 2026-12-29 by `MODIS_Aqua_Aerosol`: the satellite stopped |
+| `MODIS_Terra_CorrectedReflectance_TrueColor` | pass | pass | pass | 321 / 321 | 3 | Passed as an archive; the last image is from 2026-12-02 |
 | `MODIS_Terra_L3_Land_Water_Mask` | pass | pass | pass | 366 / 366 | 2 | Passed |
-| `MODIS_Terra_Land_Surface_Temp_Day` | pass | pass | pass | 315 / 315 | 2 | Passed |
-| `MODIS_Terra_Land_Surface_Temp_Night` | pass | pass | pass | 300 / 300 | 2 | Passed |
-| `MODIS_Terra_NDVI_8Day` | pass | pass | pass | 370 / 412 | 2 | Passed |
+| `MODIS_Terra_Land_Surface_Temp_Day` | pass | pass | pass | 315 / 315 | 2 | Replaced 2026-12-29 by `MODIS_Aqua_Land_Surface_Temp_Day`: the satellite stopped |
+| `MODIS_Terra_Land_Surface_Temp_Night` | pass | pass | pass | 300 / 300 | 2 | Replaced 2026-12-29 by `MODIS_Aqua_Land_Surface_Temp_Night`: the satellite stopped |
+| `MODIS_Terra_NDVI_8Day` | pass | pass | pass | 370 / 412 | 2 | Replaced 2026-12-29 by `VIIRS_NOAA20_NDVI_8Day`: the satellite stopped |
 | `nasa_firms_active_fires` | pass | pass | pass | 3246 / 4368 | 1579 | Passed |
 | `natural_earth_admin_boundaries` | unavailable | reported or replaced | n/a | 0 / 0 | - | Not configured: no live query path |
 | `noaa_coops_water_levels` | pass | pass | n/a | 1527 / 1527 | <1 | Passed |
 | `noaa_radar` | pass | pass | pass | 1 / 1 | <1 | Passed |
 | `noaa_weather_alerts` | pass | pass | pass | 1775 / 3177 | 540 | Passed |
-| `OMPS_Ozone_Total_Column` | pass | pass | pass | 299 / 299 | 2 | Passed |
+| `OMPS_Ozone_Total_Column` | pass | pass | pass | 299 / 299 | 2 | Passed as an archive; the last image is from 2026-11-02 |
 | `openaddresses_points` | unavailable | reported or replaced | n/a | 0 / 0 | - | Not configured: no live query path |
 | `openaq_air_quality` | pass | pass | pass | 3213 / 3793 | 7 | Passed |
 | `openchargemap_ev_charging` | pass | pass | pass | 318 / 389 | 147 | Passed |
@@ -188,8 +214,8 @@ Direct times are median / maximum over the calls that returned data, in millisec
 | `tourism_webcams` | pass | pass | pass | 56 / 56 | 44 | Passed with stand-in data |
 | `usgs_earthquakes` | pass | pass | pass | 282 / 313 | 19 | Passed |
 | `usgs_water_gauges` | pass | pass | pass | 1415 / 1415 | 7 | Passed |
-| `VIIRS_SNPP_CorrectedReflectance_TrueColor` | pass | pass | pass | 348 / 348 | 2 | Passed |
-| `VIIRS_SNPP_DayNightBand_ENCC` | pass | pass | pass | 2997 / 2997 | 2 | Passed |
+| `VIIRS_SNPP_CorrectedReflectance_TrueColor` | pass | pass | pass | 348 / 348 | 2 | Replaced 2026-12-29 by `VIIRS_NOAA20_CorrectedReflectance_TrueColor`: the satellite stopped |
+| `VIIRS_SNPP_DayNightBand_ENCC` | pass | pass | pass | 2997 / 2997 | 2 | Replaced 2026-12-29 by `VIIRS_NOAA20_DayNightBand`: the satellite stopped |
 | `wikidata_place_facts` | pass | pass | n/a | 650 / 790 | <1 | Passed |
 | `windy_webcams` | pass | pass | pass | 179 / 207 | 101 | Passed |
 
