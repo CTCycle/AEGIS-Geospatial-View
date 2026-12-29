@@ -3,7 +3,7 @@
   "name": "True Color Satellite (MODIS Terra, Daily)",
   "provider": "gibs",
   "type": "wms",
-  "description": "NASA GIBS true-color corrected reflectance from MODIS on the Terra satellite, daily since 2000-02-24.",
+  "description": "NASA GIBS true-color corrected reflectance from MODIS on the Terra satellite: a daily archive from 2000-02-24 to 2026-12-02.",
   "capabilities": [
     "imagery",
     "true-color"
@@ -37,7 +37,7 @@
     "temporal_behavior": "dynamic",
     "constraints": "verify provider availability and attribution requirements",
     "content_hash": "9584b52b4a85ff57970755d7c50e00c665ecd21c709d7bba9214709f3ed8b49a",
-    "human_summary": "Daily MODIS Terra true-color imagery with a long archive back to 2000-02-24.",
+    "human_summary": "Daily MODIS Terra true-color imagery from 2000-02-24 to 2026-12-02, when Terra stopped.",
     "primary_use_cases": [
       "historical true color imagery",
       "MODIS-specific visual comparison",
@@ -75,10 +75,10 @@
     "auth_mode": "none",
     "rate_limit_notes": "verify provider availability and attribution requirements",
     "retrieval_mode": "direct",
-    "last_validated": "2026-11-27"
+    "last_validated": "2026-12-29"
   },
   "version": 1,
-  "last_modified": "2026-11-27T00:00:00+01:00",
+  "last_modified": "2026-12-29T00:00:00+01:00",
   "capabilityKind": "raster-overlay",
   "renderingMode": "wms",
   "sourceOfficialDocs": [
@@ -116,9 +116,9 @@
   },
   "reliability": {
     "status": "functional",
-    "lastAudited": "2026-11-27",
+    "lastAudited": "2026-12-29",
     "knownLimitations": [
-      "Daily imagery starts 2000-02-24; some days have gaps in the GIBS archive."
+      "Daily imagery from 2000-02-24 to 2026-12-02 only, because Terra stopped; archive gaps are reported as no imagery for that date."
     ]
   },
   "cachePolicy": {
@@ -144,11 +144,9 @@
       "viewport"
     ],
     "temporal_modes": [
-      "current",
       "historical"
     ],
     "temporal_windows": [
-      "current_service",
       "dated_daily_archive"
     ],
     "supported_aggregations": [],
@@ -159,11 +157,11 @@
     "render_support": "raster",
     "coverage": "global",
     "limitations": [
-      "Daily imagery from 2000-02-24; archive gaps are reported as no imagery for that date."
+      "Daily imagery from 2000-02-24 to 2026-12-02 only, because Terra stopped; archive gaps are reported as no imagery for that date."
     ],
     "fallback_ids": [
       "MODIS_Aqua_CorrectedReflectance_TrueColor",
-      "VIIRS_SNPP_CorrectedReflectance_TrueColor"
+      "VIIRS_NOAA20_CorrectedReflectance_TrueColor"
     ]
   }
 }

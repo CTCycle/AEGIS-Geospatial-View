@@ -1,16 +1,16 @@
 {
-  "id": "MODIS_Terra_NDVI_8Day",
-  "name": "Vegetation Index NDVI (MODIS, 8-day)",
+  "id": "VIIRS_NOAA20_NDVI_8Day",
+  "name": "Vegetation Index NDVI (VIIRS NOAA-20, 8-day)",
   "provider": "gibs",
   "type": "wms",
-  "description": "NASA GIBS NDVI vegetation index overlay aggregated on an 8-day cadence.",
+  "description": "NASA GIBS rolling 8-day NDVI vegetation index from VIIRS on the NOAA-20 satellite, since 2025-09-22.",
   "capabilities": [
     "imagery",
     "vegetation"
   ],
   "coverage": "global",
   "metadata": {
-    "label": "Vegetation Index NDVI (MODIS, 8-day)",
+    "label": "Vegetation Index NDVI (VIIRS NOAA-20, 8-day)",
     "default_opacity": 0.68,
     "requires_key": false,
     "attribution": "© NASA GIBS",
@@ -18,7 +18,7 @@
       "imagery",
       "vegetation",
       "gibs",
-      "vegetation index ndvi (modis, 8-day)"
+      "vegetation index ndvi (viirs noaa-20, 8-day)"
     ],
     "action_tags": [
       "imagery",
@@ -45,15 +45,19 @@
       "show NDVI over Tuscany",
       "where is vegetation stress visible"
     ],
+    "semantic_aliases": [
+      "MODIS Terra 8-day NDVI vegetation index"
+    ],
     "disambiguation_notes": [
-      "Use for vegetation condition questions, not direct air quality or temperature analysis."
+      "Use for vegetation condition questions, not direct air quality or temperature analysis.",
+      "MODIS Terra NDVI stopped on 2026-12-01; this VIIRS layer shows the same index."
     ],
     "location_dependency": "Location-dependent with periodic refresh.",
     "integration_requirements": [
       "No API key required"
     ],
-    "layer_id": "MODIS_Terra_NDVI_8Day",
-    "layers": "MODIS_Terra_NDVI_8Day",
+    "layer_id": "VIIRS_NOAA20_NDVI_8Day",
+    "layers": "VIIRS_NOAA20_NDVI_8Day",
     "url": "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi",
     "wms_version": "1.1.1",
     "wms_exceptions": "application/vnd.ogc.se_inimage",
@@ -67,7 +71,7 @@
     "auth_mode": "none",
     "rate_limit_notes": "verify provider availability and attribution requirements",
     "retrieval_mode": "direct",
-    "last_validated": "2026-04-27",
+    "last_validated": "2026-12-29",
     "legend": {
       "kind": "continuous",
       "title": "NDVI",
@@ -218,7 +222,7 @@
     }
   },
   "version": 1,
-  "last_modified": "2026-04-06T17:08:00.882573+02:00",
+  "last_modified": "2026-12-29T00:00:00+01:00",
   "capabilityKind": "raster-overlay",
   "renderingMode": "wms",
   "sourceOfficialDocs": [
@@ -245,7 +249,7 @@
       "imagery",
       "vegetation",
       "gibs",
-      "vegetation index ndvi (modis, 8-day)"
+      "vegetation index ndvi (viirs noaa-20, 8-day)"
     ],
     "requiredUserAction": [],
     "avoidWhen": [
@@ -255,8 +259,10 @@
   },
   "reliability": {
     "status": "functional",
-    "lastAudited": "2026-05-11",
-    "knownLimitations": []
+    "lastAudited": "2026-12-29",
+    "knownLimitations": [
+      "Imagery starts 2025-09-22; earlier dates are reported as no imagery."
+    ]
   },
   "cachePolicy": {
     "mode": "none",
@@ -295,7 +301,9 @@
     "output_geometry_type": "Raster",
     "render_support": "raster",
     "coverage": "global",
-    "limitations": [],
+    "limitations": [
+      "Imagery starts 2025-09-22; earlier dates are reported as no imagery."
+    ],
     "fallback_ids": []
   }
 }

@@ -408,7 +408,7 @@ def test_raster_overlay_legends_follow_the_shared_schema() -> None:
     }
     assert {
         "SRTM_Color_Index",
-        "MODIS_Terra_NDVI_8Day",
+        "VIIRS_NOAA20_NDVI_8Day",
         "esa_worldcover",
         "jrc_surface_water_occurrence",
         "jrc_surface_water_change",

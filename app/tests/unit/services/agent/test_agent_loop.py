@@ -1589,7 +1589,7 @@ def test_a_date_without_imagery_names_the_layer_and_the_source_it_replaced() -> 
         status="valid_empty",
         summary="No imagery for 2024-07-15.",
         metadata=ToolExecutionMetadata(
-            capability_id="VIIRS_SNPP_CorrectedReflectance_TrueColor",
+            capability_id="VIIRS_NOAA20_CorrectedReflectance_TrueColor",
             capability_label="True Color Satellite (VIIRS, Daily)",
             duration_ms=1,
             coverage={

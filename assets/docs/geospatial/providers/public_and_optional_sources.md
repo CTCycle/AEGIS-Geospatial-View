@@ -49,6 +49,8 @@ Use for satellite imagery and thematic earth-observation layers.
 - Prefer WMTS render descriptors for tiled MapLibre rendering; use WMS only as fallback.
 - Preserve layer time dimensions and default time values in render descriptors.
 - Some products are raster-only and not machine-queryable vectors.
+- Suomi NPP data stopped on 2026-11-02 and MODIS Terra data in early December 2026. The catalog uses Aqua and NOAA-20 layers for current imagery. `MODIS_Terra_CorrectedReflectance_TrueColor` and `OMPS_Ozone_Total_Column` remain as dated archives; GIBS has no current global total-ozone layer.
+- An undated request to a daily layer that is more than 3 days behind is reported as stopped (an N-day composite: N + 3 days). The live validator fails when a catalog layer offered as `current` has stopped.
 - The stable AEGIS `MODIS_Combined_Thermal_Anomalies_Fire` capability maps to the current GIBS provider layer `MODIS_Combined_Thermal_Anomalies_All`; keep the AEGIS id stable for routing and persisted state.
 
 ### GTFS Realtime

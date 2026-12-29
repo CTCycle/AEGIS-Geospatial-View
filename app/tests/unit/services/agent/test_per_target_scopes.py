@@ -747,7 +747,7 @@ def test_imagery_served_by_an_equivalent_for_a_missing_date_is_disclosed() -> No
             summary="ok",
             data={
                 "substitution": {
-                    "rejected_id": "VIIRS_SNPP_CorrectedReflectance_TrueColor",
+                    "rejected_id": "VIIRS_NOAA20_CorrectedReflectance_TrueColor",
                     "rejected_name": "True Color Satellite (VIIRS, Daily)",
                     "coverage": "dates up to 2026-11-02",
                     "alternative_id": "MODIS_Terra_CorrectedReflectance_TrueColor",

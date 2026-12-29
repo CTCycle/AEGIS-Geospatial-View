@@ -519,7 +519,7 @@
       "auth_required": false
     },
     {
-      "capability_id": "MODIS_Terra_Aerosol",
+      "capability_id": "MODIS_Aqua_Aerosol",
       "enabled_by_default": true,
       "credential_provider": null,
       "supports_map": true,
@@ -534,7 +534,7 @@
         "imagery",
         "aerosol",
         "gibs",
-        "aerosol optical depth (modis, daily)"
+        "aerosol optical depth (modis aqua, daily)"
       ],
       "manual_toggle": true,
       "auth_required": false
@@ -561,7 +561,7 @@
       "auth_required": false
     },
     {
-      "capability_id": "MODIS_Terra_Land_Surface_Temp_Day",
+      "capability_id": "MODIS_Aqua_Land_Surface_Temp_Day",
       "enabled_by_default": true,
       "credential_provider": null,
       "supports_map": true,
@@ -576,13 +576,13 @@
         "imagery",
         "temperature",
         "gibs",
-        "surface temperature day (modis, daily)"
+        "surface temperature day (modis aqua, daily)"
       ],
       "manual_toggle": true,
       "auth_required": false
     },
     {
-      "capability_id": "MODIS_Terra_Land_Surface_Temp_Night",
+      "capability_id": "MODIS_Aqua_Land_Surface_Temp_Night",
       "enabled_by_default": true,
       "credential_provider": null,
       "supports_map": true,
@@ -597,13 +597,13 @@
         "imagery",
         "temperature",
         "gibs",
-        "surface temperature night (modis, daily)"
+        "surface temperature night (modis aqua, daily)"
       ],
       "manual_toggle": true,
       "auth_required": false
     },
     {
-      "capability_id": "MODIS_Terra_NDVI_8Day",
+      "capability_id": "VIIRS_NOAA20_NDVI_8Day",
       "enabled_by_default": true,
       "credential_provider": null,
       "supports_map": true,
@@ -618,7 +618,7 @@
         "imagery",
         "vegetation",
         "gibs",
-        "vegetation index ndvi (modis, 8-day)"
+        "vegetation index ndvi (viirs noaa-20, 8-day)"
       ],
       "manual_toggle": true,
       "auth_required": false
@@ -666,7 +666,7 @@
       "auth_required": false
     },
     {
-      "capability_id": "VIIRS_SNPP_CorrectedReflectance_TrueColor",
+      "capability_id": "VIIRS_NOAA20_CorrectedReflectance_TrueColor",
       "enabled_by_default": true,
       "credential_provider": null,
       "supports_map": true,
@@ -681,7 +681,7 @@
         "imagery",
         "true-color",
         "gibs",
-        "true color satellite (viirs, daily)"
+        "true color satellite (viirs noaa-20, daily)"
       ],
       "manual_toggle": true,
       "auth_required": false
@@ -731,7 +731,7 @@
       "auth_required": false
     },
     {
-      "capability_id": "VIIRS_SNPP_DayNightBand_ENCC",
+      "capability_id": "VIIRS_NOAA20_DayNightBand",
       "enabled_by_default": true,
       "credential_provider": null,
       "supports_map": true,
@@ -746,7 +746,7 @@
         "imagery",
         "night-lights",
         "gibs",
-        "nighttime lights (viirs, daily)"
+        "nighttime lights (viirs noaa-20, daily)"
       ],
       "manual_toggle": true,
       "auth_required": false

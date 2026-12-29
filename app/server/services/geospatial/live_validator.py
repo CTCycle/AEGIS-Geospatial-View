@@ -62,7 +62,7 @@ PROVIDER_SMOKE_CHECKS = (
         provider_id="gibs",
         request=ProviderRequest(
             capability_id="gibs_layer_discovery",
-            params={"layer_id": "MODIS_Terra_NDVI_8Day"},
+            params={"layer_id": "VIIRS_NOAA20_NDVI_8Day"},
         ),
         response_contract="metadata",
         required_payload_keys=("layer", "render"),

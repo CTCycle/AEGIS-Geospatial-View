@@ -266,6 +266,13 @@ def test_reading_provider_records_as_text_is_not_filtered_by_the_inspect_label()
 
 
 ###############################################################################
+def test_an_undated_request_finds_the_ozone_archive_that_explains_its_end() -> None:
+    assert "OMPS_Ozone_Total_Column" in _shortlist(
+        ["total ozone column"], temporal_mode="current", requires_render=True
+    )
+
+
+###############################################################################
 @pytest.mark.parametrize("query", ["air quality measurements", "air quality"])
 def test_air_quality_is_discoverable_around_a_place_whatever_the_wording(
     query: str,
@@ -324,7 +331,7 @@ def test_shortlist_descriptors_carry_a_bounded_reason() -> None:
     [
         (
             "Show NASA GIBS MODIS true color imagery over Sicily",
-            ["VIIRS_SNPP_CorrectedReflectance_TrueColor"],
+            ["VIIRS_NOAA20_CorrectedReflectance_TrueColor"],
             ["modis"],
         ),
         (
@@ -342,7 +349,7 @@ def test_shortlist_descriptors_carry_a_bounded_reason() -> None:
         # Words that are not a source for the same purpose never count.
         (
             "Show recent true color satellite imagery",
-            ["VIIRS_SNPP_CorrectedReflectance_TrueColor"],
+            ["VIIRS_NOAA20_CorrectedReflectance_TrueColor"],
             [],
         ),
         ("Get the nearby cafes in Rome", ["overpass_poi_amenities"], []),

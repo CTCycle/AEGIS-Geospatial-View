@@ -3431,7 +3431,7 @@ def test_a_raster_layer_never_satisfies_a_requested_aggregate() -> None:
             evidence_refs=["e1"],
             metadata=ToolExecutionMetadata(
                 duration_ms=0,
-                capability_id="MODIS_Terra_Land_Surface_Temp_Day",
+                capability_id="MODIS_Aqua_Land_Surface_Temp_Day",
                 result_type="raster",
             ),
         )
