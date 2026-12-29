@@ -225,6 +225,35 @@ def test_live_validator_covers_the_factory_matrix_with_injected_registry() -> No
 
 
 ###############################################################################
+def test_live_validator_reports_a_current_layer_that_stopped_updating() -> None:
+
+    ###############################################################################
+    class _StoppedLayerRegistry(_LiveValidationRegistry):
+        # -------------------------------------------------------------------------
+        async def fetch(
+            self, provider_id: str, request: ProviderRequest
+        ) -> ProviderResponse:
+            response = await super().fetch(provider_id, request)
+            # The ozone archive is not offered as current, so it must not count.
+            if request.capability_id in {
+                "MODIS_Aqua_Aerosol",
+                "OMPS_Ozone_Total_Column",
+            }:
+                return replace(
+                    response,
+                    result_status="valid_empty",
+                    coverage={"latest_available_date": "2026-12-02"},
+                )
+            return response
+
+    check = next(item for item in PROVIDER_SMOKE_CHECKS if item.provider_id == "gibs")
+    result = run_async_in_thread(_run_check(_StoppedLayerRegistry(), check))
+
+    assert result.status == "failed"
+    assert (result.message or "").endswith("MODIS_Aqua_Aerosol (last image 2026-12-02)")
+
+
+###############################################################################
 def test_live_validator_matrix_has_one_case_per_factory_entry() -> None:
     provider_ids = [check.provider_id for check in PROVIDER_SMOKE_CHECKS]
 

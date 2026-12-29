@@ -21,9 +21,11 @@ from server.domain.geospatial.providers import (
 )
 from server.domain.geospatial.registry import (
     LiveCheck,
+    GeospatialManifestSnapshot,
     LiveValidationCheckResult,
     LiveValidationReport,
 )
+from server.services.geospatial.manifest_loader import GeospatialManifestLoader
 from server.services.geospatial.provider_registry import (
     ProviderRegistry,
     ProviderRegistryError,
@@ -512,6 +514,16 @@ async def _run_check(
                 ),
                 feature_count=count,
             )
+        if check.provider_id == "gibs":
+            stopped = await _stopped_current_layers(registry)
+            if stopped:
+                return _failed_result(
+                    check,
+                    capability_id,
+                    "Catalog layers offered as current have stopped updating: "
+                    + "; ".join(stopped),
+                    feature_count=count,
+                )
         return LiveValidationCheckResult(
             provider_id=check.provider_id,
             capability_id=capability_id,
@@ -533,6 +545,37 @@ async def _run_check(
             capability_id,
             f"Unexpected provider failure: {_sanitize_message(str(exc))}",
         )
+
+
+###############################################################################
+async def _stopped_current_layers(registry: ProviderRegistry) -> list[str]:
+    """GIBS catalog layers offered as current whose newest image is out of date.
+
+    An archive may accept undated requests, to answer with its last date, so
+    the declared ``current_service`` window is what offers a layer as current.
+    """
+
+    catalog = GeospatialManifestSnapshot.from_payload(
+        GeospatialManifestLoader().load_all()
+    )
+    stopped: list[str] = []
+    for item in catalog.overlays:
+        if (
+            item["provider"] != "gibs"
+            or "current_service" not in item["executionContract"]["temporal_windows"]
+        ):
+            continue
+        response = await registry.fetch(
+            "gibs",
+            ProviderRequest(
+                capability_id=item["id"],
+                params={"layer_id": item["metadata"]["layer_id"]},
+            ),
+        )
+        if response.result_status == "valid_empty":
+            latest = (response.coverage or {}).get("latest_available_date")
+            stopped.append(f"{item['id']} (last image {latest})")
+    return stopped
 
 
 ###############################################################################
