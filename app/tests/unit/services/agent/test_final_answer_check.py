@@ -714,3 +714,79 @@ def test_a_number_ending_one_line_does_not_count_the_next_lines_noun() -> None:
 
     assert not check_final_answer("- Italy: 14\n\nThe map layer is drawn.", **kwargs)
     assert check_final_answer("The map has 14 map layers.", **kwargs)
+
+
+###############################################################################
+def test_a_year_or_a_layers_source_count_is_not_a_map_count() -> None:
+    kwargs = {"target_names": [], "feature_count": 10, "truncations": [(10, 117)]}
+
+    assert not check_final_answer(
+        "The map shows hotspots for 22–28 Dec 2026, from EMSC observations: "
+        "10 of 117 cells.",
+        **kwargs,
+    )
+    assert not check_final_answer(
+        "The map shows a heatmap based on 414 EMSC-recorded earthquakes. "
+        "It has the top 10 of 117 cells.",
+        cell_counts=[414],
+        **kwargs,
+    )
+    assert check_final_answer(
+        "The map shows 1,414 earthquakes. These are the top 10 of 117.",
+        cell_counts=[414],
+        **kwargs,
+    )
+
+
+###############################################################################
+def test_records_drawn_as_one_layer_are_not_that_many_layers() -> None:
+    # Live 2026-12-30: "The map shows all 40 as one layer" was read as 40 layers.
+    kwargs = {"target_names": [], "layer_count": 1, "feature_count": 40}
+
+    assert not check_final_answer("The map shows all 40 as one layer.", **kwargs)
+    assert check_final_answer("The map shows all 40 as two layers.", **kwargs)
+
+
+###############################################################################
+def test_a_signed_longitude_keeps_its_hemisphere() -> None:
+    kwargs = {"target_names": [], "latitudes": [37.5], "longitudes": [-3.5, 26.5]}
+
+    for text in (
+        "Spain (\u22124 to \u22123°E)",
+        "Spain (-4–-3°E)",
+        "Spain (-3.5°W)",
+        "Crete (26-27°E)",
+    ):
+        assert not check_final_answer(text, **kwargs)
+    for text in ("Spain (4 to 3°E)", "Spain (3.5°E)", "Crete (-26.5°E)"):
+        assert check_final_answer(text, **kwargs)
+
+
+###############################################################################
+def test_a_bound_the_user_stated_is_repeated_but_not_measured() -> None:
+    kwargs = {
+        "target_names": [],
+        "evidence_numbers": [12.0, 14.0],
+        "stated_numbers": [30.0],
+    }
+
+    assert not check_final_answer("No areas above 30 °C were found.", **kwargs)
+    assert check_final_answer("It is 30 °C in Seville.", **kwargs)
+    assert check_final_answer("No areas above 35 °C were found.", **kwargs)
+
+
+###############################################################################
+def test_a_missing_truncation_note_is_an_omission_not_a_false_claim() -> None:
+    omitted = check_final_answer(
+        "The map shows the wettest points.", target_names=[], truncations=[(10, 354)]
+    )
+
+    assert only_omissions(omitted)
+    assert not only_omissions(
+        check_final_answer(
+            "The map shows 354 points.",
+            target_names=[],
+            feature_count=10,
+            truncations=[(10, 354)],
+        )
+    )

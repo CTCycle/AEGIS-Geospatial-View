@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from server.common.identifiers import location_ref_matches, mentions_coordinates
 from server.common.typing import json_array, json_object
-from server.contracts.geospatial import MapSession
+from server.contracts.geospatial import MapSession, OverlayInstance
 from server.domain.agent.capability_route import AgentRunState
 from server.domain.agent.map_plan import (
     PLACE_MARKERS_INSTANCE_ID,
@@ -69,6 +70,8 @@ _INCOMPLETENESS_WORDING = re.compile(
 # DeepSeek tool-call markup; models emit single or doubled full-width or ASCII bars.
 _DSML_MARKUP = re.compile(r"<\s*/?\s*[｜|]{1,2}\s*dsml\s*[｜|]{1,2}", re.IGNORECASE)
 
+_STATED_NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?")
+
 _LIMIT_LABELS = {
     "iteration_budget_exhausted": "iteration limit",
     "model_budget_exhausted": "model-call limit",
@@ -99,6 +102,33 @@ def sanitize_finalization_candidate(content: str | None) -> tuple[str, bool]:
     if _DSML_MARKUP.search(candidate):
         return "", True
     return candidate, False
+
+
+###############################################################################
+def _cell_counts(state: AgentRunState, layers: Sequence[OverlayInstance]) -> list[int]:
+    """Records behind the drawn grid cells: per cell, their sum, and per source."""
+
+    counts: list[int] = []
+    for layer in layers:
+        data = json_object(layer.descriptor.get("data"))
+        cells = [
+            json_object(json_object(item).get("properties"))
+            for item in json_array(data.get("features"))
+        ]
+        values = [
+            value
+            for cell in cells
+            if cell.get("cell_bbox") and isinstance(value := cell.get("count"), int)
+        ]
+        counts.extend([*values, sum(values)])
+    if any(counts):
+        # The top 10 of 117 cells still come from every record of the source.
+        counts.extend(
+            value
+            for result in state.tool_results
+            if isinstance(value := json_object(result.data).get("feature_count"), int)
+        )
+    return counts
 
 
 ###############################################################################
@@ -197,6 +227,10 @@ def answer_violations(state: AgentRunState, candidate: str) -> list[str]:
             *record_longitudes,
         ],
         prior_numbers=prior_evidence_numbers(state),
+        stated_numbers=[
+            float(item) for item in _STATED_NUMBER.findall(state.user_message)
+        ],
+        cell_counts=_cell_counts(state, visible),
         render_settled=state.render_verified,
         imagery_unloaded=summary.map_state == "failed"
         and only_imagery_requested(state),

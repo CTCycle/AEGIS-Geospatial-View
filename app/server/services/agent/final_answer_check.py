@@ -22,8 +22,8 @@ _COUNT_CLAIM = re.compile(
     # A digit inside a name ("PM2.5 layer", "END-2022 layer") is not a count.
     # A count and its noun share a line; "PM10: 14" above "The map layer" do not.
     r"(?<![\w.-])(?P<n>\d+|" + "|".join(_NUMBER_WORDS) + r"|both)[^\S\n]+"
-    # "one point per city" counts points, not cities.
-    r"(?:(?!per\b|each\b|every\b)[a-z-]+[^\S\n]+){0,2}?"
+    # "one point per city" counts points, not cities; "40 as one layer" is 1 layer.
+    r"(?:(?!(?:per|each|every|as|in|on)\b)[a-z-]+[^\S\n]+){0,2}?"
     r"(?P<noun>layers?|markers?|overlays?|pins?|places?|locations?|cities|city)\b",
     re.IGNORECASE,
 )
@@ -31,7 +31,7 @@ _LAYER_NOUNS = {"layer", "layers", "overlay", "overlays"}
 # A count of mapped records ("all 205 events", "25 features") claimed in a
 # sentence that says it is on the map. The number may not exceed what rendered.
 _MAP_ITEM_CLAIM = re.compile(
-    r"(?<!\bof )(?<!\bof the )(?<!\bout of )\b(?P<n>\d[\d,]*)\s+"
+    r"(?<!\bof )(?<!\bof the )(?<!\bout of )\b(?P<n>\d{1,3}(?:,\d{3})+|\d+)\s+"
     r"(?:[a-z-]+\s+){0,2}?(?:events?|features?|records?|results?|points?|items?|"
     r"earthquakes?|quakes?|incidents?|sites?|stations?|observations?)\b",
     re.IGNORECASE,
@@ -71,6 +71,12 @@ _UNIT_NUMBER = re.compile(
     r"|\b(?:magnitude\s+|(?-i:M)\s?)(?P<m>\d+(?:\.\d+)?)\b",
     re.IGNORECASE,
 )
+# A bound restated from the request ("above 30 °C"), not a measured value.
+_BOUND_BEFORE = re.compile(
+    r"(?:\b(?:above|over|exceeding|below|under|at (?:least|most)|(?:more|greater|less|"
+    r"higher|lower|hotter|warmer|colder|cooler) than)|[<>≤≥]=?)\s*$",
+    re.IGNORECASE,
+)
 # A layer reported removed or hidden; only a committed map edit supports it.
 _LAYER_EDIT_CLAIM = re.compile(
     r"\b(?:remov(?:ed|ing)|delet(?:ed|ing)|cleared|hidden|hid|taken off|turned off|switched off)\b",
@@ -92,13 +98,15 @@ _LAYER_WORD = re.compile(r"\b(?:layers?|overlays?)\b", re.IGNORECASE)
 # A coordinate cited with a hemisphere ("45.76° N", "4.83 E") or an axis label
 # ("latitude 41.89", "lon: -3.7"); either names the axis the value must match.
 _HEMISPHERE_COORDINATE = re.compile(
-    r"(?<![\w.])(?:(?P<deg>\d+(?:\.\d+)?)\s?°|(?P<dec>\d+\.\d+))\s?(?P<h>[NSEW])(?![A-Za-z])"
+    # A minus after a digit or degree sign is a range dash ("37-46°E").
+    r"(?P<sign>(?<![\w.°])-)?(?<![\w.])"
+    r"(?:(?P<deg>\d+(?:\.\d+)?)\s?°|(?P<dec>\d+\.\d+))\s?(?P<h>[NSEW])(?![A-Za-z])"
 )
 # The first value of a range whose hemisphere follows the second
 # ("37.25–46.94°E" cites both values as longitudes).
 _HEMISPHERE_RANGE_START = re.compile(
-    r"(?<![\w.])(?P<n>\d+(?:\.\d+)?)\s?°?\s?(?:–|—|-|to)\s?"
-    r"(?=\d+(?:\.\d+)?\s?°?\s?(?P<h>[NSEW])(?![A-Za-z]))"
+    r"(?P<sign>(?<![\w.°])-)?(?<![\w.])(?P<n>\d+(?:\.\d+)?)\s?°?\s?(?:–|—|-|to)\s?"
+    r"(?=-?\d+(?:\.\d+)?\s?°?\s?(?P<h>[NSEW])(?![A-Za-z]))"
 )
 _LABELLED_COORDINATE = re.compile(
     r"\b(?P<axis>lat(?:itude)?|lon(?:gitude)?|lng)\b\s*(?:of|is|=|:)?\s*"
@@ -217,15 +225,15 @@ def _coordinate_violation(
     """
 
     cited: list[tuple[str, float, str]] = []
-    for match in _HEMISPHERE_COORDINATE.finditer(text):
-        raw = match.group("deg") or match.group("dec")
-        hemisphere = match.group("h").upper()
-        sign = -1.0 if hemisphere in {"S", "W"} else 1.0
-        cited.append((raw, sign * float(raw), "lat" if hemisphere in "NS" else "lon"))
-    for match in _HEMISPHERE_RANGE_START.finditer(text):
-        raw = match.group("n")
-        hemisphere = match.group("h").upper()
-        sign = -1.0 if hemisphere in {"S", "W"} else 1.0
+    for match in (
+        *_HEMISPHERE_COORDINATE.finditer(text),
+        *_HEMISPHERE_RANGE_START.finditer(text),
+    ):
+        named = match.groupdict()
+        raw = named.get("n") or named.get("deg") or named["dec"]
+        hemisphere = named["h"]
+        # "-3°E" and the redundant "-3°W" both lie west.
+        sign = -1.0 if hemisphere in "SW" or named["sign"] else 1.0
         cited.append((raw, sign * float(raw), "lat" if hemisphere in "NS" else "lon"))
     for match in _LABELLED_COORDINATE.finditer(text):
         raw = match.group("n")
@@ -285,6 +293,8 @@ def check_final_answer(
     latitudes: Sequence[float] = (),
     longitudes: Sequence[float] = (),
     prior_numbers: Sequence[float] = (),
+    stated_numbers: Sequence[float] = (),
+    cell_counts: Sequence[int] = (),
     render_settled: bool = False,
     imagery_unloaded: bool = False,
 ) -> list[str]:
@@ -311,6 +321,10 @@ def check_final_answer(
     bare degree sign may cite and a hemisphere or axis label must match;
     and ``prior_numbers`` are values earlier turns verified, which an answer may
     repeat but not derive from (their long series would support any difference);
+    ``stated_numbers`` are values the user's message states, which an answer may
+    repeat as the requested bound ("above 30 °C") but not as a measurement;
+    ``cell_counts`` are the records behind drawn grid cells, per cell and per
+    source: a heatmap of 112 cells does show 458 events;
     and ``imagery_unloaded`` is set when the only sources were imagery whose map
     failed, so no data of theirs was ever received.
     """
@@ -353,7 +367,11 @@ def check_final_answer(
                 continue
             claimed = int(match.group("n").replace(",", ""))
             cut_total = any(claimed == total > shown for shown, total in truncations)
-            if cut_total or (feature_count is not None and claimed > feature_count):
+            if cut_total or (
+                feature_count is not None
+                and claimed > feature_count
+                and not (feature_count and claimed in cell_counts)
+            ):
                 violations.append(
                     f"claims {match.group(0)!r} on the map but the map shows "
                     f"{feature_count if feature_count is not None else 'fewer'}"
@@ -409,7 +427,7 @@ def check_final_answer(
     for shown, total in truncations:
         if str(total) not in text and not _TRUNCATION_DISCLOSURE.search(text):
             violations.append(
-                f"does not disclose that the map layer shows {shown} of {total} records"
+                f"{_OMISSION_PREFIX}the map layer shows {shown} of {total} records"
             )
 
     if layer_edits == 0:
@@ -438,6 +456,10 @@ def check_final_answer(
             if (
                 unit == "°" and _cites_any([raw], [*latitudes, *longitudes])
             ) or _cites_any([raw], prior_numbers):
+                continue
+            if _BOUND_BEFORE.search(text[: match.start()]) and _cites_any(
+                [raw], stated_numbers
+            ):
                 continue
             if not value_is_supported(raw, unit, evidence_numbers):
                 violations.append(

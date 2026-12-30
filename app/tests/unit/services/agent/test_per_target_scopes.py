@@ -478,6 +478,51 @@ def test_a_layer_total_may_be_cited_when_only_part_of_it_is_in_view() -> None:
 
 
 ###############################################################################
+def test_a_heatmap_shows_the_records_its_cells_count() -> None:
+    # Live 2026-12-30: a heatmap of 112 cells covered 458 earthquakes, and the
+    # answer naming either the total or the busiest cell's count was replaced.
+    cells = _markers("", "")
+    for feature, count in zip(cells.descriptor["data"]["features"], (188, 55)):
+        feature["properties"] = {"cell_bbox": [12, 41, 13, 42], "count": count}
+    state = _state(_compound_route(presentation="map"))
+    state.active_map_session = _map(cells)
+
+    def _claims(claimed: int, in_view: int = 2) -> list[str]:
+        state.render_observations = [
+            RenderObservation(
+                map_session_id="map-1",
+                collection_revision=1,
+                attempt=1,
+                status="ready",
+                overlay_results=[
+                    {
+                        "overlay_id": PLACE_MARKERS_INSTANCE_ID,
+                        "rendered_feature_count": in_view,
+                    }
+                ],
+            )
+        ]
+        text = f"The map shows a heatmap with {claimed} events near Rome and Milan."
+        return [item for item in answer_violations(state, text) if "claims" in item]
+
+    state.tool_results.append(
+        ToolResult(
+            call_id="1",
+            tool_name="execute_geospatial_capability",
+            status="success",
+            summary="458 events.",
+            data={"feature_count": 458},
+            metadata=ToolExecutionMetadata(duration_ms=1),
+        )
+    )
+    assert not _claims(458)
+    assert not _claims(243)
+    assert not _claims(188)
+    assert _claims(189)
+    assert _claims(243, in_view=0)
+
+
+###############################################################################
 def test_a_landmark_must_be_framed_at_landmark_scale_not_as_its_city() -> None:
     route = _compound_route(
         presentation="map",
