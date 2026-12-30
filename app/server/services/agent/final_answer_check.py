@@ -20,9 +20,10 @@ _NUMBER_WORDS = {
 _NUMBER_WORD = re.compile(r"\b(?:" + "|".join(_NUMBER_WORDS) + r")\b", re.IGNORECASE)
 _COUNT_CLAIM = re.compile(
     # A digit inside a name ("PM2.5 layer", "END-2022 layer") is not a count.
-    r"(?<![\w.-])(?P<n>\d+|" + "|".join(_NUMBER_WORDS) + r"|both)\s+"
+    # A count and its noun share a line; "PM10: 14" above "The map layer" do not.
+    r"(?<![\w.-])(?P<n>\d+|" + "|".join(_NUMBER_WORDS) + r"|both)[^\S\n]+"
     # "one point per city" counts points, not cities.
-    r"(?:(?!per\b|each\b|every\b)[a-z-]+\s+){0,2}?"
+    r"(?:(?!per\b|each\b|every\b)[a-z-]+[^\S\n]+){0,2}?"
     r"(?P<noun>layers?|markers?|overlays?|pins?|places?|locations?|cities|city)\b",
     re.IGNORECASE,
 )

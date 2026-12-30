@@ -706,3 +706,11 @@ def test_a_typographic_minus_is_read_as_a_negative_value() -> None:
     assert check_final_answer(
         "Oslo is −5.2 °C.", target_names=[], evidence_numbers=[5.2]
     )
+
+
+###############################################################################
+def test_a_number_ending_one_line_does_not_count_the_next_lines_noun() -> None:
+    kwargs = {"target_names": [], "layer_count": 1, "feature_count": 10}
+
+    assert not check_final_answer("- Italy: 14\n\nThe map layer is drawn.", **kwargs)
+    assert check_final_answer("The map has 14 map layers.", **kwargs)
