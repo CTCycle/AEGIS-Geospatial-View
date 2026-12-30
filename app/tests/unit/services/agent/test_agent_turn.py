@@ -335,6 +335,27 @@ def test_disclosed_evidence_gap_is_a_partial_answer_not_a_failure(
 
 
 ###############################################################################
+def test_a_run_whose_map_never_rendered_is_reported_as_failed() -> None:
+    message = "The map could not be shown."
+    outcome = AgentLoopOutcome(
+        final_text=message,
+        state=AgentRunState(
+            request_id="request-render",
+            conversation_id="conversation-render",
+            phase=AgentPhase.ROUTE_REQUEST,
+            user_message="show it",
+        ),
+        stopped_reason="render_recovery_exhausted",
+        model_calls=1,
+    )
+
+    operation = _operation(outcome, None, message)
+
+    assert (operation.kind, operation.status) == ("error", "failed")
+    assert operation.failure_category == "render_recovery_exhausted"
+
+
+###############################################################################
 @pytest.mark.asyncio
 async def test_native_runner_resumes_a_valid_checkpoint_without_rerouting() -> None:
     state = AgentRunState(
