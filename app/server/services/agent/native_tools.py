@@ -8,6 +8,7 @@ import json
 import math
 from collections.abc import Callable, Mapping
 from functools import partial
+from itertools import chain
 from typing import Any, cast
 
 from pydantic import BaseModel, TypeAdapter
@@ -1607,6 +1608,9 @@ def _source_parameters(
         except CapabilityArgumentSchemaError:
             return None
         cards.append(_source_card(capability))
+    declared = [_declared_operations(capability_registry, item) for item in schemas]
+    # Offer only what validation accepts; a source that declares nothing takes any.
+    operations = list(dict.fromkeys(chain.from_iterable(declared)))
     return {
         "capability_id": {
             "type": "string",
@@ -1615,6 +1619,7 @@ def _source_parameters(
         "operation": {
             "type": "string",
             "description": "One of the operations listed for the source.",
+            **({"enum": operations} if all(declared) else {}),
         },
         "arguments": _shared_argument_schema(schemas),
     }

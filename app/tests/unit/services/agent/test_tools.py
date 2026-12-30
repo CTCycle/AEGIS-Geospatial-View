@@ -1555,6 +1555,15 @@ def test_shortlisted_sources_are_spelled_out_on_the_execute_tool(
     assert [card.split(":")[0] for card in cards] == [
         f"- {capability_id}" for capability_id in capability_ids
     ]
+    # Only operations a shortlisted source accepts can be chosen.
+    registry = CapabilityRegistry()
+    assert set(execute["operation"]["enum"]) == {
+        operation
+        for capability_id in capability_ids
+        for operation in registry.execution_contract(capability_id)[
+            "supported_operations"
+        ]
+    }
     arguments = execute["arguments"]["properties"]
     # The route owns geography and time.
     assert not arguments.keys() & {
