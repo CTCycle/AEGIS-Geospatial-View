@@ -411,6 +411,19 @@ def test_nominatim_dominance_follows_recorded_geocoder_importance() -> None:
         )
         == 2
     )
+    # The closest rival counts even when a lesser one ranks above it.
+    riverside = ambiguous(
+        "Riverside",
+        [
+            ("Riverside", "California", "United States", 0.617),
+            ("Riverside", "New York", "United States", 0.463),
+            ("Riverside", "Illinois", "United States", 0.482),
+        ],
+    )
+    assert [item["display_name"] for item in riverside] == [
+        "Riverside, California, United States",
+        "Riverside, Illinois, United States",
+    ]
 
 
 ###############################################################################

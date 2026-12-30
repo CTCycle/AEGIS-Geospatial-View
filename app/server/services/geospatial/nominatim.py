@@ -821,23 +821,20 @@ class NominatimService:
             return []
 
         first = same_level_candidates[0]
-        second = next(
-            (
-                candidate
-                for candidate in same_level_candidates[1:]
-                if not self._same_point(first, candidate)
-            ),
-            None,
-        )
-        if second is None:
-            return []
-        if (
-            expected in {"city", "municipality"}
-            and self._names_query(first, query)
-            and not self._names_query(second, query)
-        ):
+        rivals = [
+            candidate
+            for candidate in same_level_candidates[1:]
+            if not self._same_point(first, candidate)
+        ]
+        if expected in {"city", "municipality"} and self._names_query(first, query):
             # A rival that is not named as asked is not a reading of the request.
+            rivals = [item for item in rivals if self._names_query(item, query)]
+        if not rivals:
             return []
+        # The most prominent rival decides, wherever its text match ranks it.
+        second = max(
+            rivals, key=lambda item: float(item.get("geocoder_importance") or 0.0)
+        )
         first_confidence = float(first.get("confidence") or 0.0)
         second_confidence = float(second.get("confidence") or 0.0)
         confidence_gap = abs(first_confidence - second_confidence)
