@@ -1,6 +1,23 @@
 # Project Status Ledger
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
+
+## 2026-12-30 · Agent loop audit (unreleased)
+
+- The model is offered only the operations that the shortlisted sources support (`7e7152d9`).
+- A place name with comparably likely matches, such as "Riverside", now prompts a question (`c241ed56`).
+- The answer check no longer misreads years, signed coordinates, limits stated by the user or heatmap record counts (`cf016896`).
+- The benchmark's wrong expectations are corrected (`3bf63aa9`), and a failed render has a regression test (`ab11283b`).
+
+**Verified** (DeepSeek V4.1 Flash, database copy, headless Chromium): 36 of 38 live scenarios pass, against 35 before. One failure was a provider rate limit. The backend suite without `tests/e2e` passes (2019 tests). Speed and cost did not measurably change.
+
+**Still open.**
+
+- "Show the current weather in Rome, Italy" often gives no map. A routing wording that fixed it broke an elevation request and was reverted.
+- A text-only question costs 3 model calls, because the model answers in plain text at the routing step.
+- "Actually I meant Taiwan, not Japan" failed in 1 of 10 attempts: routing kept both countries.
+- An accurate answer that omits the measured values is replaced by generic text that omits them too.
+- Pyright reports 1 error in `native_tools.py:1687`, from `e82a72c0`.
 
 ## 2026-12-29 · Retired NASA satellites (unreleased)
 
