@@ -1200,6 +1200,8 @@ def uncovered_map_targets(state: AgentRunState, layer_refs: set[str]) -> list[st
 
 _POSITION_KEYS = frozenset({"latitude", "longitude", "lat", "lon", "lng"})
 _COORDINATE_KEYS = _POSITION_KEYS | {"id", "elevation"}
+# How a result was requested and bounded; none of it is a measured figure.
+_REQUEST_KEYS = frozenset({"bbox", "query", "coverage", "feature_preview_limit"})
 _MAX_EVIDENCE_NUMBERS = 400
 # Provider caveats ("complete from about M2.5") state figures in prose.
 _NOTE_KEY = re.compile(r"(?:^|_)notes?$")
@@ -1210,7 +1212,10 @@ _RECORD_LABEL_KEYS = ("name", "title", "place", "label", "id")
 
 ###############################################################################
 def _numeric_leaves(
-    value: object, key: str = "", depth: int = 0
+    value: object,
+    key: str = "",
+    depth: int = 0,
+    skip: frozenset[str] = frozenset(),
 ) -> list[tuple[str, float]]:
     """Collect the numeric values of a tool payload, with the key that names them."""
 
@@ -1221,10 +1226,11 @@ def _numeric_leaves(
     leaves: list[tuple[str, float]] = []
     if isinstance(value, dict):
         for name, item in json_object(value).items():
-            leaves.extend(_numeric_leaves(item, str(name), depth + 1))
+            if name not in skip:
+                leaves.extend(_numeric_leaves(item, str(name), depth + 1, skip))
     elif isinstance(value, list):
         for item in json_array(value)[:200]:
-            leaves.extend(_numeric_leaves(item, key, depth + 1))
+            leaves.extend(_numeric_leaves(item, key, depth + 1, skip))
     return leaves
 
 
@@ -1458,7 +1464,7 @@ def _leading_values(
         source = json_object(preview[0]) if preview else data
     seen: set[str] = set()
     named: list[tuple[str, float]] = []
-    for name, value in _numeric_leaves(source):
+    for name, value in _numeric_leaves(source, skip=_REQUEST_KEYS):
         if name and name not in seen and not name.endswith("_count"):
             seen.add(name)
             named.append((name, value))
@@ -1478,14 +1484,20 @@ def _value_numbers(result: ToolResult, variable: str | None) -> list[float]:
 
     leaves = [
         (key, value)
-        for key, value in _numeric_leaves(result.data)
+        for key, value in _numeric_leaves(result.data, skip=_REQUEST_KEYS)
         if key != "count" and not key.endswith("_count")
     ]
     named = [value for key, value in leaves if key_names_variable(key, variable)]
     if named:
         return named[:_MAX_EVIDENCE_NUMBERS]
-    # What a filter or join answers is how many records passed it.
     data = json_object(result.data)
+    if "raster" in {
+        data.get("result_type"),
+        json_object(data.get("source_summary")).get("result_type"),
+    }:
+        # An imagery record describes tiles; it holds nothing to cite.
+        return []
+    # What a filter or join answers is how many records passed it.
     counts = [
         float(value)
         for key in ("joined_record_count", "record_count")

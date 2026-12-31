@@ -1401,7 +1401,7 @@ class AgentLoop:
         answer = state.deferred_answer or ""
         state.deferred_answer = None
         cited = any(
-            item.kind == "analysis" and item.status == "met" and item.cite_groups
+            item.kind == "analysis" and item.status == "met" and any(item.cite_groups)
             for item in completion_summary(state).obligations
         )
         answer = drop_unsupported_time_zone_claims(answer, evidence_utc_offsets(state))

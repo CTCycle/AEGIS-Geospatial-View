@@ -911,6 +911,52 @@ def test_current_summary_uses_timed_observations_without_query_metadata() -> Non
 
 
 ###############################################################################
+def test_request_settings_and_imagery_records_are_not_figures_to_cite() -> None:
+    """Live 2026-12-30: a right answer was replaced for not citing a query's box."""
+
+    from server.services.agent.completion import _leading_values, _value_numbers  # pyright: ignore[reportPrivateUsage]
+
+    settings = {
+        "bbox": [9.04, 45.44, 9.19, 45.52],
+        "query": {"location_ref": "milan", "radius_m": 5000},
+        "coverage": {"features_outside_area_removed": 6},
+        "feature_preview_limit": 10,
+    }
+
+    def result(data: dict[str, Any], tool: str) -> ToolResult:
+        return ToolResult(
+            call_id="call-1",
+            tool_name=tool,
+            status="success",
+            summary="ok",
+            data=data,
+            metadata=ToolExecutionMetadata(duration_ms=0),
+        )
+
+    stations = result(
+        {"result_type": "features", **settings}, "execute_geospatial_capability"
+    )
+    assert _leading_values(stations, variable="air pollution") == []
+
+    def inspected(result_type: str, record: dict[str, Any]) -> ToolResult:
+        return result(
+            {
+                "result": {"records": [record], "pagination": {"total": 1}},
+                "source_summary": {"result_type": result_type, **settings},
+            },
+            "inspect_evidence",
+        )
+
+    imagery = inspected("raster", {"tile_size": 256, "max_zoom": 22})
+    assert _value_numbers(imagery, "roads") == []
+    # A reading still has to be cited, and so does the number of records.
+    assert {1, 45.4} == set(
+        _value_numbers(inspected("features", {"pm25": 45.4}), "roads")
+    )
+    assert _value_numbers(inspected("raster", {"pm25": 45.4}), "pm25") == [45.4]
+
+
+###############################################################################
 def test_statistics_inspection_supplies_the_ranked_record_to_the_summary() -> None:
     state = _comparison_state(with_transform=False)
     state.tool_results.append(
