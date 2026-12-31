@@ -100,7 +100,7 @@ def test_zen_catalog_keeps_live_models_even_when_static_capabilities_are_unknown
     assert models[1].metadata["protocol"] == "anthropic-messages"
     assert captured["url"] == "https://opencode.ai/zen/v1/models"
     assert captured["kwargs"]["headers"]["Authorization"] == "Bearer test-key"
-    assert captured["kwargs"]["headers"]["User-Agent"] == "AEGIS-Geospatial-View/1.1.1"
+    assert captured["kwargs"]["headers"]["User-Agent"] == "AEGIS-Geospatial-View/1.2.0"
 
 
 ###############################################################################
@@ -410,7 +410,7 @@ def test_opencode_session_headers_are_stable_per_conversation_and_not_shared() -
     assert first == retry
     assert first["x-opencode-session"] == "conversation-a"
     assert second["x-opencode-session"] == "conversation-b"
-    assert first["User-Agent"] == "AEGIS-Geospatial-View/1.1.1"
+    assert first["User-Agent"] == "AEGIS-Geospatial-View/1.2.0"
     assert "Authorization" not in first
 
 
