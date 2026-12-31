@@ -11,7 +11,8 @@ through Settings so they are stored in the runtime credential store.
 
 Common keys include:
 
-- `AEGIS_DATA_DIR` (optional; defaults to `data/runtime`; relative
+- `AEGIS_DATA_DIR` (the supplied `settings/.env` sets `data`; when unset or
+  blank, `data/runtime` is used; relative
   values are resolved from the repository root)
 - `FASTAPI_HOST`
 - `FASTAPI_PORT`

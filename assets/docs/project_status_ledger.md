@@ -2,7 +2,31 @@
 
 Last updated: 2026-12-31
 
-## 2026-12-30 · Agent loop audit (unreleased)
+## 2026-12-31 · Release 1.2.0 validation
+
+Source-only release. It is a minor version: it adds features and keeps the API, settings and saved conversations compatible. Live checks used a database copy, OpenCode Go / DeepSeek V4.1 Flash and Headless Shell 1234 on Windows.
+
+| Check | Result |
+|---|---|
+| Ruff, format, Pyright, OpenAPI parity, Alembic upgrade and check, strict catalog audit | Passed |
+| Backend unit suite | 2,021 passed |
+| Client state tests, production build, Karma, `npm audit --omit=dev` | 19/19, built, 363/363, 0 vulnerabilities |
+| Browser suite on an empty database | 59 passed, 28 skipped (they need a model); both visual comparisons pass |
+| Live browser tests | 33 passed, 1 failed (EEA refuses requests with HTTP 403), 2 skipped (Ollama) |
+| Live evaluation, 38 scenarios | 36 passed, 2 failed, 0 false successes |
+| Upgrade of a database from before 1.1.0 | 1,586 conversations kept, migrated to `202612170001` |
+| First start from a clean clone | Ready in 215 s; the clone stayed clean |
+
+**Defects found and fixed.**
+
+- Saved maps that used a retired NASA layer opened without it, because the tile proxy refused ids no longer in the catalog. They draw again, and zooming, hiding and showing the layer work (`85e6142e`).
+- A Pyright error had failed the hosted checks since 2026-12-28 (`f67f20a6`).
+
+**Evaluation failures.** "Show the current weather in Rome, Italy" and the global heat prompt were answered without a map. Both are known.
+
+**Not checked.** Sources that need a key, local Ollama models on this version, and a long soak. `run_tests.bat` could not find its browser on this machine (Playwright 1.61 expects Chromium build 1228), so the browser tests ran through pytest with build 1234. The GBIF steps that follow the EEA request in the failed test did not run.
+
+## 2026-12-30 · Agent loop audit (1.2.0)
 
 - The model is offered only the operations that the shortlisted sources support (`7e7152d9`).
 - A place name with comparably likely matches, such as "Riverside", now prompts a question (`c241ed56`).
@@ -16,9 +40,9 @@ Last updated: 2026-12-31
 - "Show the current weather in Rome, Italy" often gives no map. A routing wording that fixed it broke an elevation request and was reverted.
 - A text-only question costs 3 model calls, because the model answers in plain text at the routing step.
 - "Actually I meant Taiwan, not Japan" failed in 1 of 10 attempts: routing kept both countries.
-- Pyright reports 1 error in `native_tools.py:1687`, from `e82a72c0`.
+- Fixed in `f67f20a6`: Pyright reported 1 error in `native_tools.py`, which had failed the hosted checks since 2026-12-28.
 
-## 2026-12-29 · Retired NASA satellites (unreleased)
+## 2026-12-29 · Retired NASA satellites (1.2.0)
 
 Several NASA layers had no current imagery. The NASA API was healthy and unchanged: the catalog pointed at Suomi NPP (data ended 2026-11-02) and Terra (ended in early December 2026). The Suomi NPP night-lights product had already stopped on 2023-07-07.
 
@@ -44,7 +68,7 @@ Several NASA layers had no current imagery. The NASA API was healthy and unchang
 - ESA WorldCover answers bursts of tile requests with HTTP 429: 18 of 19 tiles drew over Rome.
 - The live end-to-end lanes skip on OpenCode, because it does not publish whether a model supports tools. This run used a temporary override.
 
-## 2026-12-28 · Fewer model calls in the agent loop (unreleased)
+## 2026-12-28 · Fewer model calls in the agent loop (1.2.0)
 
 A simple data map now takes 4 model calls instead of 6. Two calls only repeated what the server already knew.
 
@@ -75,7 +99,7 @@ The same six scenarios fail in every pass before and after. The false success af
 
 Checks: 2,002 unit tests and 15 end-to-end tests (map completion, documented conversations) pass; Ruff is clean. The end-to-end and live runs used the client build of 2026-12-26.
 
-## 2026-12-26 · End-to-end tool audit (unreleased)
+## 2026-12-26 · End-to-end tool audit (1.2.0)
 
 Every one of the 87 registered tools (11 typed agent tools, 76 catalog capabilities) was called directly and put to the agent in natural language. 44 commits were made on `develop`, from `93527201` to `c4d0a98d`. This section holds the current per-tool matrix.
 
@@ -237,7 +261,7 @@ Direct times are median / maximum over the calls that returned data, in millisec
 
 </details>
 
-## 2026-12-18 · Agent loop split into modules (unreleased)
+## 2026-12-18 · Agent loop split into modules (1.2.0)
 
 Refactor with two fixes; no API, prompt or dependency change. `agent_loop.py` went from 6,476 to 1,912 lines. The modules are listed in `geospatial/agent_runtime_v2.md`. Live checks used a copy of an existing database and installed Chrome, on the commit before the refactor and after it.
 
@@ -286,7 +310,7 @@ Source release with fixes only. Live checks used a copy of an existing database,
 
 **Not checked.** Key-gated providers, a memory soak, and provider authentication and rate-limit paths.
 
-**After 1.1.1 (unreleased).** The default Nominatim user agent names the project's GitHub URL instead of a placeholder contact. Migration `202612170001` updates a stored copy of the old default and keeps a customised one.
+**After 1.1.1 (released in 1.2.0).** The default Nominatim user agent names the project's GitHub URL instead of a placeholder contact. Migration `202612170001` updates a stored copy of the old default and keeps a customised one.
 
 **Open items.** A steering message waits for the in-flight model call. Weather validity time can be misreported. A 2B local model can drop the place named. The launcher's Node-version-mismatch replacement has not been exercised. Numeric elevation needs `AEGIS_ALLOW_RESTRICTED_SOURCES=true`; without it the agent has only relief imagery and says so.
 

@@ -3,10 +3,50 @@
 All notable changes to AEGIS Geospatial View. Versions follow
 [Semantic Versioning](https://semver.org/). Releases are source-only.
 
-## Unreleased
+## 1.2.0 - 2026-12-31
+
+### New features
+
+- Legends for land surface temperature and surface water layers.
+- Places that the geocoder files under another name are found through Wikipedia
+  and Wikidata: large natural regions such as the Sahara, road numbers, and
+  stations and airports named in the local language.
+- A place name with several comparably likely matches, such as "Riverside",
+  prompts a question instead of a guess.
+- Places of worship can be narrowed to one faith, such as mosques. Sites with no
+  recorded faith are left out and counted.
+- GBIF requests accept a species filter, and transit feed searches can be
+  narrowed to a country or place.
+
+### Improvements
+
+- NASA layers that stopped updating now use current satellites: aerosol, land
+  surface temperature, vegetation (NDVI), VIIRS true colour and night lights.
+  Terra true colour and OMPS total ozone remain as dated archives.
+- Simple data maps need fewer model calls, four instead of six, which lowers
+  waiting time and token use.
+- Conversation history, NASA tiles and NOAA alert outlines load faster.
+- Answers say how many records a join matched and list those first.
 
 ### Bug fixes
 
+- A distance search on already buffered records no longer counts the distance
+  twice.
+- Museums, hotels, railway stations and other places outside OpenStreetMap's
+  "amenity" group are found, and named categories are returned in full.
+- NASA FIRMS reads all publishing VIIRS satellites over the last 24 hours.
+- A malformed provider answer is reported as a fault, not as "no data", and one
+  invalid query no longer takes a source out of service.
+- Place lookups respect the kind of place asked for, city centres and districts
+  resolve correctly, and decades such as "1980s" are not read as coordinates.
+- The final answer check no longer replaces correct answers because of years,
+  signed coordinates, counts or request settings.
+- Outdated 8-day satellite composites are flagged.
+- Map clusters show their counts on every basemap, layer names and place labels
+  stay readable, features split across tiles are counted once, and the view fits
+  the results.
+- A message sent just after starting a request is delivered, and a new map
+  replaces one that is still loading.
 - Place searches identify AEGIS to Nominatim with the project's GitHub URL
   instead of a placeholder contact. Existing installations are updated on the
   next start; a customised user agent is kept.

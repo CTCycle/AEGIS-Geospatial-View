@@ -10,7 +10,8 @@ configuration is stored in the database-independent file
 
 - default config: `<repo>/data/runtime/database-settings.json`
 - default database: `<repo>/data/runtime/database.db`
-- optional data-root override: `AEGIS_DATA_DIR`
+- data-root override: `AEGIS_DATA_DIR`; the supplied `settings/.env` sets it to
+  `data`, so a standard checkout stores both files in `<repo>/data`
 
 The file contains only the backend (`sqlite`), database file path, and SQLite
 migration-lock timeout. It is schema-validated, atomically replaced, and keeps

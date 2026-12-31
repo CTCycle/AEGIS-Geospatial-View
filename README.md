@@ -31,7 +31,7 @@
 
 AEGIS is a local, single-user geospatial workspace. You describe a place or a dataset in chat; an LLM agent picks tools from a catalog of public data sources, fetches the data, and returns an answer together with a map you can inspect. The screenshot above is a real session: a current-weather request for Turin, answered with the model-based reading and its source and time window.
 
-**Status: 1.1.1, source release.** There is no installer or hosted service. AEGIS runs on Windows and needs an LLM (hosted or local) and internet access to the public data providers. The sections below say what has been validated and what has not.
+**Status: 1.2.0, source release.** There is no installer or hosted service. AEGIS runs on Windows and needs an LLM (hosted or local) and internet access to the public data providers. The sections below say what has been validated and what has not.
 
 ## Search
 
@@ -50,7 +50,7 @@ Regional comparisons are ranked samples or grid bins, reported with source, time
 
 ![Springfield, Illinois shown on the map after the user picked it from the clarification options](assets/figures/clarification.png)
 
-Overlays such as land cover, surface water, disaster events, temperature and imagery layers can be added to the same map, with source attribution. Retrieved data can be measured, buffered, joined and overlaid, and clicking a map feature opens its details:
+Overlays such as land cover, surface water, disaster events, temperature and imagery layers can be added to the same map, with source attribution and, where the source provides one, a legend. Retrieved data can be measured, buffered, joined and overlaid, and clicking a map feature opens its details:
 
 ![ESA WorldCover land-cover classes over Rome](assets/figures/overlay.png)
 
@@ -60,7 +60,7 @@ With a vision-capable model you can also attach a photo and ask for location clu
 
 AEGIS is explicit about failure instead of inventing a result. When a source needs a credential you have not configured (for example EV charging stations via Open Charge Map), it says so and draws no map.
 
-Known limits at 1.1.1:
+Known limits at 1.2.0:
 
 - **Models.** Release checks ran on OpenCode Go (`deepseek-v4.1-flash`). Local Ollama models vary widely, and a small one can contradict the map it just drew. The agent requires native tool calling and structured output.
 - **Reliability.** Results depend on public providers that rate-limit, time out, or return errors (Overpass, EEA, FEMA relay and some raster tiles are the least reliable). Agent runs are not deterministic: the same prompt can succeed on one attempt and need a retry or a rephrase on another.
@@ -93,7 +93,7 @@ Before sending a chat request, select an agent model in **Settings → Models**.
 
 Some geospatial sources need credentials; others are available without a key. Manage source credentials in **Settings → Geospatial Access**. Keys entered in Settings are encrypted in the active SQLite database.
 
-The default data root is `data/runtime`. Set `AEGIS_DATA_DIR` in `settings/.env` to use another location. See the [runtime configuration guide](assets/docs/runtime/configuration.md) for the available settings.
+Settings, conversations and the database are stored in `data`. Set `AEGIS_DATA_DIR` in `settings/.env` to use another location. See the [runtime configuration guide](assets/docs/runtime/configuration.md) for the available settings.
 
 ## Development
 
@@ -111,4 +111,4 @@ For manual startup and test commands, see [Runtime startup](assets/docs/runtime/
 
 AEGIS Geospatial View is licensed under the [MIT License](LICENSE).
 
-<p align="center"><sub>Last updated: 2026-12-16</sub></p>
+<p align="center"><sub>Last updated: 2026-12-31</sub></p>

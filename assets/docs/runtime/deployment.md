@@ -1,12 +1,12 @@
 # Deployment
 
-Last updated: 2026-12-07
+Last updated: 2026-12-31
 
 ## Backend persistence
 
-AEGIS is a local SQLite application. The database file defaults to
-`<repo>/data/runtime/database.db` and can be moved by setting
-`AEGIS_DATA_DIR` to a directory that the application can read and write.
+AEGIS is a local SQLite application. With the supplied `settings/.env` the
+database file is `<repo>/data/database.db`; without that setting it is
+`<repo>/data/runtime/database.db`. Move it by setting `AEGIS_DATA_DIR` to a directory that the application can read and write.
 
 An empty database file is initialized at the current Alembic head and seeded on
 first startup. Existing files at a known earlier revision are upgraded; unknown
