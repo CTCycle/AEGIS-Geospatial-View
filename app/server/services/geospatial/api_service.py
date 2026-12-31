@@ -81,6 +81,18 @@ _TILE_MAX_ATTEMPTS = 2
 _TILE_RETRY_BACKOFF_SECONDS = 0.5
 # Sampled tiles kept in process so hover and point queries on one map area
 # do not refetch the same tile. Bounded by count and age (latest-time layers).
+# NASA layers the catalog replaced when their satellites stopped. NASA still
+# serves the archives, and maps saved in conversations still point at them.
+_RETIRED_GIBS_LAYERS = frozenset(
+    {
+        "MODIS_Terra_Aerosol",
+        "MODIS_Terra_Land_Surface_Temp_Day",
+        "MODIS_Terra_Land_Surface_Temp_Night",
+        "MODIS_Terra_NDVI_8Day",
+        "VIIRS_SNPP_CorrectedReflectance_TrueColor",
+        "VIIRS_SNPP_DayNightBand_ENCC",
+    }
+)
 _SAMPLE_TILE_CACHE_SIZE = 128
 _SAMPLE_TILE_CACHE_TTL_SECONDS = 300.0
 _TILE_TRANSIENT_CATEGORIES = frozenset(
@@ -451,9 +463,14 @@ class GeospatialApiService:
             return self._manifest_by_id(capability_id)
         except GeospatialCapabilityNotFoundError:
             prefix = "gibs:"
-            layer_id = (
-                capability_id[len(prefix) :] if capability_id.startswith(prefix) else ""
-            )
+            if capability_id in _RETIRED_GIBS_LAYERS:
+                layer_id = capability_id
+            else:
+                layer_id = (
+                    capability_id[len(prefix) :]
+                    if capability_id.startswith(prefix)
+                    else ""
+                )
             if not layer_id or not all(
                 character.isalnum() or character in "_-." for character in layer_id
             ):

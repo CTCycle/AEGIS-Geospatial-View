@@ -324,9 +324,17 @@ def test_geospatial_eea_tile_proxy_materializes_bounded_wms_get_map_request() ->
 
 
 ###############################################################################
-def test_geospatial_gibs_tile_proxy_uses_provider_descriptor_and_requested_time() -> (
-    None
-):
+@pytest.mark.parametrize(
+    "capability_id",
+    [
+        "gibs:MODIS_Terra_NDVI_8Day",
+        # Retired from the catalog, but maps saved before still request it.
+        "MODIS_Terra_NDVI_8Day",
+    ],
+)
+def test_geospatial_gibs_tile_proxy_uses_provider_descriptor_and_requested_time(
+    capability_id: str,
+) -> None:
     captured: dict[str, str] = {}
 
     ###############################################################################
@@ -376,7 +384,7 @@ def test_geospatial_gibs_tile_proxy_uses_provider_descriptor_and_requested_time(
     )
 
     response = client.get(
-        "/api/geospatial/tiles/gibs:MODIS_Terra_NDVI_8Day/2/1/3.png?time=2026-06-20"
+        f"/api/geospatial/tiles/{capability_id}/2/1/3.png?time=2026-06-20"
     )
 
     assert response.status_code == 200
