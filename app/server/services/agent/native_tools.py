@@ -1668,7 +1668,8 @@ def _shared_argument_schema(schemas: dict[str, JsonSchema]) -> JsonSchema:
         specs = [json_object(json.loads(encoded)) for encoded in by_spec]
         accepting = {item for ids in by_spec.values() for item in ids}
         others = [item for item in schemas if item not in accepting]
-        spec, notes = specs[0], []
+        spec: JsonSchema = specs[0]
+        notes: list[str] = []
         if len(by_spec) > 1:
             # Each source's own limits are enforced when it is executed.
             types = {str(item.get("type")) for item in specs}
